@@ -68,3 +68,7 @@ with provider `erpnext` and share the returned setup link. The owner uses that p
 to verify and confirm the restricted account. Return to the chat and refresh the
 connection list before using it in a draft. The setup never asks for keys in chat
 and does not approve writes. [ERPNext configuration](EXTERNAL_DEPENDENCIES.md)
+
+If the assistant has planning access only, the owner can open `/connect/erpnext`
+on the Gluons web origin and start the same setup there. This uses the owner's
+existing browser sign-in and does not expand the assistant's authorization.
