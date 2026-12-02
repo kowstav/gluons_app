@@ -8,7 +8,7 @@ Updated December 2, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 |---|---|---|
 | Codex | EX-03 · GitHub sandbox passed · `codex/erpnext-revocation-proof` | Removing the writer key blocked the next approved draft. A read-only ERPNext user verified that the original draft was still the only record. The proof files are available for the next claim after merge. A hosted write still needs an approved window. [PR #36](https://github.com/kowstav/gluons_app/pull/36) · [Provider sandbox run](https://github.com/kowstav/gluons_app/actions/runs/46887214056) |
 | Gemini | Open for Gemini to claim | Suggested separate slice is EX-05 chat-first handoff acceptance. Pick one gap in saved questions, decision ownership, or resuming an existing workflow. Record the branch and exact files before editing. Use fixture tests and keep provider consent and spending authority with the owner. |
-| Unassigned | EX-09 hosted readiness follow-up | Worker interruption recovery, alert delivery, and an isolated Cloud SQL restore remain open. Review the existing runbooks and rehearsal evidence before taking cloud actions. |
+| Codex | EX-09 · Worker recovery in progress · `codex/ex09-durable-worker-retry` | Owns `queue.py`, the run engine and worker, the run wake calls in `approvals.py` and `runtime/lifecycle.py`, and `test_core_runtime.py`. Prove that scheduled retries survive a worker interruption and an expired lease cannot overwrite a replacement worker's result. Hosted alert delivery and Cloud SQL restore still require an approved staging window. |
 
 ## Working together
 

@@ -35,9 +35,10 @@ MAX_STEPS_PER_SLICE = 100
 class AdvanceResult:
     status: str
     run_id: str
+    retry_after: float | None = None
 
 
-def _acquire_lease(tenant_id: str, run_id: str, worker_id: str) -> bool:
+def _acquire_lease(tenant_id: str, run_id: str, lease_id: str) -> bool:
     now = utcnow()
     lease = now + timedelta(seconds=get_settings().worker_lease_seconds)
     with tenant_tx(tenant_id) as session:
@@ -46,18 +47,27 @@ def _acquire_lease(tenant_id: str, run_id: str, worker_id: str) -> bool:
             .where(
                 Run.id == run_id,
                 Run.status.not_in(tuple(TERMINAL_RUN_STATES)),
-                (Run.lease_until.is_(None)) | (Run.lease_until < now) | (Run.leased_by == worker_id),
+                (Run.lease_until.is_(None)) | (Run.lease_until < now),
             )
-            .values(leased_by=worker_id, lease_until=lease)
+            .values(leased_by=lease_id, lease_until=lease)
         )
         return claimed.rowcount == 1
 
 
-def _release_lease(tenant_id: str, run_id: str, worker_id: str) -> None:
+def _release_lease(tenant_id: str, run_id: str, lease_id: str) -> None:
     with tenant_tx(tenant_id) as session:
         session.execute(
-            update(Run).where(Run.id == run_id, Run.leased_by == worker_id).values(leased_by=None, lease_until=None)
+            update(Run).where(Run.id == run_id, Run.leased_by == lease_id).values(leased_by=None, lease_until=None)
         )
+
+
+def _busy_result(tenant_id: str, run_id: str) -> AdvanceResult:
+    with tenant_tx(tenant_id) as session:
+        run = session.get(Run, run_id)
+        if run is None or run.status in TERMINAL_RUN_STATES:
+            return AdvanceResult("busy_or_finished", run_id)
+        remaining = ((run.lease_until or utcnow()) - utcnow()).total_seconds()
+        return AdvanceResult("busy_or_finished", run_id, retry_after=max(1.0, remaining))
 
 
 def _open_incident(session, run: Run, kind: str, summary: str, diagnosis: dict[str, Any], severity: str = "warning") -> None:
@@ -185,14 +195,7 @@ def _apply_outcome(session, run: Run, step: StepRun, node: Node, skill: SkillCon
             return _fail_run(session, run, f"{node.id} kept failing: {outcome.error}", node, outcome)
         transition_run(run, "retrying")
         delay = outcome.retry_after or min(5 * 2 ** (step.attempts - 2), 900)
-        queue.enqueue(
-            session,
-            "run.advance",
-            {"run_id": run.id},
-            tenant_id=run.tenant_id,
-            run_at=now + timedelta(seconds=delay),
-            dedupe_key=f"run.advance:{run.id}",
-        )
+        queue.wake_run(session, run.tenant_id, run.id, run_at=now + timedelta(seconds=delay))
         run_log.append(
             session,
             run.tenant_id,
@@ -245,28 +248,30 @@ def _resolve_connections(session, automation: Automation) -> dict[str, str]:
     return mapping
 
 
-def _begin_step(tenant_id: str, run_id: str, node: Node) -> StepRun:
-    with tenant_tx(tenant_id) as session:
-        step = session.execute(
-            select(StepRun).where(StepRun.run_id == run_id, StepRun.node_id == node.id).with_for_update()
-        ).scalar_one_or_none()
-        if step is None:
-            step = StepRun(id=new_id("stp"), tenant_id=tenant_id, run_id=run_id, node_id=node.id, primitive=node.primitive)
-            session.add(step)
-            session.flush()
-        return step
+def _begin_step(session, run: Run, node: Node) -> StepRun:
+    step = session.execute(
+        select(StepRun).where(StepRun.run_id == run.id, StepRun.node_id == node.id).with_for_update()
+    ).scalar_one_or_none()
+    if step is None:
+        step = StepRun(id=new_id("stp"), tenant_id=run.tenant_id, run_id=run.id, node_id=node.id, primitive=node.primitive)
+        session.add(step)
+        session.flush()
+    return step
 
 
 def advance(tenant_id: str, run_id: str, worker_id: str, *, transport: Any = None) -> AdvanceResult:
     from gluons.skills.primitives import PRIMITIVES
 
-    if not _acquire_lease(tenant_id, run_id, worker_id):
-        return AdvanceResult("busy_or_finished", run_id)
+    lease_id = f"{worker_id[:55]}:{new_id('lease')}"
+    if not _acquire_lease(tenant_id, run_id, lease_id):
+        return _busy_result(tenant_id, run_id)
     stopped: str | None = None
     try:
-        for _ in range(MAX_STEPS_PER_SLICE):
+        for step_number in range(MAX_STEPS_PER_SLICE):
             with tenant_tx(tenant_id) as session:
                 run = session.get(Run, run_id, with_for_update=True)
+                if run is None or run.leased_by != lease_id:
+                    return AdvanceResult("busy_or_finished", run_id)
                 automation = session.get(Automation, run.automation_id)
                 org = session.get(Organization, tenant_id)
                 gate = _control_gate(session, run, automation, org)
@@ -281,9 +286,12 @@ def advance(tenant_id: str, run_id: str, worker_id: str, *, transport: Any = Non
                 transition_run(run, "running")
                 run_log.append(session, tenant_id, run_id, "run.running", {"cursor": run.cursor}) if run.attempts == 0 else None
                 run.attempts += 1
+                run.lease_until = utcnow() + timedelta(seconds=get_settings().worker_lease_seconds)
                 skill = get_registry().get(run.skill_id, run.skill_version)
                 cursor = run.cursor or skill.graph.entry
                 run.cursor = cursor
+                node = skill.graph.nodes[cursor]
+                step = _begin_step(session, run, node)
                 connections = _resolve_connections(session, automation)
                 snapshot = (
                     dict(run.input),
@@ -295,8 +303,6 @@ def advance(tenant_id: str, run_id: str, worker_id: str, *, transport: Any = Non
                     dict(automation.config),
                 )
 
-            node = skill.graph.nodes[cursor]
-            step = _begin_step(tenant_id, run_id, node)
             if step.status == "completed":
                 # A previous worker finished this step before dying. Resume past it.
                 outcome = StepOutcome(output=step.output, branch=step.output.get("branch"))
@@ -335,15 +341,19 @@ def advance(tenant_id: str, run_id: str, worker_id: str, *, transport: Any = Non
 
             with tenant_tx(tenant_id) as session:
                 run = session.get(Run, run_id, with_for_update=True)
+                if run is None or run.leased_by != lease_id:
+                    return AdvanceResult("busy_or_finished", run_id)
                 step = session.get(StepRun, step.id, with_for_update=True)
                 # Persisted so a resumed worker can follow the same branch.
                 if outcome.branch is not None:
                     outcome.output = {**outcome.output, "branch": outcome.branch}
                 stopped = _apply_outcome(session, run, step, node, skill, outcome)
+                if stopped is None and step_number == MAX_STEPS_PER_SLICE - 1:
+                    queue.wake_run(session, tenant_id, run_id)
             if stopped is not None:
                 break
     finally:
-        _release_lease(tenant_id, run_id, worker_id)
+        _release_lease(tenant_id, run_id, lease_id)
     return AdvanceResult(stopped or "running", run_id)
 
 

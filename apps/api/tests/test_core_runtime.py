@@ -21,6 +21,9 @@ from gluons.db.models import (
 )
 from gluons.db.session import system_tx, tenant_tx
 from gluons.runtime import engine, lifecycle, worker
+from gluons.runtime.step import StepOutcome
+from gluons.skills.primitives import PRIMITIVES
+from gluons.skills.registry import get_registry
 from helpers import add_member, drain, make_user, order_event
 
 
@@ -67,7 +70,7 @@ def test_process_death_after_the_provider_call_does_not_write_twice(world, erp, 
     register_connector("erpnext", "erp.order.create", DiesAfterWrite())
     try:
         with pytest.raises(Crash):
-            engine.advance(world.tenant_id, run["run_id"], "worker-that-dies")
+            worker.run_once("worker-that-dies")
     finally:
         register_connector("erpnext", "erp.order.create", real)
 
@@ -77,9 +80,12 @@ def test_process_death_after_the_provider_call_does_not_write_twice(world, erp, 
     assert len(erp.orders()) == 1
 
     expire_leases(world, run["run_id"])
-    result = engine.advance(world.tenant_id, run["run_id"], "replacement-worker")
+    with system_tx() as session:
+        job = session.scalar(select(Job).where(Job.dedupe_key == f"run.advance:{run['run_id']}", Job.status == "leased"))
+        job.lease_until = utcnow() - timedelta(seconds=1)
+    worker.drain("replacement-worker")
 
-    assert result.status == "completed"
+    assert run_of(world, run["run_id"]).status == "completed"
     assert len(erp.orders()) == 1, "recovery must find the order, not place another"
     with tenant_tx(world.tenant_id) as session:
         receipt = session.execute(select(ActionReceipt)).scalar_one()
@@ -140,6 +146,27 @@ def test_a_held_lease_stops_a_second_worker(world, erp, sandbox_erp):
     assert engine.advance(world.tenant_id, run["run_id"], "second-worker").status == "busy_or_finished"
 
 
+def test_expired_run_claim_cannot_commit_over_new_claim_from_same_worker(world, sandbox_erp, monkeypatch):
+    world.connect_erp(sandbox_erp)
+    automation = world.supervised_automation()
+    run_id = order_event(world, automation["id"], "overlapping-run-claims")["run_id"]
+    skill = get_registry().get(automation["skill_id"], automation["skill_version"])
+    entry = skill.graph.nodes[skill.graph.entry].primitive
+    extract = PRIMITIVES[entry]
+
+    def lose_lease(ctx, node):
+        monkeypatch.setitem(PRIMITIVES, entry, extract)
+        blocked = engine.advance(world.tenant_id, run_id, "same-worker")
+        assert blocked.status == "busy_or_finished" and blocked.retry_after is not None
+        expire_leases(world, run_id)
+        assert engine.advance(world.tenant_id, run_id, "same-worker").status == "waiting_approval"
+        return StepOutcome(kind="fail", error="The expired worker must not change the run.")
+
+    monkeypatch.setitem(PRIMITIVES, entry, lose_lease)
+    assert engine.advance(world.tenant_id, run_id, "same-worker").status == "busy_or_finished"
+    assert run_of(world, run_id).status == "waiting_approval"
+
+
 def test_job_from_a_dead_worker_is_reclaimed(world):
     with tenant_tx(world.tenant_id) as session:
         queue.enqueue(session, "noop.test", {}, tenant_id=world.tenant_id, dedupe_key=new_id("k"))
@@ -148,9 +175,29 @@ def test_job_from_a_dead_worker_is_reclaimed(world):
     job = next(j for j in first if j.kind == "noop.test")
     with system_tx() as session:
         session.execute(text("update jobs set lease_until = now() - interval '1 second' where id = :i"), {"i": job.id})
-    second = queue.claim("w2", limit=50, lease_seconds=60)
-    assert job.id in {j.id for j in second}
-    queue.complete(job.id)
+    second = next(j for j in queue.claim("w1", limit=50, lease_seconds=60) if j.id == job.id)
+    queue.complete(job)
+    assert queue.fail(job, "stale worker returned") == "stale"
+    with system_tx() as session:
+        current = session.get(Job, job.id)
+        assert current.status == "leased" and current.attempts == 2 and current.last_error is None
+    queue.complete(second)
+    with system_tx() as session:
+        assert session.get(Job, job.id).status == "done"
+
+
+def test_approval_wakes_a_run_before_original_job_acknowledges(world, erp, sandbox_erp):
+    world.connect_erp(sandbox_erp)
+    automation = world.supervised_automation()
+    run_id = order_event(world, automation["id"], "approval-before-ack")["run_id"]
+    original = next(job for job in queue.claim("first-worker", limit=50) if job.payload.get("run_id") == run_id)
+    assert engine.advance(world.tenant_id, run_id, "first-worker").status == "waiting_approval"
+    approve(world, pending(world, run_id).id)
+    queue.complete(original)
+
+    worker.drain("next-worker")
+    assert run_of(world, run_id).status == "completed"
+    assert len(erp.orders()) == 1
 
 
 def test_failing_job_backs_off_then_dead_letters_with_an_incident(world):
@@ -183,7 +230,11 @@ def test_provider_outage_backs_off_and_never_duplicates(world, erp, sandbox_erp)
     drain()
     assert run_of(world, run["run_id"]).status == "retrying"
     assert erp.orders() == []
-    engine.advance(world.tenant_id, run["run_id"], "w")
+    with system_tx() as session:
+        job = session.scalar(select(Job).where(Job.dedupe_key == f"run.advance:{run['run_id']}", Job.status == "queued"))
+        assert job is not None and job.run_at > utcnow()
+        job.run_at = utcnow() - timedelta(seconds=1)
+    worker.drain("replacement-worker")
     assert run_of(world, run["run_id"]).status == "completed"
     assert len(erp.orders()) == 1
 

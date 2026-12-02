@@ -43,6 +43,26 @@ def enqueue(
     session.execute(stmt.on_conflict_do_nothing())
 
 
+def wake_run(session: Session, tenant_id: str, run_id: str, *, run_at: datetime | None = None) -> None:
+    """Schedule a new run turn, including while its previous job is still leased."""
+    stmt = insert(Job).values(
+        id=new_id("job"),
+        tenant_id=tenant_id,
+        kind="run.advance",
+        payload={"run_id": run_id},
+        run_at=run_at or utcnow(),
+        dedupe_key=f"run.advance:{run_id}",
+    )
+    session.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[Job.dedupe_key],
+            index_where=text("dedupe_key is not null and status in ('queued','leased')"),
+            set_={"status": "queued", "run_at": stmt.excluded.run_at, "leased_by": None, "lease_until": None},
+            where=(Job.status == "leased") & (Job.tenant_id == tenant_id) & (Job.kind == "run.advance"),
+        )
+    )
+
+
 def claim(worker_id: str, *, limit: int = 5, lease_seconds: int = 120) -> list[Job]:
     now = utcnow()
     with system_tx() as session:
@@ -73,9 +93,17 @@ def claim(worker_id: str, *, limit: int = 5, lease_seconds: int = 120) -> list[J
         return list(rows)
 
 
-def complete(job_id: str) -> None:
+def _locked_claim(session: Session, claim: Job) -> Job | None:
+    return session.scalar(
+        select(Job)
+        .where(Job.id == claim.id, Job.status == "leased", Job.attempts == claim.attempts, Job.leased_by == claim.leased_by)
+        .with_for_update()
+    )
+
+
+def complete(claim: Job) -> None:
     with system_tx() as session:
-        job = session.get(Job, job_id)
+        job = _locked_claim(session, claim)
         if job is not None:
             job.status = "done"
             job.finished_at = utcnow()
@@ -83,12 +111,12 @@ def complete(job_id: str) -> None:
             job.lease_until = None
 
 
-def fail(job_id: str, error: str, *, retry_after: float | None = None) -> str:
-    """Returns the job's new status: 'queued' to retry, or 'dead' for the operator queue."""
+def fail(claim: Job, error: str, *, retry_after: float | None = None) -> str:
+    """Transition the current claim and return its status, or 'stale' after replacement."""
     with system_tx() as session:
-        job = session.get(Job, job_id)
+        job = _locked_claim(session, claim)
         if job is None:
-            return "dead"
+            return "stale"
         job.last_error = error[:2000]
         job.leased_by = None
         job.lease_until = None

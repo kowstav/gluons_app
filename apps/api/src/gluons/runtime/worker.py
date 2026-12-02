@@ -43,8 +43,8 @@ def handler(kind: str) -> Callable[[Handler], Handler]:
 @handler("run.advance")
 def _run_advance(job: Job, worker_id: str) -> None:
     result = engine.advance(job.tenant_id, job.payload["run_id"], worker_id)
-    if result.status == "busy_or_finished":
-        return
+    if result.retry_after is not None:
+        raise RetryLater(result.retry_after)
 
 
 @handler("gmail.sync")
@@ -220,19 +220,19 @@ def _dead_letter(job: Job, error: str) -> None:
 def _handle(job: Job, worker_id: str) -> None:
     fn = HANDLERS.get(job.kind)
     if fn is None:
-        queue.fail(job.id, f"no handler for {job.kind}")
+        queue.fail(job, f"no handler for {job.kind}")
         return
     try:
         fn(job, worker_id)
     except RetryLater as retry:
-        queue.fail(job.id, "not ready", retry_after=retry.retry_after)
+        queue.fail(job, "not ready", retry_after=retry.retry_after)
         return
     except Exception as exc:  # noqa: BLE001 - a failing job must never stop the worker
         logger.exception("job failed", extra={"job_id": job.id, "kind": job.kind})
-        if queue.fail(job.id, f"{type(exc).__name__}: {exc}") == "dead":
+        if queue.fail(job, f"{type(exc).__name__}: {exc}") == "dead":
             _dead_letter(job, str(exc))
         return
-    queue.complete(job.id)
+    queue.complete(job)
 
 
 def run_once(worker_id: str | None = None, *, limit: int = 10) -> int:
