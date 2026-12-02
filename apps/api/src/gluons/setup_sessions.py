@@ -5,6 +5,8 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Any
 
+from sqlalchemy import select
+
 from gluons import audit, setup_guidance
 from gluons.authz import Principal, Role
 from gluons.config import get_settings
@@ -142,7 +144,64 @@ def _connection(session, item: dict[str, Any], principal: Principal) -> Connecti
     return row
 
 
-def _render(session, item: dict[str, Any], principal: Principal) -> dict[str, Any]:
+def _confirmed_connections(session) -> list[dict[str, Any]]:
+    """Return non-secret summaries of confirmed, connected accounts inside the caller's tenant."""
+    now = utcnow()
+    rows = session.execute(
+        select(Connection).where(Connection.disconnected_at.is_(None)).order_by(Connection.created_at.desc())
+    ).scalars().all()
+    confirmed = []
+    for row in rows:
+        if (row.status != "connected" or row.account_confirmed_at is None
+                or not row.credential_ref or not row.external_account_id):
+            continue
+        if row.token_expires_at is not None and row.token_expires_at <= now:
+            continue
+        if row.provider == "gmail" and (
+            row.metadata_json.get("account_email") != row.account_display
+            or row.last_checked_at is None
+            or row.last_checked_at < now - timedelta(hours=24)
+        ):
+            continue
+        confirmed.append({
+            "id": row.id,
+            "provider": row.provider,
+            "account_display": row.account_display,
+            "environment": row.environment,
+        })
+    return confirmed
+
+
+def _linked_state(session, item: dict[str, Any]) -> dict[str, Any] | None:
+    """Resolve current status of a linked launch plan or automation without granting authority."""
+    artifact = item.get("workflow_artifact")
+    if not isinstance(artifact, dict) or not artifact.get("id"):
+        return None
+    kind, draft_id = artifact.get("kind"), artifact["id"]
+    if kind == "automation":
+        row = session.get(Automation, draft_id)
+        if row is None:
+            return {"kind": "automation", "id": draft_id, "status": "missing"}
+        return {
+            "kind": "automation", "id": row.id, "skill_id": row.skill_id,
+            "status": row.status, "mode": row.mode, "version": row.version,
+            "has_signed_policy": row.current_policy_id is not None,
+        }
+    if kind == "launch_plan":
+        row = session.get(LaunchPlan, draft_id)
+        if row is None:
+            return {"kind": "launch_plan", "id": draft_id, "branch_status": "missing"}
+        return {
+            "kind": "launch_plan", "id": row.id, "stage": row.stage,
+            "branch_status": row.branch_status, "version": row.version,
+            "started": bool(row.state.get("started")),
+        }
+    return None
+
+
+def _render(session, item: dict[str, Any], principal: Principal, *,
+            org: Organization | None = None,
+            confirmed_connections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     connection = _connection(session, item, principal)
     account = session.get(Connection, connection.connection_id) if connection and connection.connection_id else None
     result = _view(item, connection, account)
@@ -166,7 +225,11 @@ def _render(session, item: dict[str, Any], principal: Principal) -> dict[str, An
             for step in [*result["next_actions"], result["connection"] or {}]:
                 if "owner_url" in step:
                     step["owner_url"] = origin + step["owner_url"]
-        result["guidance"] = setup_guidance.view(_org(session, principal), item, result)
+        current_org = org if org is not None else _org(session, principal)
+        connections = confirmed_connections if confirmed_connections is not None else _confirmed_connections(session)
+        result["guidance"] = setup_guidance.view(
+            current_org, item, result, confirmed_connections=connections, linked_state=_linked_state(session, item),
+        )
     return result
 
 
@@ -225,11 +288,27 @@ def get_guided(principal: Principal, setup_id: str) -> dict[str, Any]:
 def list_guided(principal: Principal) -> list[dict[str, Any]]:
     _guided_owner(principal, "plans:read")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        records = [item for item in _org(session, principal).setup_sessions.values()
+        org = _org(session, principal)
+        records = [item for item in org.setup_sessions.values()
                    if item["created_by"] == principal.user_id and item["intent"] in setup_guidance.GUIDED_INTENTS]
+        confirmed = _confirmed_connections(session)
         keys = ("id", "intent", "version", "created_at", "expires_at", "workflow_artifact")
-        return [{key: item.get(key) for key in keys} | {"expired": _expiry(item) <= utcnow()}
-                for item in sorted(records, key=lambda row: row["created_at"], reverse=True)]
+        summaries = []
+        for item in sorted(records, key=lambda row: row["created_at"], reverse=True):
+            rendered = _render(session, deepcopy(item), principal, org=org, confirmed_connections=confirmed)
+            guidance = rendered["guidance"]
+            answers = guidance["answers"]
+            workflow_type = answers.get("process") if item["intent"] == "delegate_workflow" else answers.get("offer_type")
+            summaries.append({key: item.get(key) for key in keys} | {
+                "expired": _expiry(item) <= utcnow(),
+                "status": guidance["status"],
+                "next_question_id": guidance["next_question"]["id"] if guidance["next_question"] else None,
+                "answered_count": len(answers),
+                "workflow_type": workflow_type,
+                "automation_skill_id": guidance["automation_skill_id"],
+                "linked_state": guidance["linked_state"],
+            })
+        return summaries
 
 
 def answer_guided(principal: Principal, setup_id: str, question_id: str, answer: str, expected_version: int) -> dict[str, Any]:
@@ -282,8 +361,8 @@ def link_guided_draft(principal: Principal, setup_id: str, draft_id: str, expect
         if item["intent"] == "start_business":
             draft = session.get(LaunchPlan, draft_id)
             kind = "launch_plan"
-            if draft is not None and draft.state.get("started"):
-                raise conflict("Link a launch plan before starting it.")
+            if draft is not None and (draft.state.get("started") or draft.branch_status in {"PAUSED", "CANCELLED"}):
+                raise conflict("Link an active launch plan draft before starting, pausing, or cancelling it.")
         else:
             draft = session.get(Automation, draft_id)
             kind = "automation"

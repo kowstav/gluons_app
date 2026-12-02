@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 from dataclasses import replace
+from datetime import timedelta
 from decimal import Decimal
 
 import anyio
@@ -26,7 +27,7 @@ from gluons import approvals, data_export, passport, vault
 from gluons.api.app import create_app
 from gluons.config import get_settings
 from gluons.connections import erpnext, google
-from gluons.core import GluonsError, new_id
+from gluons.core import GluonsError, new_id, utcnow
 from gluons.db.models import (
     Automation,
     AutomationPolicy,
@@ -325,6 +326,256 @@ def test_chat_gmail_handoff_is_scoped_and_resumable_without_provider_access(mcp_
     with tenant_tx(world.tenant_id) as db:
         saved = db.get(ConnectionSession, handoff["connection"]["id"])
         assert saved.connection_id is None and saved.state_hash is None
+
+
+def test_list_workflow_setups_returns_resumption_context_across_setups(mcp_url, world):
+    launch_setup = _start_workflow(mcp_url, world, "start_business")
+    _, launch_steps = session(mcp_url, world, *_answers(launch_setup, (
+        ("business_idea", "Sell workshop kits"),
+        ("market", "IN"),
+    )))
+    assert payload(launch_steps[-1])["guidance"]["next_question"]["id"] == "offer_type"
+
+    reorder_setup = _start_workflow(mcp_url, world, "delegate_workflow")
+    _, reorder_steps = session(
+        mcp_url, world,
+        *_answers(reorder_setup, (
+            ("process", "inventory_reorder"),
+            ("handoff_readiness", "have_written_rules"),
+            ("process_example", "Count stock each morning"),
+            ("system_of_record", "Main warehouse sheet"),
+            ("routine_decision", "assistant_recommends"),
+            ("exceptions", "Flag missing prices. Done when reviewed."),
+        )),
+        ("create_automation", {"skill_id": "inventory_reorder", "idempotency_key": "resume-list-reorder"}),
+    )
+    ready = payload(reorder_steps[-2])
+    draft = payload(reorder_steps[-1])
+    _, [linked, listed] = session(
+        mcp_url, world,
+        ("link_workflow_draft", {"setup_id": reorder_setup["id"], "draft_id": draft["id"], "expected_version": ready["version"]}),
+        ("list_workflow_setups", {}),
+    )
+    assert payload(linked)["guidance"]["linked_state"]["status"] == "ready"
+    by_id = {row["id"]: row for row in payload(listed)["sessions"]}
+    assert by_id[launch_setup["id"]]["status"] == "needs_answer"
+    assert by_id[launch_setup["id"]]["next_question_id"] == "offer_type"
+    assert by_id[launch_setup["id"]]["answered_count"] == 2
+    assert by_id[launch_setup["id"]]["workflow_type"] is None
+    assert by_id[launch_setup["id"]]["linked_state"] is None
+    assert by_id[reorder_setup["id"]]["status"] == "workflow_linked"
+    assert by_id[reorder_setup["id"]]["next_question_id"] is None
+    assert by_id[reorder_setup["id"]]["workflow_type"] == "inventory_reorder"
+    assert by_id[reorder_setup["id"]]["automation_skill_id"] == "inventory_reorder"
+    assert by_id[reorder_setup["id"]]["linked_state"]["id"] == draft["id"]
+    assert by_id[reorder_setup["id"]]["linked_state"]["status"] == "ready"
+
+    _, [other_list] = session(mcp_url, World.create("Unrelated Business"), ("list_workflow_setups", {}))
+    assert payload(other_list)["sessions"] == []
+
+
+def test_setup_areas_surface_only_confirmed_healthy_accounts_and_fresh_passport_country(mcp_url, world):
+    owner = replace(world.owner, session_id="passport-country-owner")
+    org_view = passport.update_organization_fields(owner, 1, {"country": "GB"})
+    passport.confirm_organization_fields(owner, ["country"], org_view["version"], org_view["organization"]["version"])
+    launch_setup = _start_workflow(mcp_url, world, "start_business")
+    _, [after_idea] = session(mcp_url, world, *_answers(launch_setup, (("business_idea", "Sell handmade ceramics"),)))
+    assert payload(after_idea)["guidance"]["next_question"]["suggested_answer"] == {"value": "GB", "source": "business_passport"}
+    assert "market" not in payload(after_idea)["guidance"]["answers"]
+    passport.update_organization_fields(owner, org_view["organization"]["version"], {"country": "US"})
+    _, [stale_check] = session(mcp_url, world, ("get_workflow_setup", {"setup_id": launch_setup["id"]}))
+    assert "suggested_answer" not in payload(stale_check)["guidance"]["next_question"]
+
+    with tenant_tx(world.tenant_id, world.user_id) as db:
+        confirmed_ref = vault.store(db, world.tenant_id, "erpnext", {"api_key": "secret-key-1", "api_secret": "secret-val-1"})
+        confirmed_erp = Connection(
+            id=new_id("con"), tenant_id=world.tenant_id, provider="erpnext", environment="sandbox",
+            external_account_id="erp-confirmed", account_display="pilot@erp.example", created_by=world.user_id,
+            credential_ref=confirmed_ref, status="connected", account_confirmed_at=utcnow(), last_checked_at=utcnow(),
+            metadata_json={"base_url": "https://erp.example.com"},
+        )
+        unconfirmed_ref = vault.store(db, world.tenant_id, "erpnext", {"api_key": "secret-key-2", "api_secret": "secret-val-2"})
+        unconfirmed_erp = Connection(
+            id=new_id("con"), tenant_id=world.tenant_id, provider="erpnext", environment="sandbox",
+            external_account_id="erp-unconfirmed", account_display="unconfirmed@erp.example", created_by=world.user_id,
+            credential_ref=unconfirmed_ref, status="connected", account_confirmed_at=None, last_checked_at=utcnow(),
+            metadata_json={"base_url": "https://erp.example.com"},
+        )
+        disconnected_erp = Connection(
+            id=new_id("con"), tenant_id=world.tenant_id, provider="erpnext", environment="sandbox",
+            external_account_id="erp-disconnected", account_display="gone@erp.example", created_by=world.user_id,
+            credential_ref=None, status="disconnected", account_confirmed_at=utcnow(), disconnected_at=utcnow(),
+            metadata_json={"base_url": "https://erp.example.com"},
+        )
+        db.add_all([confirmed_erp, unconfirmed_erp, disconnected_erp])
+        confirmed_id = confirmed_erp.id
+
+    other = World.create("Other Tenant")
+    with tenant_tx(other.tenant_id, other.user_id) as db:
+        other_ref = vault.store(db, other.tenant_id, "erpnext", {"api_key": "other-key", "api_secret": "other-val"})
+        db.add(Connection(
+            id=new_id("con"), tenant_id=other.tenant_id, provider="erpnext", environment="sandbox",
+            external_account_id="other-erp", account_display="foreign@erp.example", created_by=other.user_id,
+            credential_ref=other_ref, status="connected", account_confirmed_at=utcnow(), last_checked_at=utcnow(),
+            metadata_json={"base_url": "https://other.example.com"},
+        ))
+
+    order_setup = _start_workflow(mcp_url, world, "delegate_workflow")
+    _, steps = session(mcp_url, world, *_answers(order_setup, (
+        ("process", "order_intake"), ("intake_channel", "manual"),
+        ("handoff_readiness", "have_examples"),
+        ("process_example", "A buyer uploads a purchase order."),
+        ("system_of_record", "ERPNext"),
+        ("routine_decision", "owner_decides"),
+        ("exceptions", "Ask on price differences. Done on readback."),
+    )))
+    completed = payload(steps[-1])
+    areas = {area["id"]: area for area in completed["guidance"]["setup_areas"]}
+    assert areas["business_records"]["confirmed_accounts"] == [{
+        "connection_id": confirmed_id, "provider": "erpnext", "account_display": "pilot@erp.example",
+        "environment": "sandbox", "grants_authority": False,
+    }]
+    assert "secret-key-1" not in json.dumps(completed)
+    assert "foreign@erp.example" not in json.dumps(completed)
+    assert completed["guidance"]["authorization"] == "none"
+
+
+def test_resuming_linked_workflow_tracks_pause_cancel_and_gmail_revocation(mcp_url, world):
+    with tenant_tx(world.tenant_id, world.user_id) as db:
+        ref = vault.store(db, world.tenant_id, "gmail", {"access_token": "synthetic-gmail-token"})
+        gmail_conn = Connection(
+            id=new_id("con"), tenant_id=world.tenant_id, provider="gmail", environment="production",
+            external_account_id="gmail-sub-1", account_display="orders@example.com", created_by=world.user_id,
+            credential_ref=ref, status="connected", granted_scopes=[google.READ_SCOPE],
+            account_confirmed_at=utcnow(), last_checked_at=utcnow(),
+            metadata_json={"account_email": "orders@example.com"},
+        )
+        db.add(gmail_conn)
+        gmail_id = gmail_conn.id
+
+    setup = _start_workflow(mcp_url, world, "delegate_workflow")
+    _, steps = session(mcp_url, world, *_answers(setup, (
+        ("process", "order_intake"), ("intake_channel", "gmail"),
+        ("handoff_readiness", "have_examples"),
+        ("process_example", "Orders arrive by email."),
+        ("system_of_record", "ERPNext"),
+        ("routine_decision", "owner_decides"),
+        ("exceptions", "Escalate unknown items. Done after draft readback."),
+    )))
+    needs_conn = payload(steps[-1])
+    assert needs_conn["guidance"]["status"] == "needs_connection"
+    _, [reused, draft_res] = session(
+        mcp_url, world,
+        ("prepare_workflow_gmail", {"setup_id": setup["id"], "expected_version": needs_conn["version"],
+                                    "idempotency_key": "reuse-confirmed-gmail", "connection_id": gmail_id}),
+        ("create_automation", {"skill_id": "multichannel_order_entry", "idempotency_key": "order-draft-resume"}),
+    )
+    reused_body = payload(reused)
+    draft = payload(draft_res)
+    assert reused_body["guidance"]["status"] == "ready_to_draft"
+    assert reused_body["connection"]["kind"] == "existing_connection"
+    with tenant_tx(world.tenant_id) as db:
+        assert db.scalars(select(ConnectionSession)).all() == []
+
+    _, [linked] = session(mcp_url, world, ("link_workflow_draft", {
+        "setup_id": setup["id"], "draft_id": draft["id"], "expected_version": reused_body["version"],
+    }))
+    linked_body = payload(linked)
+    assert linked_body["guidance"]["status"] == "workflow_linked"
+    assert linked_body["guidance"]["linked_state"] == {
+        "kind": "automation", "id": draft["id"], "skill_id": "multichannel_order_entry",
+        "status": "ready", "mode": "shadow", "version": draft["version"], "has_signed_policy": False,
+    }
+
+    _, [trial_res] = session(
+        mcp_url, world,
+        ("start_trial", {"automation_id": draft["id"], "expected_version": draft["version"],
+                         "idempotency_key": "start-linked-shadow", "mode": "shadow"}),
+    )
+    trial_body = payload(trial_res)
+    _, [paused, resumed_paused] = session(
+        mcp_url, world,
+        ("pause_task", {"task_id": draft["id"], "expected_version": trial_body["version"],
+                        "idempotency_key": "pause-linked"}),
+        ("get_workflow_setup", {"setup_id": setup["id"]}),
+    )
+    paused_body = payload(paused)
+    paused_setup = payload(resumed_paused)["guidance"]
+    assert paused_setup["status"] == "workflow_linked"
+    assert paused_setup["linked_state"]["status"] == "paused"
+    assert "resume_task" in paused_setup["next_tools"]
+    assert "pause_task" not in paused_setup["next_tools"]
+    assert "start_trial" not in paused_setup["next_tools"]
+
+    with tenant_tx(world.tenant_id) as db:
+        conn = db.get(Connection, gmail_id)
+        conn.status = "disconnected"
+        conn.disconnected_at = utcnow()
+    _, [after_revoke] = session(mcp_url, world, ("get_workflow_setup", {"setup_id": setup["id"]}))
+    revoked_setup = payload(after_revoke)
+    assert revoked_setup["guidance"]["status"] == "needs_connection"
+    assert revoked_setup["next_actions"][0]["code"] == "reconnect_account"
+    assert revoked_setup["guidance"]["workflow_draft"] == {"kind": "automation", "id": draft["id"]}
+
+    with tenant_tx(world.tenant_id) as db:
+        conn = db.get(Connection, gmail_id)
+        conn.status = "connected"
+        conn.disconnected_at = None
+        conn.last_checked_at = utcnow()
+    _, [_, after_cancel] = session(
+        mcp_url, world,
+        ("cancel_task", {"task_id": draft["id"], "expected_version": paused_body["version"], "idempotency_key": "cancel-linked"}),
+        ("get_workflow_setup", {"setup_id": setup["id"]}),
+    )
+    cancelled_guidance = payload(after_cancel)["guidance"]
+    assert cancelled_guidance["linked_state"]["status"] in {"cancel_requested", "cancelled"}
+    assert cancelled_guidance["blocker"] is not None
+    assert cancelled_guidance["next_tools"] == ["get_task_status", "get_task_evidence", "start_workflow_setup"]
+
+
+def test_answer_correction_clears_stale_decision_rules_and_gates_channel_change(mcp_url, world):
+    setup = _start_workflow(mcp_url, world, "delegate_workflow")
+    _, steps = session(mcp_url, world, *_answers(setup, (
+        ("process", "order_intake"), ("intake_channel", "manual"),
+        ("handoff_readiness", "have_written_rules"),
+        ("process_example", "A regular buyer uploads a CSV."),
+        ("system_of_record", "ERPNext"),
+        ("routine_decision", "assistant_decides_within_rules"),
+        ("routine_rules", "Draft only orders with known SKUs under 500 USD."),
+        ("exceptions", "Ask on unknown SKUs. Done when read back."),
+    )))
+    ready = payload(steps[-1])
+    assert ready["guidance"]["status"] == "ready_to_draft"
+    assert ready["guidance"]["decision_plan"] == [{
+        "decision": "routine_decision", "label": "Handle routine cases",
+        "mode": "assistant_decides_within_rules",
+        "rules": "Draft only orders with known SKUs under 500 USD.",
+    }]
+    _, [owner_owned] = session(mcp_url, world, *_answers(ready, (("routine_decision", "owner_decides"),)))
+    owner_body = payload(owner_owned)
+    assert "routine_rules" not in owner_body["guidance"]["answers"]
+    assert owner_body["guidance"]["decision_plan"] == [{
+        "decision": "routine_decision", "label": "Handle routine cases", "mode": "owner_decides",
+    }]
+    assert owner_body["guidance"]["authorization"] == "none"
+
+    _, [switched, blocked_link] = session(
+        mcp_url, world,
+        *_answers(owner_body, (("intake_channel", "gmail"),)),
+        ("link_workflow_draft", {"setup_id": setup["id"], "draft_id": "aut_unused", "expected_version": owner_body["version"] + 1}),
+    )
+    assert payload(switched)["guidance"]["status"] == "needs_connection"
+    assert error_code(blocked_link) == "CONFLICT"
+
+    with tenant_tx(world.tenant_id) as db:
+        org = db.get(Organization, world.tenant_id)
+        records = dict(org.setup_sessions)
+        stale_session = dict(records[setup["id"]])
+        stale_session["expires_at"] = (utcnow() - timedelta(seconds=1)).isoformat()
+        org.setup_sessions = {**records, setup["id"]: stale_session}
+    _, [expired_list] = session(mcp_url, world, ("list_workflow_setups", {}))
+    item = next(row for row in payload(expired_list)["sessions"] if row["id"] == setup["id"])
+    assert item["expired"] is True and item["status"] == "expired"
 
 
 def test_chat_erpnext_handoff_checks_owner_and_vaults_only_verified_account(mcp_url, world, monkeypatch):

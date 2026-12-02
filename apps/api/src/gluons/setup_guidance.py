@@ -30,6 +30,12 @@ SETUP_AREAS = {
     "shipping_and_fulfillment": ("Shipping and fulfillment", "Choose the fulfillment system and the evidence that confirms dispatch or delivery."),
     "team_access": ("Team access", "Identify who may act, review exceptions and grant or revoke access."),
 }
+SETUP_AREA_PROVIDERS: dict[str, tuple[str, ...]] = {
+    "email_and_messages": ("gmail", "whatsapp_business"),
+    "phone_calls": ("elevenlabs",),
+    "web_and_storefront": ("shopify",),
+    "business_records": ("erpnext",),
+}
 
 
 @dataclass(frozen=True)
@@ -102,7 +108,8 @@ def questions(item: dict[str, Any]) -> tuple[Question, ...]:
     return tuple(result)
 
 
-def planning_details(item: dict[str, Any], answers: dict[str, str], sequence: tuple[Question, ...]) -> dict[str, Any]:
+def planning_details(item: dict[str, Any], answers: dict[str, str], sequence: tuple[Question, ...], *,
+                     confirmed_connections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     decisions = []
     for question in sequence:
         if question.id not in DECISIONS or question.id not in answers:
@@ -128,9 +135,20 @@ def planning_details(item: dict[str, Any], answers: dict[str, str], sequence: tu
             area_ids.append("email_and_messages")
         if answers.get("primary_setup_area") in SETUP_AREAS:
             area_ids.append(answers["primary_setup_area"])
+    connections = confirmed_connections or []
+    setup_areas = []
+    for key in area_ids:
+        providers = SETUP_AREA_PROVIDERS.get(key, ())
+        matched = [
+            {"connection_id": conn["id"], "provider": conn["provider"], "account_display": conn["account_display"],
+             "environment": conn["environment"], "grants_authority": False}
+            for conn in connections if conn["provider"] in providers
+        ]
+        setup_areas.append({"id": key, "label": SETUP_AREAS[key][0], "prerequisite": SETUP_AREAS[key][1],
+                            "confirmed_accounts": matched})
     return {
         "decision_plan": decisions,
-        "setup_areas": [{"id": key, "label": SETUP_AREAS[key][0], "prerequisite": SETUP_AREAS[key][1]} for key in area_ids],
+        "setup_areas": setup_areas,
         "owner_only": ["approve_provider_access", "authorize_external_actions", "authorize_spending"],
     }
 
@@ -166,7 +184,9 @@ def validate_answer(question: Question, value: str) -> str:
     return value
 
 
-def view(org, item: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+def view(org, item: dict[str, Any], result: dict[str, Any], *,
+         confirmed_connections: list[dict[str, Any]] | None = None,
+         linked_state: dict[str, Any] | None = None) -> dict[str, Any]:
     answers = item.get("answers", {})
     sequence = questions(item)
     pending = next((q for q in sequence if q.id not in answers), None)
@@ -181,9 +201,14 @@ def view(org, item: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         if pending.id == "primary_setup_area":
             next_question["choice_labels"] = {key: value[0] for key, value in SETUP_AREAS.items()} | {"undecided": "Undecided"}
         if pending.id == "market":
-            regions = resolved_fields(org).get("selling_regions", {}).get("value") or []
+            fields = resolved_fields(org)
+            regions = fields.get("selling_regions", {}).get("value") or []
+            country = fields.get("country") or {}
             if len(regions) == 1:
                 next_question["suggested_answer"] = {"value": regions[0], "source": "business_passport"}
+            elif (country.get("status") == "confirmed" and isinstance(country.get("value"), str)
+                  and len(country["value"]) == 2):
+                next_question["suggested_answer"] = {"value": country["value"], "source": "business_passport"}
     elif connection_actions:
         status, next_question, next_tools = "needs_connection", None, []
         if connection_actions[0]["code"] in {"connect_provider", "restart_connection", "reconnect_account"}:
@@ -191,14 +216,34 @@ def view(org, item: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     elif artifact:
         status, next_question = "workflow_linked", None
         if artifact["kind"] == "launch_plan":
-            next_tools = ["get_business_launch_plan", "start_business_launch_plan", "pause_business_launch_plan"]
-        elif skill_id == REORDER_SKILL:
-            next_tools = ["configure_inventory_reorder", "get_task_status", "start_trial", "submit_inventory_trial_case",
-                          "configure_trial_handoff", "get_task_run", "get_trial_report", "pause_task", "resume_task"]
+            branch_status = (linked_state or {}).get("branch_status")
+            if branch_status == "CANCELLED":
+                next_tools = ["get_business_launch_plan", "start_workflow_setup"]
+                blocker = "The linked launch plan is cancelled. Start a new workflow setup to create a replacement draft."
+            elif branch_status == "missing":
+                next_tools = ["start_workflow_setup"]
+                blocker = "The linked launch plan is no longer available. Start a new workflow setup."
+            elif branch_status == "PAUSED":
+                next_tools = ["get_business_launch_plan", "resume_business_launch_plan", "cancel_business_launch_plan"]
+            else:
+                next_tools = ["get_business_launch_plan", "start_business_launch_plan", "pause_business_launch_plan"]
         else:
-            next_tools = ["get_task_status", "list_missing_connections", "start_trial", "submit_order_trial_case",
-                          "get_task_run", "get_trial_report", "policy_request_activation", "get_task_evidence",
-                          "pause_task", "resume_task", "get_alerts"]
+            auto_status = (linked_state or {}).get("status")
+            if auto_status in {"cancelled", "cancel_requested"}:
+                next_tools = ["get_task_status", "get_task_evidence", "start_workflow_setup"]
+                blocker = "The linked automation is cancelled. Start a new workflow setup to create a replacement draft."
+            elif auto_status == "missing":
+                next_tools = ["start_workflow_setup"]
+                blocker = "The linked automation is no longer available. Start a new workflow setup."
+            elif auto_status == "paused":
+                next_tools = ["get_task_status", "get_task_evidence", "resume_task", "get_alerts"]
+            elif skill_id == REORDER_SKILL:
+                next_tools = ["configure_inventory_reorder", "get_task_status", "start_trial", "submit_inventory_trial_case",
+                              "configure_trial_handoff", "get_task_run", "get_trial_report", "pause_task", "resume_task"]
+            else:
+                next_tools = ["get_task_status", "list_missing_connections", "start_trial", "submit_order_trial_case",
+                              "get_task_run", "get_trial_report", "policy_request_activation", "get_task_evidence",
+                              "pause_task", "resume_task", "get_alerts"]
     elif item["intent"] == "start_business":
         if item.get("questionnaire_version") == QUESTIONNAIRE_VERSION and answers.get("offer_type") != "physical_goods":
             status, next_question, next_tools = "planning_only", None, []
@@ -214,9 +259,9 @@ def view(org, item: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         blocker = "This workflow has no supported execution path in guided setup."
     return {
         "status": status, "answers": answers, "next_question": next_question, "next_tools": next_tools,
-        "workflow_draft": artifact, "automation_skill_id": skill_id, "authorization": "none",
+        "workflow_draft": artifact, "linked_state": linked_state, "automation_skill_id": skill_id, "authorization": "none",
         "blocker": blocker,
-        **planning_details(item, answers, sequence),
+        **planning_details(item, answers, sequence, confirmed_connections=confirmed_connections),
         "instructions": [
             "Ask the current question in chat. Record only the user's answer or a suggestion they explicitly confirmed.",
             "Show the decision plan before linking a draft. Explain who decides and use only rules the owner supplied.",

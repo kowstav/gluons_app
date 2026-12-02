@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from gluons import data_export, deletion, identity, setup_sessions, vault
+from gluons import data_export, deletion, identity, launch, setup_sessions, vault
 from gluons.api.app import create_app
 from gluons.connections import service
 from gluons.core import GluonsError, new_id, utcnow
@@ -320,3 +320,44 @@ def test_expired_setup_with_active_handoff_cannot_be_removed(world, owner):
         org.setup_sessions = records
     with pytest.raises(GluonsError):
         setup_sessions.remove_expired(owner, setup["id"], requested["version"])
+
+
+def test_guided_launch_plan_link_rejects_cancelled_and_reflects_live_pause_cancel(owner):
+    setup = setup_sessions.start_guided(owner, "start_business", "guided-launch-state")
+    answers = (
+        ("business_idea", "Sell kitchen tools"),
+        ("market", "IN"),
+        ("offer_type", "physical_goods"),
+        ("launch_experience", "some_decisions_made"),
+        ("product_decision", "owner_decides"),
+        ("supplier_decision", "owner_decides"),
+        ("storefront_decision", "owner_decides"),
+    )
+    current = setup
+    for question_id, answer in answers:
+        current = setup_sessions.answer_guided(owner, setup["id"], question_id, answer, current["version"])
+    assert current["guidance"]["status"] == "ready_to_draft"
+
+    cancelled_plan = launch.create_plan(owner, goal="Cancelled plan", country="IN")
+    launch.cancel(owner, cancelled_plan["id"], cancelled_plan["version"])
+    with pytest.raises(GluonsError) as exc:
+        setup_sessions.link_guided_draft(owner, setup["id"], cancelled_plan["id"], current["version"])
+    assert exc.value.status == 409
+
+    active_plan = launch.create_plan(owner, goal="Active plan", country="IN")
+    linked = setup_sessions.link_guided_draft(owner, setup["id"], active_plan["id"], current["version"])
+    assert linked["guidance"]["linked_state"] == {
+        "kind": "launch_plan", "id": active_plan["id"], "stage": active_plan["stage"],
+        "branch_status": active_plan["branch_status"], "version": active_plan["version"], "started": False,
+    }
+    paused_plan = launch.pause(owner, active_plan["id"], active_plan["version"])
+    resumed_paused = setup_sessions.get_guided(owner, setup["id"])
+    assert resumed_paused["guidance"]["linked_state"]["branch_status"] == "PAUSED"
+    assert "resume_business_launch_plan" in resumed_paused["guidance"]["next_tools"]
+    assert "start_business_launch_plan" not in resumed_paused["guidance"]["next_tools"]
+
+    launch.cancel(owner, active_plan["id"], paused_plan["version"])
+    resumed_cancelled = setup_sessions.get_guided(owner, setup["id"])
+    assert resumed_cancelled["guidance"]["linked_state"]["branch_status"] == "CANCELLED"
+    assert resumed_cancelled["guidance"]["blocker"] is not None
+    assert resumed_cancelled["guidance"]["next_tools"] == ["get_business_launch_plan", "start_workflow_setup"]
