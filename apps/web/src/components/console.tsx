@@ -52,6 +52,7 @@ export default function Console() {
   if (loading) return <main className="startup"><Brand /><Loading /></main>;
   if (!session || authPage || session.mfa_pending) return <Auth path={session?.mfa_pending ? "/mfa" : pathname} initialError={error} onSignedIn={async () => { await loadSession(); if (authPage || pathname === "/mfa") router.push("/"); }} />;
   if (!session.active_organization_id || pathname === "/org/select") return <OrganizationSelect session={session} onDone={async () => { await loadSession(); if (pathname === "/org/select") router.push("/"); }} />;
+  if (pathname === "/connect/erpnext") return <ErpnextSetupStart organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
   const erpSetup = /^\/connect\/erpnext\/(cns_[a-f0-9]{24})$/.exec(pathname)?.[1];
   if (erpSetup) return <ErpnextHandoff key={`${erpSetup}:${session.active_organization_id}`} id={erpSetup} organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
   const active = nav.find(([path]) => path === "/" ? pathname === "/" : pathname.startsWith(path));
@@ -114,6 +115,39 @@ function Auth({ path, initialError, onSignedIn }: { path: string; initialError: 
 function OrganizationSelect({ session, onDone }: { session: Session; onDone: () => Promise<void> }) {
   const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   return <main className="onboarding-page"><Brand /><div className="onboarding-card"><div className="eyebrow">YOUR BUSINESS, YOUR WORKSPACE</div><h1>{session.organizations.length ? "Choose your business." : "Make room for better work."}</h1><p>Each business has its own connections, people, permissions and budget.</p><ErrorBox error={error} />{session.organizations.map(o => <button className="org-choice" key={o.id} onClick={async () => { try { await api(`/v1/organizations/${o.id}/select`, { method: "POST" }); await onDone(); } catch (e) { setError((e as Error).message); } }}><span className="workspace-avatar">{o.name[0]}</span><span><strong>{o.name}</strong><small>{human(o.role)}</small></span><Icon name="arrow" /></button>)}{session.organizations.length > 0 && <div className="form-divider">or add a business</div>}<form onSubmit={async e => { e.preventDefault(); setBusy(true); setError(null); const fields = Object.fromEntries(new FormData(e.currentTarget)); try { await api("/v1/organizations", { method: "POST", body: { name: fields.name, industry: fields.industry || null, country: fields.country || null } }); await onDone(); } catch (err) { setError((err as Error).message); } finally { setBusy(false); } }}><label>Business name<input name="name" required placeholder="Your business name" maxLength={200} /></label><div className="form-grid"><label>Industry<input name="industry" placeholder="e.g. Food distribution" /></label><label>Country code<input name="country" minLength={2} maxLength={2} placeholder="IN" pattern="[A-Za-z]{2}" /></label></div><button className="button primary wide" disabled={busy}>Create business workspace<Icon name="arrow" size={17} /></button></form></div></main>;
+}
+
+function ErpnextSetupStart({ organizationId, organizationName, canAuthorize }: {
+  organizationId: string; organizationName: string; canAuthorize: boolean;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function begin() {
+    setBusy(true);
+    setError(null);
+    try {
+      const setup = await api<{ session_id: string }>("/v1/connections/sessions", {
+        method: "POST", body: { provider: "erpnext", capabilities: ["read_sales_orders"] },
+        expectedOrganization: organizationId,
+      });
+      if (!/^cns_[a-f0-9]{24}$/.test(setup.session_id)) throw new Error("Gluons did not return a valid setup session.");
+      router.replace(`/connect/erpnext/${setup.session_id}`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return <main className="onboarding-page"><Brand /><div className="onboarding-card">
+    <h1>Connect ERPNext</h1>
+    <p>Business <strong>{organizationName}</strong></p>
+    <ErrorBox error={error} />
+    {canAuthorize ? <button className="button primary wide" disabled={busy} onClick={() => void begin()}>
+      {busy ? "Starting setup…" : "Start ERPNext setup"}
+    </button> : <p>The business owner can complete this connection.</p>}
+  </div></main>;
 }
 
 function ErpnextHandoff({ id, organizationId, organizationName, canAuthorize }: {
