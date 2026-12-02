@@ -4,6 +4,8 @@
 
 Gluons now preserves an approval or delayed retry that arrives while the previous worker still holds the queue job. A late worker can no longer overwrite its replacement's job result or run checkpoint. The GitHub suite used real PostgreSQL and tested an interruption after a simulator write, scheduled retry, concurrent approval and expired leases. A separate run against disposable ERPNext verified one approved draft, recovery after a lost response, and no second write after credential revocation. [Worker recovery](https://github.com/kowstav/gluons_app/pull/38) · [Full CI](https://github.com/kowstav/gluons_app/actions/runs/46934537235) · [ERPNext sandbox](https://github.com/kowstav/gluons_app/actions/runs/46934697739)
 
+A later CI run exposed pending jobs carrying over between tests that share the simulator and PostgreSQL. Test teardown now isolates the work queue so the restore fixture can continue checking the exact order count. [Initial failing run](https://github.com/kowstav/gluons_app/actions/runs/46935107232)
+
 A read-only check found six enabled staging alert policies with no notification channels attached. Terraform now uses one switch for periodic worker wakeups and the worker silence alert. It requires a deployed service, a running database, and an alert destination when enabling the switch. Hosted worker recovery, alert delivery and an isolated Cloud SQL restore still need a staging window. [Deployment runbook](runbooks/deployment.md)
 
 ## Self-hosted ERPNext staging pilot on December 2, 2026
