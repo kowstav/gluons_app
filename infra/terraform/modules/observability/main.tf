@@ -22,6 +22,7 @@ variable "notification_channels" { type = list(string) }
 variable "api_host" { type = string }
 variable "web_host" { type = string }
 variable "deploy_services" { type = bool }
+variable "worker_wake_enabled" { type = bool }
 
 locals {
   channels = concat(var.notification_channels, google_monitoring_notification_channel.email[*].id)
@@ -53,12 +54,12 @@ locals {
 }
 
 resource "google_monitoring_notification_channel" "email" {
-  count        = var.alert_email != "" ? 1 : 0
+  count        = trimspace(var.alert_email) != "" ? 1 : 0
   display_name = "${var.prefix} on-call email"
   type         = "email"
 
   labels = {
-    email_address = var.alert_email
+    email_address = trimspace(var.alert_email)
   }
 }
 
@@ -130,7 +131,7 @@ resource "google_monitoring_alert_policy" "worker_silent" {
   display_name          = "${var.prefix} Worker not woken"
   combiner              = "OR"
   notification_channels = local.channels
-  enabled               = false # Turn on when the Cloud Scheduler wake job is unpaused.
+  enabled               = var.worker_wake_enabled
 
   conditions {
     display_name = "No requests reached the worker"

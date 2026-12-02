@@ -16,7 +16,7 @@ Record the real staging project ID, region, and HTTPS origins in the local `.glu
 6. Build images from the pinned Dockerfiles and push them to Artifact Registry.
 7. Run the migration job, then the skills job.
 8. Check `/ready`, then confirm that every table in `TENANT_TABLES` shows forced row level security in `pg_class` on the new database.
-9. Unpause the worker scheduler last.
+9. Set `alert_email` or use an approved existing `notification_channels` entry. After migrations, skill sync, and verified alert delivery, set `worker_wake_enabled = true` in the approved rollout. This enables the scheduler and its silence alert together.
 10. Sign in once and check the logged client address against your own. If every request shows the load balancer's address, `GLUONS_TRUSTED_PROXY_HOPS` is wrong, and the per-address limits would treat all users as one.
 11. Register the provider URLs in `docs/ACCOUNT_CONNECTIONS.md` with Google, Shopify, Meta and ElevenLabs.
 
@@ -26,7 +26,7 @@ Set `credit_limited_pilot = true` in staging. For the first foundation apply, us
 
 Before applying, record the approved run window, spending target, and teardown time. Require green build and scan checks on GitHub before starting the database window. After the foundation apply, use the `gluons.public_origins` output for the GitHub staging environment variables. Dispatch `Deploy` from `main` with `staging_images_only` for the first image publish. Use the scanned digests in the run summary to plan the initial services. The release builds the staging web image with the API origin and enables same-origin browser requests when the web origin ends in `.run.app`. This keeps session and CSRF cookies on the owner web origin. The assistant endpoint remains `/mcp` on the API origin. During the service phase, each Cloud Run revision scales to zero with a maximum of one instance. Keep the scheduler paused until testing worker wake and confirm the source address attribution before testing sign-in limits. Direct Cloud Run ingress starts with forwarded client address trust disabled.
 
-At the end of the test window, pause the worker scheduler and stop the database. Confirm its activation policy is `NEVER` and keep `pilot_database_running = false` when reviewing later plans. Stopping Cloud SQL suspends compute charges while retained storage can still accrue charges. Review teardown of disposable services, images, database storage, and retained backups against the approval. Keep the Terraform state bucket through teardown so it can be verified. [Cloud SQL start and stop](https://docs.cloud.google.com/sql/docs/postgres/start-stop-restart-instance) · [Cloud Run HTTPS URLs](https://docs.cloud.google.com/run/docs/triggering/https-request)
+At the end of the test window, pause the worker scheduler and stop the database. Confirm its activation policy is `NEVER`, then keep `worker_wake_enabled = false` and `pilot_database_running = false` when reviewing later plans. Stopping Cloud SQL suspends compute charges while retained storage can still accrue charges. Review teardown of disposable services, images, database storage, and retained backups against the approval. Keep the Terraform state bucket through teardown so it can be verified. [Cloud SQL start and stop](https://docs.cloud.google.com/sql/docs/postgres/start-stop-restart-instance) · [Cloud Run HTTPS URLs](https://docs.cloud.google.com/run/docs/triggering/https-request)
 
 ## Later releases
 

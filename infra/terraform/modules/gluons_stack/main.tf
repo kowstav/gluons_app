@@ -148,6 +148,7 @@ module "services" {
   worker_invoker_iam_check = var.worker_invoker_iam_check
   worker_wake_audience     = local.worker_wake_audience
   worker_wake_schedule     = var.worker_wake_schedule
+  worker_wake_enabled      = var.worker_wake_enabled
   depends_on               = [module.database, module.security, module.storage]
 }
 
@@ -188,6 +189,7 @@ module "observability" {
   api_host              = var.api_host
   web_host              = var.web_host
   deploy_services       = var.deploy_services
+  worker_wake_enabled   = var.worker_wake_enabled
   depends_on            = [google_project_service.required]
 }
 
