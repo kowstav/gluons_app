@@ -43,6 +43,20 @@ def database():
     shutil.rmtree(TEST_DATA, ignore_errors=True)
 
 
+@pytest.fixture(autouse=True)
+def isolate_work_queue(database):
+    """Discard one test's unfinished jobs before another test starts draining."""
+    yield
+    if database is not None:
+        from sqlalchemy import delete
+
+        from gluons.db.models import Job
+        from gluons.db.session import system_tx
+
+        with system_tx() as session:
+            session.execute(delete(Job).where(Job.status.in_(("queued", "leased"))))
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

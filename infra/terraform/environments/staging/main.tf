@@ -74,6 +74,14 @@ variable "alert_email" {
   type    = string
   default = ""
 }
+variable "notification_channels" {
+  type    = list(string)
+  default = []
+}
+variable "worker_wake_enabled" {
+  type    = bool
+  default = false
+}
 variable "billing_account" {
   type    = string
   default = ""
@@ -118,10 +126,12 @@ module "gluons" {
   enable_load_balancer       = var.enable_load_balancer
   worker_invoker_iam_check   = var.worker_invoker_iam_check
 
-  github_repository  = var.github_repository
-  alert_email        = var.alert_email
-  billing_account    = var.billing_account
-  monthly_budget_usd = 250
+  github_repository     = var.github_repository
+  alert_email           = var.alert_email
+  notification_channels = var.notification_channels
+  worker_wake_enabled   = var.worker_wake_enabled
+  billing_account       = var.billing_account
+  monthly_budget_usd    = 250
 }
 
 output "gluons" { value = module.gluons }

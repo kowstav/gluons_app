@@ -153,6 +153,20 @@ variable "worker_wake_schedule" {
   default = "* * * * *"
 }
 
+variable "worker_wake_enabled" {
+  type        = bool
+  default     = false
+  description = "Enable the periodic worker wake and its silence alert after hosted verification."
+
+  validation {
+    condition = !var.worker_wake_enabled || (
+      var.deploy_services && var.database_activation_policy == "ALWAYS" &&
+      (trimspace(var.alert_email) != "" || length(var.notification_channels) > 0)
+    )
+    error_message = "Enable worker wake only with deployed services, a running database, and a Cloud Monitoring notification destination."
+  }
+}
+
 variable "gmail_push_path" {
   type    = string
   default = "/v1/webhooks/gmail"

@@ -54,6 +54,7 @@ variable "min_api_instances" { type = number }
 variable "worker_invoker_iam_check" { type = bool }
 variable "worker_wake_audience" { type = string }
 variable "worker_wake_schedule" { type = string }
+variable "worker_wake_enabled" { type = bool }
 
 locals {
   backends = {
@@ -311,7 +312,7 @@ resource "google_cloud_scheduler_job" "worker_wake" {
   name      = "${var.prefix}-worker-wake"
   schedule  = var.worker_wake_schedule
   region    = var.region
-  paused    = true # Unpause only after migrations, skill sync and approved staging smoke checks.
+  paused    = !var.worker_wake_enabled
   time_zone = "Etc/UTC"
 
   attempt_deadline = "900s"
