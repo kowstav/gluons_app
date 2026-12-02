@@ -1,0 +1,75 @@
+name: ERPNext provider sandbox
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/erpnext-proof.yml'
+      - 'apps/api/src/gluons/connectors/erpnext.py'
+      - 'apps/api/tests/erpnext_provider_sandbox.py'
+      - 'scripts/erpnext_proof_seed.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  supervised-draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      UPSTREAM_COMPOSE: 27a8dcc3b8452721b131c3404be7a3558ad0a3da
+      GLUONS_TEST_CLUSTER: erpnext-provider-proof
+      COMPOSE_PROJECT_NAME: gluons-erpnext-proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: Start official ERPNext on loopback only
+        run: |
+          file="$RUNNER_TEMP/erpnext.yml"
+          curl --fail --silent --show-error --location \
+            "https://raw.githubusercontent.com/frappe/frappe_docker/$UPSTREAM_COMPOSE/pwd.yml" -o "$file"
+          test "$(grep -c '"8080:8080"' "$file")" = 1
+          sed -i 's/"8080:8080"/"127.0.0.1:18086:8080"/' "$file"
+          docker compose -f "$file" config --format json |
+            jq -e '[.services[] | .ports[]?] | length == 1 and
+              (.[0] | .host_ip == "127.0.0.1" and .target == 8080 and (.published | tostring) == "18086")'
+          # Only start the standard ERP backend, proxy, data services and site initializer.
+          docker compose -f "$file" up -d frontend create-site db redis-cache redis-queue
+      - name: Install the pinned Gluons dependencies
+        run: python -m pip install -c requirements.lock -e 'apps/api[dev,dev-postgres,mcp,optimization,documents]'
+      - name: Seed the disposable ERP company and restricted API user
+        run: |
+          file="$RUNNER_TEMP/erpnext.yml"
+          site=$(docker compose -f "$file" ps --all --quiet create-site)
+          if [[ "$(timeout 360 docker wait "$site")" != 0 ]]; then
+            docker compose -f "$file" logs --tail 100 create-site
+            exit 1
+          fi
+          for var in GLUONS_ERP_PROOF_KEY GLUONS_ERP_PROOF_SECRET; do
+            value=$(openssl rand -hex 16)
+            echo "::add-mask::$value"
+            export "$var=$value"
+            echo "$var=$value" >> "$GITHUB_ENV"
+          done
+          docker compose -f "$file" exec -T -e GLUONS_ERP_PROOF_KEY -e GLUONS_ERP_PROOF_SECRET \
+            backend env/bin/python - < scripts/erpnext_proof_seed.py
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 2 \
+            http://127.0.0.1:18086/api/method/ping >/dev/null
+      - name: Prove one approved draft and independent readback
+        working-directory: apps/api
+        env:
+          PYTHONPATH: tests
+        run: python -m pytest -q tests/erpnext_provider_sandbox.py
+      - name: Remove the isolated ERP environment
+        if: always()
+        run: |
+          file="$RUNNER_TEMP/erpnext.yml"
+          if [[ -f "$file" ]]; then
+            docker compose -f "$file" down --volumes --remove-orphans
+          fi
