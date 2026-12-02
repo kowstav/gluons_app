@@ -10,7 +10,8 @@ COMPANY = "Demo Workshop Supply"
 ROLE = "Gluons Pilot Draft"
 ACCOUNT = "gluons-pilot@example.invalid"
 
-frappe.init(site="frontend", sites_path="sites")
+os.chdir("sites")
+frappe.init(site="frontend", sites_path=".")
 frappe.connect()
 frappe.set_user("Administrator")
 if frappe.db.count("Company") or frappe.db.count("Sales Order"):
