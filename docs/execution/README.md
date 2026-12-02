@@ -4,6 +4,8 @@ Prepared 2026-11-08 (Asia/Kolkata). Implementation baseline: `4fa7247bdc06b2ef70
 
 The next outcome is **one repeatable, owner-authorized business workflow with a real provider receipt, understandable controls, measured operating cost, and recovery after interruption**. Preserve the complete product vision while releasing capabilities only when their evidence supports them.
 
+When Codex and Gemini share the repository, check the [active work tracker](ACTIVE_WORK.md) before changing files or operating staging.
+
 ## Read in this order
 
 Publication is complete in [kowstav/gluons_app](https://github.com/kowstav/gluons_app); the owner made the repository public on November 9. EX-00 security fixes were merged into main at `cf5a383`. See the [verification ledger](06_VERIFICATION_AND_RELEASE.md) for dated evidence and remaining hosted and provider gates.
