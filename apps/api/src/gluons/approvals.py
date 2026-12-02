@@ -242,13 +242,7 @@ def decide(
         data={"reason": reason, "status": approval.status, "payload_hash": approval.payload_hash},
     )
     if approval.status in ("approved", "denied") and approval.run_id:
-        queue.enqueue(
-            session,
-            "run.advance",
-            {"run_id": approval.run_id},
-            tenant_id=principal.tenant_id,
-            dedupe_key=f"run.advance:{approval.run_id}",
-        )
+        queue.wake_run(session, principal.tenant_id, approval.run_id)
     return approval
 
 
@@ -283,13 +277,7 @@ def expire_due(session: Session) -> int:
         approval.status = "expired"
         approval.version += 1
         if approval.run_id:
-            queue.enqueue(
-                session,
-                "run.advance",
-                {"run_id": approval.run_id},
-                tenant_id=approval.tenant_id,
-                dedupe_key=f"run.advance:{approval.run_id}",
-            )
+            queue.wake_run(session, approval.tenant_id, approval.run_id)
     return len(rows)
 
 

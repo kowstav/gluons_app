@@ -386,9 +386,7 @@ def resume(principal: Principal, automation_id: str, expected_version: int) -> d
             select(Run.id).where(Run.automation_id == automation_id, Run.status == "paused")
         ).scalars()
         for run_id in paused_runs:
-            queue.enqueue(
-                session, "run.advance", {"run_id": run_id}, tenant_id=principal.tenant_id, dedupe_key=f"run.advance:{run_id}"
-            )
+            queue.wake_run(session, principal.tenant_id, run_id)
         audit.record(
             session,
             tenant_id=principal.tenant_id,
@@ -509,9 +507,7 @@ def set_emergency_stop(principal: Principal, active: bool) -> None:
         )
         if not active:
             for run_id in session.execute(select(Run.id).where(Run.status == "paused")).scalars():
-                queue.enqueue(
-                    session, "run.advance", {"run_id": run_id}, tenant_id=principal.tenant_id, dedupe_key=f"run.advance:{run_id}"
-                )
+                queue.wake_run(session, principal.tenant_id, run_id)
 
 
 def set_paused_categories(principal: Principal, categories: list[str]) -> list[str]:
@@ -604,7 +600,7 @@ def _insert_run(session: Session, automation: Automation, *, source: str, source
             raise conflict("This trial case key was already used for a different sample or mode.")
         return {"run_id": existing.id, "duplicate": True}
     run_log.append(session, tenant_id, run_id, "run.created", {"source": source, "mode": automation.mode})
-    queue.enqueue(session, "run.advance", {"run_id": run_id}, tenant_id=tenant_id, dedupe_key=f"run.advance:{run_id}")
+    queue.wake_run(session, tenant_id, run_id)
     audit.record(
         session,
         tenant_id=tenant_id,
