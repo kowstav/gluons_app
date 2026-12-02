@@ -51,13 +51,14 @@ jobs:
             docker compose -f "$file" logs --tail 100 create-site
             exit 1
           fi
-          for var in GLUONS_ERP_PROOF_KEY GLUONS_ERP_PROOF_SECRET; do
+          for var in GLUONS_ERP_PROOF_KEY GLUONS_ERP_PROOF_SECRET GLUONS_ERP_PROOF_READ_KEY GLUONS_ERP_PROOF_READ_SECRET; do
             value=$(openssl rand -hex 16)
             echo "::add-mask::$value"
             export "$var=$value"
             echo "$var=$value" >> "$GITHUB_ENV"
           done
           docker compose -f "$file" exec -T -e GLUONS_ERP_PROOF_KEY -e GLUONS_ERP_PROOF_SECRET \
+            -e GLUONS_ERP_PROOF_READ_KEY -e GLUONS_ERP_PROOF_READ_SECRET \
             backend env/bin/python - < scripts/erpnext_proof_seed.py
           curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 2 \
             http://127.0.0.1:18086/api/method/ping >/dev/null
@@ -65,7 +66,16 @@ jobs:
         working-directory: apps/api
         env:
           PYTHONPATH: tests
-        run: python -m pytest -q tests/erpnext_provider_sandbox.py
+        run: python -m pytest -q tests/erpnext_provider_sandbox.py::test_one_approved_draft_is_read_back_from_real_erpnext
+      - name: Revoke the disposable writer in ERPNext
+        run: |
+          docker compose -f "$RUNNER_TEMP/erpnext.yml" exec -T -e GLUONS_ERP_PROOF_KEY \
+            backend env/bin/python - revoke-writer < scripts/erpnext_proof_seed.py
+      - name: Prove the revoked writer cannot create another draft
+        working-directory: apps/api
+        env:
+          PYTHONPATH: tests
+        run: python -m pytest -q tests/erpnext_provider_sandbox.py::test_revoked_credential_leaves_approved_order_waiting
       - name: Remove the isolated ERP environment
         if: always()
         run: |
