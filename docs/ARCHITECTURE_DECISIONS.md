@@ -150,6 +150,8 @@ Guided sessions use the current tenant, creating owner, 30-day deadline, version
 
 The first executable handoff uses the existing order-entry graph. Gmail setup reuses the existing confirmed-account and OAuth handoffs with read-only intake scopes. The owner reviews mailbox ingestion separately. Launch setup links the existing launch plan. Unsupported requests can be retained as planning notes with an explicit execution blocker. A synthetic order case can enter the existing queue only while the order automation is in replay or shadow mode, checked under the automation's row lock. General composition, passwordless sign-in, and hosted provider acceptance are separate work.
 
+The Gmail intake review binds the setup version to the confirmed mailbox, linked order task and exact label IDs. An authenticated owner reviews that version in a targeted page. Approval saves the signed polling grant and schedules sync in the same tenant transaction. The mailbox consent leaves order and email actions governed by their existing policies and approvals. Setup data follows the existing session export, expiry and deletion paths.
+
 ## ADR-032 Inventory reorder trials
 
 Register the generic reorder review as a first-party playbook beside its contract. The historical catalog and its 31 entries remain intact. Use the existing trial and run queue, with a stock evaluation step followed by supplier grouping. Rules use one stock location and currency per automation. The run captures a copy of the rules at submission so delayed execution and retries use the same inputs.

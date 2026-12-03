@@ -88,7 +88,7 @@ test("a Gmail intake handoff shows exact labels and requires a fresh review afte
   review = { ...review, version: 4, labels: ["Label_Orders"] };
   const approve = page.getByRole("button", { name: "Approve Gmail label access" });
   await approve.click();
-  await expect(page.getByRole("alert")).toContainText("The review changed in chat.");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("The review changed in chat.");
   await expect(approve).toBeDisabled();
   await page.getByRole("button", { name: "Reload review" }).click();
   await expect(page.getByRole("list", { name: "Gmail labels" })).toHaveText("Label_Orders");
