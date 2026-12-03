@@ -133,6 +133,16 @@ def create_server() -> MCPServer:
             idempotency_key=idempotency_key, guided=True))
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    def prepare_workflow_gmail_intake(setup_id: Id, labels: Annotated[list[str], Field(min_length=1, max_length=10)],
+                                      expected_version: Version) -> dict[str, Any]:
+        """Save owner-selected Gmail label IDs for a linked order draft. Ask for explicit labels in chat.
+
+        INBOX covers the entire inbox. Use a specific label ID when the owner wants narrower intake.
+        Return the secure review link for the owner's approval. Saving a draft grants no mailbox access.
+        """
+        return _call(lambda p: setup_sessions.prepare_gmail_intake(p, setup_id, labels, expected_version))
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
     def link_workflow_draft(setup_id: Id, draft_id: Id, expected_version: Version) -> dict[str, Any]:
         """Link a reviewed launch or order-entry draft. This neither starts it nor gives operating authority."""
         return _call(lambda p: setup_sessions.link_guided_draft(p, setup_id, draft_id, expected_version))

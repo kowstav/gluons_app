@@ -163,12 +163,15 @@
   - apps/api/src/gluons/setup_sessions.py
   - apps/api/src/gluons/mcp/server.py
   - apps/api/src/gluons/runtime/lifecycle.py
+  - apps/api/src/gluons/api/routes/setup_sessions.py
+  - apps/web/src/components/gmail-intake-review.tsx
   tests:
   - apps/api/tests/test_mcp_tools_contract.py::test_launch_intake_reuses_confirmed_passport_and_links_draft_without_authority
   - apps/api/tests/test_mcp_tools_contract.py::test_digital_business_resumes_in_chat_and_does_not_link_physical_commerce
   - apps/api/tests/test_mcp_tools_contract.py::test_legacy_launch_setup_resumes_with_its_original_questions
   - apps/api/tests/test_mcp_tools_contract.py::test_workflow_answers_check_scope_version_tenant_and_relevant_questions
   - apps/api/tests/test_mcp_tools_contract.py::test_chat_gmail_handoff_is_scoped_and_resumable_without_provider_access
+  - apps/api/tests/test_mcp_tools_contract.py::test_chat_gmail_label_review_binds_exact_version_and_requires_browser_owner
   - apps/api/tests/test_mcp_tools_contract.py::test_chat_order_draft_runs_only_a_shadow_case_and_can_be_monitored_and_paused
   blocker: The original launch intake resumed in hosted ChatGPT. Expanded intake and a real provider workflow still need hosted acceptance.
 - id: AG-10

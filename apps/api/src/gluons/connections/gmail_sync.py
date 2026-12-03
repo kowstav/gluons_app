@@ -11,6 +11,7 @@ import binascii
 import json
 import re
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import getaddresses
 from typing import Any
@@ -144,14 +145,83 @@ def _request(tenant_id: str, connection_id: str, path: str, *, method: str = "GE
         client.close()
 
 
-def configure(principal: Principal, connection_id: str, automation_id: str, *, labels: list[str], watch: bool = False,
-              pubsub_subscription: str | None = None, transport: Any = None) -> dict:
+def _require_intake_owner(principal: Principal) -> None:
     principal.require("connections:manage")
     if principal.kind != "user" or principal.role != Role.OWNER or not principal.session_id:
         raise _error("OWNER_WEB_REQUIRED", "The owner must approve mailbox intake in Gluons Web.", 403)
+
+
+def normalize_labels(labels: list[str]) -> list[str]:
     if not labels or len(labels) > 10 or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", label) for label in labels):
         raise validation_failed("Choose one to ten explicit Gmail label IDs.")
-    labels = sorted(set(labels))
+    return sorted(set(labels))
+
+
+@contextmanager
+def mailbox_setup_lock(tenant_id: str, connection_id: str):
+    with operation_lock(f"gmail.setup:{tenant_id}:{connection_id}") as acquired:
+        if not acquired:
+            raise _error("GMAIL_BUSY", "Mailbox configuration is already running.")
+        yield
+
+
+def _queue_sync(session, tenant_id: str, connection_id: str) -> None:
+    queue.enqueue(session, "gmail.sync", {"connection_id": connection_id}, tenant_id=tenant_id,
+                  dedupe_key=f"gmail.sync:{connection_id}")
+
+
+def save_polling_grant(session, principal: Principal, connection_id: str, automation_id: str, labels: list[str]) -> dict:
+    """Persist the owner-reviewed grant while the caller holds the mailbox setup lock."""
+    _require_intake_owner(principal)
+    return _save_intake(session, principal, connection_id, automation_id, labels=normalize_labels(labels),
+                        watch=False, pubsub_subscription=None, guided=True)
+
+
+def _save_intake(session, principal: Principal, connection_id: str, automation_id: str, *, labels: list[str],
+                 watch: bool, pubsub_subscription: str | None, guided: bool = False) -> dict:
+    connection = _connection(session, connection_id)
+    automation = session.get(Automation, automation_id, with_for_update=True)
+    if automation is None:
+        raise not_found("Automation")
+    if automation.skill_id != "multichannel_order_entry":
+        raise validation_failed("Gmail intake currently supports the shared order skill.")
+    if guided and automation.status not in {"ready", "trial_shadow"}:
+        raise _error("GMAIL_REVIEW_UNAVAILABLE", "Review Gmail intake while the linked workflow is a draft or in shadow.")
+    if watch and automation.mode in ("shadow", "historical_replay"):
+        raise _error("MODE_FORBIDS_EXTERNAL_WRITES", "Shadow intake uses read-only polling; it cannot create a provider watch.")
+    existing = session.execute(select(ProviderEventSubscription).where(ProviderEventSubscription.connection_id == connection_id)).scalars().all()
+    for row in existing:
+        if row.status == "active":
+            cursor = json.loads(row.cursor or "{}")
+            if cursor.get("labels") != labels:
+                raise _error("GMAIL_LABEL_CONFLICT", "This mailbox already has an intake grant for different labels. Disable it before changing scope.")
+    grant = {"tenant_id": principal.tenant_id, "connection_id": connection.id, "automation_id": automation.id,
+             "labels": labels, "watch": watch, "approved_by": principal.actor_id, "approved_at": utcnow().isoformat(),
+             "expires_at": (utcnow() + timedelta(days=90)).isoformat()}
+    automation.config = {**automation.config, "gmail_ingestion": {"grant": grant, "signature": _sign(grant)}}
+    automation.version += 1
+    row = next((item for item in existing if item.status == "active"), None)
+    if row is None:
+        row = ProviderEventSubscription(id=new_id("sub"), tenant_id=principal.tenant_id, connection_id=connection.id,
+                                        topic=pubsub_subscription if watch else "gmail.poll", routing_key=connection.account_display.lower(),
+                                        cursor=canonical_json({"resync": True, "labels": labels}), status="active")
+        session.add(row)
+        session.flush()
+    subscription_id = row.id
+    audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="gmail.intake_granted",
+                 actor=principal, resource_type="automation", resource_id=automation.id,
+                 data={"connection_id": connection.id, "labels": labels, "watch": watch})
+    if not watch:
+        _queue_sync(session, principal.tenant_id, connection_id)
+    return {"subscription_id": subscription_id, "connection_id": connection_id, "automation_id": automation_id,
+            "status": "configured", "mode": "push" if watch else "read_only_polling", "labels": labels,
+            "notice": "Intake permission does not grant order submission or customer email permission."}
+
+
+def configure(principal: Principal, connection_id: str, automation_id: str, *, labels: list[str], watch: bool = False,
+              pubsub_subscription: str | None = None, transport: Any = None) -> dict:
+    _require_intake_owner(principal)
+    labels = normalize_labels(labels)
     settings = get_settings()
     if watch:
         match = SUBSCRIPTION.fullmatch(pubsub_subscription or "")
@@ -159,53 +229,19 @@ def configure(principal: Principal, connection_id: str, automation_id: str, *, l
             raise _error("CONFIGURATION_REQUIRED", "Configure a Gmail Pub/Sub topic, authenticated subscription, audience and push service account.")
         if settings.gmail_pubsub_topic.split("/")[1] != match.group(1):
             raise validation_failed("The subscription must belong to the configured Gmail topic's project.")
-    with operation_lock(f"gmail.setup:{principal.tenant_id}:{connection_id}") as acquired:
-        if not acquired:
-            raise _error("GMAIL_BUSY", "Mailbox configuration is already running.")
+    with mailbox_setup_lock(principal.tenant_id, connection_id):
         with tenant_tx(principal.tenant_id, principal.user_id) as session:
-            connection = _connection(session, connection_id)
-            automation = session.get(Automation, automation_id, with_for_update=True)
-            if automation is None:
-                raise not_found("Automation")
-            if automation.skill_id != "multichannel_order_entry":
-                raise validation_failed("Gmail intake currently supports the shared order skill.")
-            if watch and automation.mode in ("shadow", "historical_replay"):
-                raise _error("MODE_FORBIDS_EXTERNAL_WRITES", "Shadow intake uses read-only polling; it cannot create a provider watch.")
-            existing = session.execute(select(ProviderEventSubscription).where(ProviderEventSubscription.connection_id == connection_id)).scalars().all()
-            for row in existing:
-                if row.status == "active":
-                    cursor = json.loads(row.cursor or "{}")
-                    if cursor.get("labels") != labels:
-                        raise _error("GMAIL_LABEL_CONFLICT", "This mailbox already has an intake grant for different labels. Disable it before changing scope.")
-            grant = {"tenant_id": principal.tenant_id, "connection_id": connection.id, "automation_id": automation.id,
-                     "labels": labels, "watch": watch, "approved_by": principal.actor_id, "approved_at": utcnow().isoformat(),
-                     "expires_at": (utcnow() + timedelta(days=90)).isoformat()}
-            automation.config = {**automation.config, "gmail_ingestion": {"grant": grant, "signature": _sign(grant)}}
-            automation.version += 1
-            row = next((item for item in existing if item.status == "active"), None)
-            if row is None:
-                row = ProviderEventSubscription(id=new_id("sub"), tenant_id=principal.tenant_id, connection_id=connection.id,
-                                                topic=pubsub_subscription if watch else "gmail.poll", routing_key=connection.account_display.lower(),
-                                                cursor=canonical_json({"resync": True, "labels": labels}), status="active")
-                session.add(row)
-                session.flush()
-            subscription_id = row.id
-            audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="gmail.intake_granted",
-                         actor=principal, resource_type="automation", resource_id=automation.id,
-                         data={"connection_id": connection.id, "labels": labels, "watch": watch})
+            saved = _save_intake(session, principal, connection_id, automation_id, labels=labels, watch=watch,
+                                 pubsub_subscription=pubsub_subscription)
         # The owner explicitly requested this administrative subscription. Task
         # execution never creates a watch, and shadow cannot take this branch.
         if watch:
             result = _request(principal.tenant_id, connection_id, "/watch", method="POST", permit=True,
                               body={"topicName": settings.gmail_pubsub_topic, "labelIds": labels, "labelFilterBehavior": "INCLUDE"}, transport=transport)
-            _record_watch(principal.tenant_id, subscription_id, result, pubsub_subscription)
-        with tenant_tx(principal.tenant_id) as session:
-            queue.enqueue(session, "gmail.sync", {"connection_id": connection_id}, tenant_id=principal.tenant_id,
-                          dedupe_key=f"gmail.sync:{connection_id}")
-        return {"subscription_id": subscription_id, "connection_id": connection_id, "automation_id": automation_id,
-                "status": "configured", "mode": "push" if watch else "read_only_polling", "labels": labels,
-                "notice": "Intake permission does not grant order submission or customer email permission."}
-
+            _record_watch(principal.tenant_id, saved["subscription_id"], result, pubsub_subscription)
+            with tenant_tx(principal.tenant_id) as session:
+                _queue_sync(session, principal.tenant_id, connection_id)
+        return saved
 
 def _record_watch(tenant_id: str, subscription_id: str, result: dict, topic: str | None = None) -> None:
     if not str(result.get("historyId", "")).isdigit() or not str(result.get("expiration", "")).isdigit():
@@ -221,10 +257,12 @@ def _record_watch(tenant_id: str, subscription_id: str, result: dict, topic: str
 
 
 def disable(principal: Principal, connection_id: str, automation_id: str) -> dict:
-    with operation_lock(f"gmail.grant:{principal.tenant_id}:{automation_id}") as acquired:
-        if not acquired:
-            raise _error("GMAIL_BUSY", "This intake grant is currently dispatching a message. Retry shortly.")
-        return _disable_locked(principal, connection_id, automation_id)
+    _require_intake_owner(principal)
+    with mailbox_setup_lock(principal.tenant_id, connection_id):
+        with operation_lock(f"gmail.grant:{principal.tenant_id}:{automation_id}") as acquired:
+            if not acquired:
+                raise _error("GMAIL_BUSY", "This intake grant is currently dispatching a message. Retry shortly.")
+            return _disable_locked(principal, connection_id, automation_id)
 
 
 def intake_status(principal: Principal, connection_id: str) -> dict:
@@ -244,9 +282,6 @@ def intake_status(principal: Principal, connection_id: str) -> dict:
 
 
 def _disable_locked(principal: Principal, connection_id: str, automation_id: str) -> dict:
-    principal.require("connections:manage")
-    if principal.kind != "user" or principal.role != Role.OWNER:
-        raise _error("OWNER_WEB_REQUIRED", "The owner must change mailbox intake in Gluons Web.", 403)
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         automation = session.get(Automation, automation_id, with_for_update=True)
         if automation is None:
@@ -256,6 +291,16 @@ def _disable_locked(principal: Principal, connection_id: str, automation_id: str
             raise not_found("Intake grant")
         automation.config = {key: value for key, value in automation.config.items() if key != "gmail_ingestion"}
         automation.version += 1
+        other_grant = session.scalar(select(Automation.id).where(
+            Automation.id != automation_id,
+            Automation.config["gmail_ingestion"]["grant"]["connection_id"].as_string() == connection_id,
+        ).limit(1))
+        if other_grant is None:
+            subscriptions = session.scalars(select(ProviderEventSubscription).where(
+                ProviderEventSubscription.connection_id == connection_id, ProviderEventSubscription.status == "active",
+            ).with_for_update())
+            for subscription in subscriptions:
+                subscription.status = "disabled"
         audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="gmail.intake_disabled", actor=principal,
                      resource_type="automation", resource_id=automation_id, data={"connection_id": connection_id})
     return {"status": "disabled", "automation_id": automation_id}

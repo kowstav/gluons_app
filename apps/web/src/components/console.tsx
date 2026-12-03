@@ -8,6 +8,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
 import { api, ApiError, Approval, AuditEvent, Automation, Organization, Row, Session, Skill, Spending } from "@/lib/api";
 import Icon, { Brand } from "./icon";
 import SetupRoom from "./setup-room";
+import GmailIntakeReview from "./gmail-intake-review";
 import { AnomalyPanel, AssistedSetup, BusinessLaunch, ChannelOperations, ChannelRecords, ConnectionNotice, DataRights, NativeAssistant, ProviderConnect, ShopifyClaim, TrialEvidence } from "./operations";
 
 const nav = [
@@ -55,6 +56,10 @@ export default function Console() {
   if (pathname === "/connect/erpnext") return <ErpnextSetupStart organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
   const erpSetup = /^\/connect\/erpnext\/(cns_[a-f0-9]{24})$/.exec(pathname)?.[1];
   if (erpSetup) return <ErpnextHandoff key={`${erpSetup}:${session.active_organization_id}`} id={erpSetup} organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
+  const gmailSetup = /^\/connect\/gmail-intake\/(set_[a-f0-9]{24})$/.exec(pathname)?.[1];
+  if (gmailSetup) return <GmailIntakeReview key={`${gmailSetup}:${session.active_organization_id}`} id={gmailSetup}
+    organizationId={session.active_organization_id} organizationName={org?.name || ""}
+    canAuthorize={org?.role === "owner" && !!org.permissions?.includes("connections:manage")} />;
   const active = nav.find(([path]) => path === "/" ? pathname === "/" : pathname.startsWith(path));
   const can = (permission: string) => org?.permissions?.includes(permission) || false;
   return <div className="app-shell"><a href="#main-content" className="skip-link">Skip to main content</a>
