@@ -69,19 +69,24 @@ class GmailDouble:
         return httpx.Response(200, json=self.document)
 
 
-@pytest.fixture
-def intake(world):
-    owner = replace(world.owner, session_id="real-owner-browser")
+def connect_gmail(world: World) -> str:
     with tenant_tx(world.tenant_id) as session:
         credential = vault.store(session, world.tenant_id, "gmail", {"access_token": "provider-double"})
         connection = Connection(id=new_id("con"), tenant_id=world.tenant_id, provider="gmail", environment="sandbox", external_account_id=new_id("google"),
                                 account_display="mailbox@example.com", metadata_json={"account_email": "mailbox@example.com"}, account_confirmed_at=utcnow(),
                                 granted_scopes=[READ_SCOPE], credential_ref=credential, created_by=world.user_id)
         session.add(connection)
-    automation = lifecycle.create(owner, skill_id="multichannel_order_entry", config={"connections": {"email": connection.id}})
+    return connection.id
+
+
+@pytest.fixture
+def intake(world):
+    owner = replace(world.owner, session_id="real-owner-browser")
+    connection_id = connect_gmail(world)
+    automation = lifecycle.create(owner, skill_id="multichannel_order_entry", config={"connections": {"email": connection_id}})
     lifecycle.start_trial(owner, automation["id"], "shadow", automation["version"])
     provider = GmailDouble()
-    return world, owner, connection.id, automation["id"], provider, httpx.MockTransport(provider)
+    return world, owner, connection_id, automation["id"], provider, httpx.MockTransport(provider)
 
 
 def setup_intake(intake, **kwargs):

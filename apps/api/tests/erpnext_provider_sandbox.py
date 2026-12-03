@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 import httpx
 
 from gluons import vault
+from gluons.connections import gmail_sync
 from gluons.core import new_id, utcnow
 from gluons.db.models import Connection
 from gluons.db.session import tenant_tx
 from gluons.runtime import engine, lifecycle
 from helpers import drain
+from test_gmail_sync import GmailDouble, connect_gmail
 from test_order_vertical import approve, pending_approval, receipts, run_row
 
 ORIGIN = "http://127.0.0.1:18086"
@@ -58,45 +61,69 @@ def connect_writer(world, key: str, secret: str) -> str:
 def test_one_approved_draft_is_read_back_from_real_erpnext(world):
     key = os.environ["GLUONS_ERP_PROOF_KEY"]
     secret = os.environ["GLUONS_ERP_PROOF_SECRET"]
-    with erp_client(key, secret) as erp:
-        identity = erp.get(IDENTITY).raise_for_status().json()
-        assert identity == {"message": "gluons-pilot@example.invalid"}
-        assert erp.get(ORDERS).raise_for_status().json()["data"] == []
+    with (
+        erp_client(key, secret) as writer,
+        erp_client(os.environ["GLUONS_ERP_PROOF_READ_KEY"], os.environ["GLUONS_ERP_PROOF_READ_SECRET"]) as reader,
+    ):
+        assert writer.get(IDENTITY).raise_for_status().json() == {"message": "gluons-pilot@example.invalid"}
+        assert reader.get(IDENTITY).raise_for_status().json() == {"message": "gluons-readback@example.invalid"}
+        assert reader.get(ORDERS).raise_for_status().json()["data"] == []
 
         connection_id = connect_writer(world, key, secret)
+        mailbox_id = connect_gmail(world)
+        world.connections["email"] = mailbox_id
         task = world.supervised_automation(connection_ids=[connection_id])
-        event = {
-            "source": "manual", "source_event_id": "disposable-erp-order",
-            "payload": {"text": "2 cases FISH-1\n1 bag RICE-2", "sender": "orders@harbor-bistro.com", "channel": "upload"},
-        }
-        run = lifecycle.submit_event(world.tenant_id, task["id"], actor=world.owner, **event)
-        for _ in range(10):
-            repeated = lifecycle.submit_event(world.tenant_id, task["id"], actor=world.owner, **event)
-            assert repeated == {"run_id": run["run_id"], "duplicate": True}
-        drain()
-        assert run_row(world, run["run_id"]).status == "waiting_approval"
-        assert erp.get(ORDERS).raise_for_status().json()["data"] == []
-        approval = pending_approval(world, run["run_id"])
+        mailbox = GmailDouble()
+        with httpx.MockTransport(mailbox) as transport:
+            recipient = (world.tenant_id, mailbox_id)
+            assert gmail_sync.ingest_message(*recipient, "message-1", transport=transport) == {
+                "status": "no_active_owner_grant",
+            }
+            assert mailbox.requests == []
+            owner = replace(world.owner, session_id="owner-browser-fixture")
+            setup = gmail_sync.configure(owner, mailbox_id, task["id"], labels=["Label_Orders"], transport=transport)
+            assert setup["mode"] == "read_only_polling"
+            assert gmail_sync.ingest_message(*recipient, "message-1", transport=transport) == {
+                "status": "outside_owner_label_scope",
+            }
+            mailbox.document["labelIds"].append("Label_Orders")
+            mailbox.document["payload"]["parts"].append({
+                "filename": "order.txt", "mimeType": "text/plain", "body": {"attachmentId": "attachment-1", "size": 12},
+            })
+            received = gmail_sync.ingest_message(*recipient, "message-1", transport=transport)
+            assert received["status"] == "ingested"
+            run_id = received["runs"][0]["run_id"]
+            for _ in range(10):
+                repeated = gmail_sync.ingest_message(*recipient, "message-1", transport=transport)
+                assert repeated["runs"] == [{"run_id": run_id, "duplicate": True}]
+            assert all(request.method == "GET" for request in mailbox.requests)
+
+        engine.advance(world.tenant_id, run_id, "proof-approval-required")
+        run = run_row(world, run_id)
+        assert run.status == "waiting_approval" and run.input["channel"] == "email"
+        assert run.input["thread_id"] == "thread-1"
+        assert reader.get(ORDERS).raise_for_status().json()["data"] == []
+        approval = pending_approval(world, run_id)
         assert approval.action == "erp.order.create"
         approve(world, approval.id)
 
         with LostCreateResponse() as transport:
-            engine.advance(world.tenant_id, run["run_id"], "proof-before-timeout", transport=transport)
+            engine.advance(world.tenant_id, run_id, "proof-before-timeout", transport=transport)
             assert transport.dropped_response
-            assert run_row(world, run["run_id"]).status == "retrying"
-            assert len(erp.get(ORDERS).raise_for_status().json()["data"]) == 1
+            assert run_row(world, run_id).status == "retrying"
+            assert len(reader.get(ORDERS).raise_for_status().json()["data"]) == 1
 
-            engine.advance(world.tenant_id, run["run_id"], "proof-after-timeout", transport=transport)
+            engine.advance(world.tenant_id, run_id, "proof-after-timeout", transport=transport)
             assert transport.create_requests == 1
 
-        finished = run_row(world, run["run_id"])
+        finished = run_row(world, run_id)
         receipt = next(row for row in receipts(world) if row.action == "erp.order.create")
         assert finished.status == "completed", (finished.error, receipt.warnings)
         assert receipt.environment == "sandbox" and receipt.verified
         assert receipt.attempts == 2
-        rows = erp.get(ORDERS).raise_for_status().json()["data"]
+        rows = reader.get(ORDERS).raise_for_status().json()["data"]
         assert rows == [{"name": receipt.provider_object_id}]
-        doc = erp.get(f"{ORDERS}/{rows[0]['name']}").raise_for_status().json()["data"]
+        doc = reader.get(f"{ORDERS}/{rows[0]['name']}").raise_for_status().json()["data"]
         assert doc["docstatus"] == 0 and doc["currency"] == "USD" and doc["customer"] == "Harbor Bistro"
         assert {(line["item_code"], line["qty"], line["rate"]) for line in doc["items"]} == {
             ("FISH-1", 2, 89), ("RICE-2", 1, 31),
