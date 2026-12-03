@@ -14,6 +14,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 | Codex | EX-13 · Second assistant continuity fixture · `codex/ex13-assistant-continuity` | The GitHub contract test covers two independent OAuth/MCP connections operating on the same shadow task, current role enforcement, and selective access and refresh revocation. The test file is available for the next claim after merge. Live verification in a second assistant app remains open. |
 | Codex | EX-09 · Hosted recovery verified | The hosted worker recovered one verified simulator draft after interruption. The owner confirmed one email alert and eleven checks passed against the isolated Cloud SQL restore. The staging window closed after 34 minutes and 24 seconds, and the file claim is released. [Deployment evidence](../DEPLOYMENT_STATUS.md) |
 
+| Codex | EX-03 · Fictional Gmail to ERPNext · `codex/ex03-simulated-gmail-orders` | The GitHub fixture exercises scoped Gmail intake with a provider double, mandatory owner approval, and independent readback from disposable upstream ERPNext. The test files are available for the next claim after merge. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.

@@ -30,6 +30,16 @@ At the end of the test window, pause the worker scheduler and stop the database.
 
 ## Later releases
 
+### Low-cost private pilot proposal
+
+Use GitHub Actions for images, API and workflow tests, and disposable upstream ERPNext with fictional records. Use the existing credit-limited staging stack for short hosted rehearsals and stop the database between windows. For a private Gluons production pilot, use a separate project, Cloud Run with request-based billing and zero minimum instances, the default HTTPS service origins, and a private Cloud SQL database. The existing production Terraform uses a larger regional database and a warm API instance. A cheaper pilot profile would require its own reviewed plan.
+
+In Iowa at published list prices, `db-f1-micro` with 10 GiB of SSD comes to about $2.15 for seven days or $9.37 for a 730-hour month of continuous database operation. The `db-g1-small` used in staging comes to about $6.27 for seven days. These figures cover database compute and attached SSD. Budget separately for backup storage, network and request usage, operational services, mail, and any persistent ERPNext host. Validate migrations, workload headroom and isolated restore on the intended tier before choosing it. Both shared-core tiers come without a Cloud SQL SLA, so reserve them for a supervised pilot with explicit recovery expectations. [Cloud SQL pricing](https://cloud.google.com/sql/pricing) · [Cloud Run pricing](https://cloud.google.com/run/pricing) · [Default Cloud Run URL](https://docs.cloud.google.com/run/docs/configuring/instances/default-url)
+
+Keep the fictional ERPNext site disposable on GitHub. A later live pilot can connect the business's own ERPNext or use a separately budgeted persistent ERPNext deployment. Retain backups, use owner approval for every ERPNext draft, and verify readback before marking an action complete.
+
+### Production promotion
+
 Dispatch `Deploy` from `main` after its exact commit passes push CI. Both application images are scanned before migrations. Keep migrations compatible with the current release, especially while the canary sends traffic to old and new code. Set up at least one required reviewer in the GitHub `production` environment before requesting a promotion. The workflow checks that this rule exists before staging starts for that promotion. GitHub enforces the review when the production job starts.
 
 The rollout checks each exact candidate revision's `Ready` and `ContainerReady` conditions before shifting traffic. A revision with no traffic can be reported as `Retired` while the service still points to the previous serving revision. Staging then shifts all traffic to the candidates and checks the API and web public routes. Verify assistant OAuth, owner sign-in mail, worker wake and recovery, and restore separately in staging. On explicit production confirmation and environment approval, the workflow shifts 10% to the named candidate revisions. Public smoke checks on a mixed traffic split can confirm that the public routes still answer. Candidate-specific telemetry and workflow evidence are required before authorizing a further traffic change.
