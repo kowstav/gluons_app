@@ -1,5 +1,19 @@
 # Deployment status
 
+## Hosted recovery, alert and restore pilot on December 3, 2026
+
+GitHub built and scanned the exact staging release at `678b1b6`, applied migrations and synchronized skills. The existing ChatGPT connection retrieved saved setup sessions with the updated resumption fields. This verified chat continuity on staging. [Staging release](https://github.com/kowstav/gluons_app/actions/runs/47109519789)
+
+An isolated Cloud Run job exercised the normal queue and worker against one fictional tenant under tenant row security. The first worker process exited after the loopback simulator accepted one approved draft. A replacement reclaimed the expired leases, found the same draft by reference and completed the run with one verified simulator receipt. The fixture signed into a local file outbox, and credentials and pending work were fenced afterward. Two fixture starts failed before database work because the app required its HTTPS origin configuration. A subsequent attempt exposed connector initialization in the child process. The corrected run passed.
+
+Cloud Monitoring delivered one synthetic alert to a temporary private Pub/Sub subscription. The owner separately confirmed email delivery from the same alert. The temporary policy, metric, channels, topic and subscription were removed and checked absent. [Cloud Monitoring notification channels](https://docs.cloud.google.com/monitoring/support/notification-options)
+
+Cloud SQL created an on-demand backup after the recovery receipt and restored it to a distinct, private, TLS-only target. Eleven checks passed. They confirmed the expected target, usable read-only application role, encrypted connection, forced tenant row-level security, cross-tenant and unscoped receipt isolation, matching migration revision, audit integrity, the verified simulator receipt, the retained signed policy, and the unexecuted queued run. The restored target never served application or worker traffic. [Cloud SQL restore](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/restoring)
+
+The window closed at 18:54:06 IST after 34 minutes and 24 seconds. The staging database returned to activation policy `NEVER` and its worker schedule remained paused. An independent check confirmed that the three temporary Cloud Run jobs, restore instance and six alert resources were absent. The pilot backup was deleted and the existing automated backup was retained.
+
+This pilot verifies hosted operational recovery using fictional data and the labelled simulator. The real ERPNext sandbox evidence remains in GitHub Actions. A hosted ERPNext action and a first consenting production workflow still need their own verification. [ERPNext sandbox](https://github.com/kowstav/gluons_app/actions/runs/46935422003)
+
 ## Worker recovery and alert configuration on December 2, 2026
 
 Gluons now preserves an approval or delayed retry that arrives while the previous worker still holds the queue job. A late worker can no longer overwrite its replacement's job result or run checkpoint. The GitHub suite used real PostgreSQL and tested an interruption after a simulator write, scheduled retry, concurrent approval and expired leases. A separate run against disposable ERPNext verified one approved draft, recovery after a lost response, and no second write after credential revocation. [Worker recovery](https://github.com/kowstav/gluons_app/pull/38) · [Full CI](https://github.com/kowstav/gluons_app/actions/runs/46934537235) · [ERPNext sandbox](https://github.com/kowstav/gluons_app/actions/runs/46934697739)
