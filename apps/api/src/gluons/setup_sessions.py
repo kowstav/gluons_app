@@ -10,7 +10,7 @@ from sqlalchemy import select
 from gluons import audit, setup_guidance
 from gluons.authz import Principal, Role
 from gluons.config import get_settings
-from gluons.connections import google
+from gluons.connections import gmail_sync, google
 from gluons.connections import service as connection_service
 from gluons.core import (
     conflict,
@@ -227,6 +227,10 @@ def _render(session, item: dict[str, Any], principal: Principal, *,
                     step["owner_url"] = origin + step["owner_url"]
         current_org = org if org is not None else _org(session, principal)
         connections = confirmed_connections if confirmed_connections is not None else _confirmed_connections(session)
+        if item.get("gmail_intake"):
+            result["gmail_intake"] = _gmail_intake_view(session, item)
+            if principal.kind == "assistant" and "owner_url" in result["gmail_intake"]:
+                result["gmail_intake"]["owner_url"] = origin + result["gmail_intake"]["owner_url"]
         result["guidance"] = setup_guidance.view(
             current_org, item, result, confirmed_connections=connections, linked_state=_linked_state(session, item),
         )
@@ -307,6 +311,7 @@ def list_guided(principal: Principal) -> list[dict[str, Any]]:
                 "workflow_type": workflow_type,
                 "automation_skill_id": guidance["automation_skill_id"],
                 "linked_state": guidance["linked_state"],
+                **({"gmail_intake": rendered["gmail_intake"]} if "gmail_intake" in rendered else {}),
             })
         return summaries
 
@@ -379,6 +384,115 @@ def link_guided_draft(principal: Principal, setup_id: str, draft_id: str, expect
         audit.record(session, tenant_id=principal.tenant_id, category="organization", event_type="setup.draft_linked",
                      actor=principal, resource_type="setup_session", resource_id=setup_id, data={"draft_kind": kind, "draft_id": draft.id})
         return _render(session, item, principal)
+
+
+def _gmail_targets(session, item: dict[str, Any], principal: Principal, *, lock: bool = False) -> tuple[Connection, Automation]:
+    if not setup_guidance.needs_gmail(item):
+        raise validation_failed("Choose Gmail as the order intake channel before preparing mailbox labels.")
+    pending = _connection(session, item, principal)
+    connection_id = item.get("reused_connection_id")
+    if pending and pending.status == "authorized" and pending.provider == "gmail":
+        connection_id = pending.connection_id
+    account = session.get(Connection, connection_id, with_for_update=lock) if connection_id else None
+    if account is None or _gmail_account_action(account, {google.READ_SCOPE}) is not None:
+        raise conflict("Select a confirmed Gmail account with current read-only access.")
+    artifact = item.get("workflow_artifact") or {}
+    task = session.get(Automation, artifact["id"], with_for_update=lock) if artifact.get("kind") == "automation" else None
+    if task is None or task.skill_id != setup_guidance.ORDER_SKILL or task.status not in {"ready", "trial_shadow"}:
+        raise conflict("Link an order draft and review Gmail intake before activating it.")
+    configured_mailbox = (task.config.get("connections") or {}).get("email")
+    if configured_mailbox and configured_mailbox != account.id:
+        raise conflict("The linked order draft uses a different Gmail connection.")
+    return account, task
+
+
+def _gmail_account_key(account: Connection) -> str:
+    return fingerprint([account.id, account.external_account_id, account.account_display])
+
+
+def _gmail_intake_view(session, item: dict[str, Any]) -> dict[str, Any]:
+    saved = item["gmail_intake"]
+    task = session.get(Automation, saved["task_id"])
+    reviewed = "approved_at" in saved
+    status = "approved" if reviewed else "awaiting_owner"
+    owner_url = {} if reviewed or _expiry(item) <= utcnow() else {"owner_url": f"/connect/gmail-intake/{item['id']}"}
+    return {
+        "status": status, "version": item["version"], "account_display": saved["account_display"],
+        "task_name": task.name if task is not None else None, "task_id": saved["task_id"],
+        "labels": saved["labels"], "approved_at": saved.get("approved_at"), **owner_url,
+    }
+
+
+def prepare_gmail_intake(principal: Principal, setup_id: str, labels: list[str], expected_version: int) -> dict[str, Any]:
+    _guided_owner(principal, "plans:write")
+    principal.require("connections:manage")
+    labels = gmail_sync.normalize_labels(labels)
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        org = _org(session, principal, lock=True)
+        item = _guided_item(org, setup_id, principal, active=True)
+        account, task = _gmail_targets(session, item, principal)
+        proposed = {
+            "connection_id": account.id, "account_display": account.account_display, "account_key": _gmail_account_key(account),
+            "task_id": task.id, "labels": labels,
+        }
+        current = item.get("gmail_intake") or {}
+        live_grant = task.config.get("gmail_ingestion", {}).get("grant", {})
+        same_approval = (live_grant.get("connection_id") == account.id and live_grant.get("labels") == labels
+                         and live_grant.get("watch") is False
+                         and live_grant.get("expires_at", "") > utcnow().isoformat())
+        if current and all(current.get(key) == value for key, value in proposed.items()) and (
+            not current.get("approved_at") or same_approval
+        ):
+            return _render(session, item, principal)
+        if item["version"] != expected_version:
+            raise conflict_version(item["version"])
+        item.update(gmail_intake=proposed, version=item["version"] + 1)
+        org.setup_sessions = {**org.setup_sessions, setup_id: item}
+        audit.record(session, tenant_id=principal.tenant_id, category="organization", event_type="setup.gmail_labels_prepared",
+                     actor=principal, resource_type="setup_session", resource_id=setup_id,
+                     data={"connection_id": account.id, "task_id": task.id, "labels": labels})
+        return _render(session, item, principal)
+
+
+def gmail_intake_review(principal: Principal, setup_id: str) -> dict[str, Any]:
+    _owner(principal)
+    principal.require("connections:manage")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        item = _guided_item(_org(session, principal), setup_id, principal, active=True)
+        if not item.get("gmail_intake"):
+            raise not_found("Mailbox intake review")
+        return _gmail_intake_view(session, item)
+
+
+def approve_gmail_intake(principal: Principal, setup_id: str, expected_version: int) -> dict[str, Any]:
+    _owner(principal)
+    principal.require("connections:manage")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        item = _guided_item(_org(session, principal), setup_id, principal, active=True)
+        saved = item.get("gmail_intake")
+        if not saved:
+            raise not_found("Mailbox intake review")
+        connection_id = saved["connection_id"]
+    with gmail_sync.mailbox_setup_lock(principal.tenant_id, connection_id):
+        with tenant_tx(principal.tenant_id, principal.user_id) as session:
+            org = _org(session, principal, lock=True)
+            item = _guided_item(org, setup_id, principal, active=True)
+            saved = item["gmail_intake"]
+            if saved.get("approved_from_version") == expected_version:
+                return _gmail_intake_view(session, item)
+            if item["version"] != expected_version:
+                raise conflict_version(item["version"])
+            if saved.get("approved_at"):
+                return _gmail_intake_view(session, item)
+            account, task = _gmail_targets(session, item, principal, lock=True)
+            if (account.id != connection_id or saved["connection_id"] != connection_id
+                    or saved["account_key"] != _gmail_account_key(account) or task.id != saved["task_id"]):
+                raise conflict("The mailbox or order draft changed. Prepare a new review from chat.")
+            gmail_sync.save_polling_grant(session, principal, account.id, task.id, saved["labels"])
+            saved.update(approved_at=utcnow().isoformat(), approved_from_version=expected_version)
+            item["version"] += 1
+            org.setup_sessions = {**org.setup_sessions, setup_id: item}
+            return _gmail_intake_view(session, item)
 
 
 def get(principal: Principal, setup_id: str) -> dict[str, Any]:

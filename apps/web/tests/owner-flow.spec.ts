@@ -55,6 +55,48 @@ test("an ERPNext setup link opens a focused owner handoff", async ({ page }) => 
   await expect(page.getByLabel("API secret")).toHaveCount(0);
 });
 
+test("a Gmail intake handoff shows exact labels and requires a fresh review after an edit", async ({ page }) => {
+  await signInByEmail(page, `gmail-review-${crypto.randomUUID()}@example.com`);
+  await page.getByLabel("Business name", { exact: true }).fill("Fictional Food Supply");
+  await page.getByRole("button", { name: "Create business workspace" }).click();
+  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  const id = `set_${"a".repeat(24)}`;
+  let review = {
+    status: "awaiting_owner", version: 3, account_display: "orders@example.invalid",
+    task_id: "aut_fixture", task_name: "Draft wholesale orders", labels: ["INBOX"],
+  };
+  const submitted: unknown[] = [];
+  await page.route(`**/v1/setup-sessions/${id}/gmail-intake`, async route => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: review });
+      return;
+    }
+    const body = route.request().postDataJSON();
+    submitted.push(body);
+    if (body.expected_version !== review.version) {
+      await route.fulfill({ status: 409, json: { error: { message: "The review changed in chat." } } });
+      return;
+    }
+    await route.fulfill({ json: { ...review, status: "approved" } });
+  });
+  await page.goto(`/connect/gmail-intake/${id}`);
+  await expect(page.getByRole("heading", { name: "Review Gmail order intake" })).toBeVisible();
+  await expect(page.getByText("orders@example.invalid")).toBeVisible();
+  await expect(page.getByText("Draft wholesale orders")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Gmail labels" })).toContainText("INBOX (entire inbox)");
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
+  review = { ...review, version: 4, labels: ["Label_Orders"] };
+  const approve = page.getByRole("button", { name: "Approve Gmail label access" });
+  await approve.click();
+  await expect(page.getByRole("alert")).toContainText("The review changed in chat.");
+  await expect(approve).toBeDisabled();
+  await page.getByRole("button", { name: "Reload review" }).click();
+  await expect(page.getByRole("list", { name: "Gmail labels" })).toHaveText("Label_Orders");
+  await approve.click();
+  await expect(page.getByRole("status")).toHaveText("Gmail label access approved. Return to your chat to continue.");
+  expect(submitted).toEqual([{ expected_version: 3 }, { expected_version: 4 }]);
+});
+
 test("a passkey signs only the reviewed spending allowance", async ({ page, context }) => {
   const authenticator = await context.newCDPSession(page);
   await authenticator.send("WebAuthn.enable");

@@ -280,6 +280,10 @@ def test_disable_invalidates_read_grant_and_maintenance_is_readonly_for_shadow(i
     assert provider.requests == []
     gmail.disable(owner, connection_id, automation_id)
     assert gmail.sync_connection(world.tenant_id, connection_id, transport=transport)["status"] == "no_active_owner_grant"
+    narrowed = gmail.configure(owner, connection_id, automation_id, labels=["Label_Orders"], transport=transport)
+    subscriptions = {row["id"]: row for row in gmail.intake_status(owner, connection_id)["subscriptions"]}
+    assert subscriptions[status["subscriptions"][0]["id"]]["status"] == "disabled"
+    assert subscriptions[narrowed["subscription_id"]]["labels"] == ["Label_Orders"]
 
 
 def test_expired_or_cancelled_intake_grant_never_reads_mailbox(intake):

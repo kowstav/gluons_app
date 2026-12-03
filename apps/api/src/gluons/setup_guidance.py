@@ -244,6 +244,8 @@ def view(org, item: dict[str, Any], result: dict[str, Any], *,
                 next_tools = ["get_task_status", "list_missing_connections", "start_trial", "submit_order_trial_case",
                               "get_task_run", "get_trial_report", "policy_request_activation", "get_task_evidence",
                               "pause_task", "resume_task", "get_alerts"]
+                if needs_gmail(item) and auto_status in {"ready", "trial_shadow"}:
+                    next_tools.insert(0, "prepare_workflow_gmail_intake")
     elif item["intent"] == "start_business":
         if item.get("questionnaire_version") == QUESTIONNAIRE_VERSION and answers.get("offer_type") != "physical_goods":
             status, next_question, next_tools = "planning_only", None, []

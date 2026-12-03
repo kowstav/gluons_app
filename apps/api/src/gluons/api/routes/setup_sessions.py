@@ -96,6 +96,18 @@ def issue(setup_id: str, body: Version, principal: PrincipalDep, response: Respo
     return setup_sessions.issue_resume_token(principal, setup_id, body.expected_version)
 
 
+@router.get("/{setup_id}/gmail-intake")
+def gmail_intake_review(setup_id: str, principal: PrincipalDep, response: Response) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    return setup_sessions.gmail_intake_review(principal, setup_id)
+
+
+@router.post("/{setup_id}/gmail-intake")
+def approve_gmail_intake(setup_id: str, body: Version, principal: PrincipalDep, response: Response) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    return setup_sessions.approve_gmail_intake(principal, setup_id, body.expected_version)
+
+
 @router.post("/{setup_id}/redeem")
 def redeem(setup_id: str, body: Redeem, principal: PrincipalDep, response: Response) -> dict:
     response.headers["Cache-Control"] = "no-store"

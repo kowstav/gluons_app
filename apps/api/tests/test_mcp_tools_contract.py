@@ -26,7 +26,7 @@ from sqlalchemy import select
 from gluons import approvals, data_export, identity, passport, vault
 from gluons.api.app import create_app
 from gluons.config import get_settings
-from gluons.connections import erpnext, google
+from gluons.connections import erpnext, gmail_sync, google
 from gluons.core import GluonsError, new_id, utcnow
 from gluons.db.models import (
     Automation,
@@ -37,6 +37,7 @@ from gluons.db.models import (
     Notification,
     Organization,
     PhoneRoute,
+    ProviderEventSubscription,
     Run,
 )
 from gluons.db.session import tenant_tx
@@ -48,6 +49,7 @@ from gluons.runtime import engine, lifecycle
 from helpers import World, add_member, drain, make_user
 from test_api_foundation import signed_in_org
 from test_assistant_oauth import issue
+from test_gmail_sync import GmailDouble, connect_gmail
 
 ALL_SCOPES = "gluons.read gluons.plan gluons.tasks gluons.connections gluons.approvals"
 REQUIRED_TOOLS = {
@@ -62,6 +64,7 @@ REQUIRED_TOOLS = {
     "list_missing_connections", "set_budget", "deny_action",
     "start_workflow_setup", "list_workflow_setups", "get_workflow_setup", "answer_workflow_setup",
     "prepare_workflow_gmail", "link_workflow_draft", "submit_order_trial_case",
+    "prepare_workflow_gmail_intake",
     "configure_inventory_reorder", "submit_inventory_trial_case", "get_task_run", "configure_trial_handoff",
 }
 
@@ -394,6 +397,84 @@ def test_chat_gmail_handoff_is_scoped_and_resumable_without_provider_access(mcp_
     with tenant_tx(world.tenant_id) as db:
         saved = db.get(ConnectionSession, handoff["connection"]["id"])
         assert saved.connection_id is None and saved.state_hash is None
+
+
+def test_chat_gmail_label_review_binds_exact_version_and_requires_browser_owner(mcp_url, world):
+    mailbox_id = connect_gmail(world)
+    with tenant_tx(world.tenant_id) as db:
+        db.get(Connection, mailbox_id).last_checked_at = utcnow()
+    setup = _start_workflow(mcp_url, world, "delegate_workflow")
+    _, answers = session(mcp_url, world, *_answers(setup, (
+        ("process", "order_intake"), ("intake_channel", "gmail"),
+        ("handoff_readiness", "have_examples"), ("process_example", "Customers email purchase orders."),
+        ("system_of_record", "ERPNext"), ("routine_decision", "owner_decides"),
+        ("exceptions", "Ask the owner about unknown items."),
+    )))
+    keys = {"setup_id": setup["id"]}
+    _, [reused, task] = session(
+        mcp_url, world,
+        ("prepare_workflow_gmail", keys | {"connection_id": mailbox_id, "idempotency_key": "test-label-reuse",
+                                         "expected_version": payload(answers[-1])["version"]}),
+        ("create_automation", {"skill_id": "multichannel_order_entry", "idempotency_key": "test-label-order",
+                               "config": {"connections": {"email": mailbox_id}}}),
+    )
+    task = payload(task)
+    _, [linked] = session(mcp_url, world, ("link_workflow_draft", keys | {
+        "draft_id": task["id"], "expected_version": payload(reused)["version"],
+    }))
+    linked = payload(linked)
+    name = "prepare_workflow_gmail_intake"
+    assert name in linked["guidance"]["next_tools"]
+    first_args = keys | {"labels": ["INBOX"], "expected_version": linked["version"]}
+    _, [denied] = session(mcp_url, world, (name, first_args), scopes="gluons.read gluons.plan")
+    assert error_code(denied) == "FORBIDDEN"
+    _, [first, repeated] = session(mcp_url, world, (name, first_args), (name, first_args))
+    first = payload(first)
+    review = first["gmail_intake"]
+    assert payload(repeated) == first
+    assert review["status"] == "awaiting_owner" and review["labels"] == ["INBOX"]
+    assert first["guidance"]["authorization"] == "none"
+    assert review["owner_url"].endswith(f"/connect/gmail-intake/{setup['id']}")
+    with tenant_tx(world.tenant_id) as db:
+        assert "gmail_ingestion" not in db.get(Automation, task["id"]).config
+        assert db.scalar(select(ProviderEventSubscription)) is None
+
+    path = f"/v1/setup-sessions/{setup['id']}/gmail-intake"
+    with TestClient(create_app()) as browser, TestClient(create_app()) as other_browser:
+        headers = signed_in_org(browser, world)
+        other = signed_in_org(other_browser, World.create("Other Fictional Business"))
+        assert other_browser.get(path, headers=other).status_code == 404
+        assert browser.get(path, headers=headers).json()["labels"] == ["INBOX"]
+        _, [narrowed] = session(mcp_url, world, (name, keys | {
+            "labels": ["Label_Orders"], "expected_version": first["version"],
+        }))
+        narrowed = payload(narrowed)
+        assert browser.post(path, headers=headers, json={"expected_version": first["version"]}).status_code == 409
+        approval = {"expected_version": narrowed["version"]}
+        assert browser.post(path, headers=headers, json=approval | {"labels": ["INBOX"]}).status_code == 422
+        granted = browser.post(path, headers=headers, json=approval)
+        assert granted.status_code == 200, granted.text
+        assert granted.json()["status"] == "approved"
+        assert granted.json()["labels"] == ["Label_Orders"]
+        assert browser.post(path, headers=headers, json=approval).json() == granted.json()
+
+    with tenant_tx(world.tenant_id) as db:
+        automation = db.get(Automation, task["id"])
+        assert automation.current_policy_id is None
+        assert automation.status == "ready"
+        grant = automation.config["gmail_ingestion"]["grant"]
+        assert grant["connection_id"] == mailbox_id and grant["labels"] == ["Label_Orders"] and grant["watch"] is False
+        assert db.scalars(select(ProviderEventSubscription)).one().topic == "gmail.poll"
+        current_version = automation.version
+    lifecycle.start_trial(world.owner, task["id"], "shadow", current_version)
+    provider = GmailDouble()
+    with httpx.MockTransport(provider) as transport:
+        args = (world.tenant_id, mailbox_id, "message-1")
+        assert gmail_sync.ingest_message(*args, transport=transport)["status"] == "outside_owner_label_scope"
+        provider.document["labelIds"].append("Label_Orders")
+        assert gmail_sync.ingest_message(*args, transport=transport)["status"] == "ingested"
+    _, [resumed] = session(mcp_url, world, ("get_workflow_setup", keys))
+    assert payload(resumed)["gmail_intake"]["status"] == "approved"
 
 
 def test_list_workflow_setups_returns_resumption_context_across_setups(mcp_url, world):
