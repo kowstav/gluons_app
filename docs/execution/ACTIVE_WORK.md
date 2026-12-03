@@ -12,7 +12,7 @@ Updated December 2, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 | Codex | EX-09 · Alert configuration prepared · `codex/ex09-observability-controls` | Terraform controls the worker schedule and its silence alert together. The test queue cleanup in `apps/api/tests/conftest.py` keeps delayed simulator work within its originating test. An approval window is still needed to deliver a test alert and verify the isolated Cloud SQL restore. The changed files are available for a new claim after merge. [PR #39](https://github.com/kowstav/gluons_app/pull/39) · [Deployment status](../DEPLOYMENT_STATUS.md) |
 | Unassigned | EX-05 / EX-07 · In-chat mailbox label selection and typed provider handoffs | Move routine mailbox label configuration and typed handoffs into chat while keeping provider consent and spending authority on owner web routes. Verify with real PostgreSQL, MCP, and Playwright fixture tests. |
 | Unassigned | EX-13 · Second assistant continuity and selective revocation fixtures | Extend local OAuth/MCP acceptance to cover two independent assistant bindings on the same business/task, selective revocation of one binding without affecting the other, and role downgrade enforcement (hosted second-assistant proof remains separate). |
-| Unassigned | EX-09 · Hosted alert delivery and isolated Cloud SQL restore | Requires an owner-approved cloud window, alert destination, and isolated restore budget before running GCP actions. |
+| Codex | EX-09 · Hosted recovery pilot · `codex/ex09-hosted-recovery-evidence` | Sole operator of the December 3 staging window. Verify worker interruption, isolated Cloud SQL recovery and one synthetic alert. Record evidence and teardown in `docs/DEPLOYMENT_STATUS.md`. |
 
 ## Working together
 
