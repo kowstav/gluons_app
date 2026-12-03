@@ -23,7 +23,7 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import select
 
-from gluons import approvals, data_export, passport, vault
+from gluons import approvals, data_export, identity, passport, vault
 from gluons.api.app import create_app
 from gluons.config import get_settings
 from gluons.connections import erpnext, google
@@ -33,6 +33,7 @@ from gluons.db.models import (
     AutomationPolicy,
     Connection,
     ConnectionSession,
+    Membership,
     Notification,
     Organization,
     PhoneRoute,
@@ -42,8 +43,9 @@ from gluons.db.session import tenant_tx
 from gluons.mcp.server import create_mcp_app
 from gluons.mcp.server import create_server as create_mcp_server
 from gluons.net import GuardedClient
+from gluons.oauth import service as oauth
 from gluons.runtime import engine, lifecycle
-from helpers import World, drain
+from helpers import World, add_member, drain, make_user
 from test_api_foundation import signed_in_org
 from test_assistant_oauth import issue
 
@@ -125,6 +127,72 @@ def test_union_of_doc_02_and_doc_13_tools_is_served_and_none_accepts_a_tenant(mc
 def test_every_mcp_tool_declares_its_side_effect_label(database):
     for tool in anyio.run(create_mcp_server().list_tools):
         assert tool.annotations is not None and tool.annotations.read_only_hint is not None, tool.name
+
+
+def test_independent_assistants_share_task_state_and_enforce_current_authority(mcp_url, world):
+    draft = world.order_automation()
+    user_id, email = make_user(name="Test Operator")
+    operator = add_member(world.tenant_id, user_id, "operator")
+    operator_world = replace(world, owner=operator, user_id=user_id, email=email)
+    first_client, _, first_pair = issue(operator_world)
+    second_client, _, second_pair = issue(operator_world)
+    first_binding = oauth.resolve_access_token(first_pair["access_token"]).binding_id
+    second_binding = oauth.resolve_access_token(second_pair["access_token"]).binding_id
+    assert first_binding and second_binding and first_binding != second_binding
+    assert first_client["client_id"] != second_client["client_id"]
+    with tenant_tx(world.tenant_id, world.user_id) as db:
+        member_id = db.execute(select(Membership.id).where(Membership.user_id == user_id)).scalar_one()
+
+    task = {"task_id": draft["id"]}
+
+    async def exercise_both_connections():
+        first_headers = {"Authorization": f"Bearer {first_pair['access_token']}"}
+        second_headers = {"Authorization": f"Bearer {second_pair['access_token']}"}
+        async with (
+            httpx2.AsyncClient(headers=first_headers, timeout=30) as first_http,
+            httpx2.AsyncClient(headers=second_headers, timeout=30) as second_http,
+            Client(streamable_http_client(mcp_url, http_client=first_http)) as first,
+            Client(streamable_http_client(mcp_url, http_client=second_http)) as second,
+        ):
+            trial = payload(await first.call_tool("start_trial", {
+                "automation_id": draft["id"], "expected_version": draft["version"], "idempotency_key": "shared-shadow-trial",
+            }))
+            observed = payload(await second.call_tool("get_task_status", task))
+            assert observed["id"] == draft["id"] and observed["mode"] == "shadow"
+            assert observed["version"] == trial["version"]
+            paused = payload(await second.call_tool("pause_task", task | {
+                "expected_version": observed["version"], "idempotency_key": "shared-task-pause",
+            }))
+            assert paused["status"] == "paused"
+            paused_version = paused["version"]
+            first_view = payload(await first.call_tool("get_task_status", task))
+            assert first_view["status"] == "paused" and first_view["version"] == paused_version
+
+            identity.change_member_role(world.owner, member_id, "viewer")
+            for assistant, key in ((first, "first-cannot-resume"), (second, "second-cannot-resume")):
+                denied = await assistant.call_tool("resume_task", task | {
+                    "expected_version": paused_version, "idempotency_key": key,
+                })
+                assert error_code(denied) == "FORBIDDEN"
+
+            oauth.revoke_binding(world.owner, first_binding)
+            revoked = await first_http.post(
+                mcp_url,
+                headers={"Accept": "application/json, text/event-stream"},
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                      "params": {"name": "get_task_status", "arguments": task}},
+            )
+            assert revoked.status_code == 401
+            assert payload(await second.call_tool("get_task_status", task)) == first_view
+
+    anyio.run(exercise_both_connections)
+    with pytest.raises(oauth.OAuthError) as revoked:
+        oauth.refresh_tokens(client_id=first_client["client_id"], refresh_token=first_pair["refresh_token"],
+                             resource_uri=oauth.resource())
+    assert revoked.value.code == "invalid_grant"
+    renewed = oauth.refresh_tokens(client_id=second_client["client_id"], refresh_token=second_pair["refresh_token"],
+                                   resource_uri=oauth.resource())
+    assert oauth.resolve_access_token(renewed["access_token"]).binding_id == second_binding
 
 
 def test_tool_argument_cannot_change_the_tenant(mcp_url, world):
