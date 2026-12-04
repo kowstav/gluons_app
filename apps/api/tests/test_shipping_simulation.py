@@ -99,23 +99,7 @@ class DispatchObservation:
                         record={**payload.model_dump(), "physical_handoff_verified": matches, "carrier_status": status})
 
 
-def test_fictional_label_dispatch_and_fulfillment_are_separately_verified(world, owner, monkeypatch):
-    merchant_id = connected(world, owner, monkeypatch)
-    _, fulfillment, ctx, writes = fulfillment_world(world, owner, monkeypatch, fault="missing_receipt")
-    shipment = Shipment(order_id=fulfillment.order_id, carrier=fulfillment.carrier, tracking_number=fulfillment.tracking_number)
-    carrier = Carrier(shipment)
-
-    def provider(request):
-        if request.url.host == TRACKING_HOST:
-            return carrier.response(request)
-        return ctx.transport.handle_request(request)
-
-    def guarded_client(hosts, **kwargs):
-        return GuardedClient(hosts, **{**kwargs, "transport": httpx.MockTransport(provider)})
-
-    monkeypatch.setattr(shopify, "GuardedClient", guarded_client)
-    monkeypatch.setattr(storefront, "GuardedClient", guarded_client)
-    monkeypatch.setattr(get_settings(), "shippo_api_token", TRACKING_TOKEN)
+def dispatch_request(world, owner, monkeypatch, merchant_id, shipment, transport):
     spec = ActionSpec(name=DISPATCH, permission="read", risk_tier="R0", capability="shipping",
                       input_model=Shipment, is_write=False, description="Read fictional carrier dispatch",
                       required_scopes={"fictional_carrier": (TRACKING_SCOPE,)})
@@ -132,10 +116,6 @@ def test_fictional_label_dispatch_and_fulfillment_are_separately_verified(world,
             credential_ref=vault.store(db, world.tenant_id, "fictional_carrier", {"api_token": TRACKING_TOKEN}),
             created_by=world.user_id,
         ))
-        merchant = db.get(Connection, merchant_id)
-        merchant.account_confirmed_at = utcnow()
-        merchant.environment = "simulator"
-        merchant.granted_scopes = ["read_orders", "read_merchant_managed_fulfillment_orders", "write_merchant_managed_fulfillment_orders"]
         row = db.get(Automation, automation["id"])
         row.mode, row.status = "supervised", "active"
         db.flush()
@@ -143,10 +123,37 @@ def test_fictional_label_dispatch_and_fulfillment_are_separately_verified(world,
                                                        "connection_ids": [tracking_id, merchant_id]})
         policy.sign(db, owner, policy_row.id)
 
-    request = gateway.ActionRequest(tenant_id=world.tenant_id, automation_id=automation["id"], connection_id=tracking_id,
-                                    mode="supervised", action=DISPATCH, input=shipment.model_dump(),
-                                    idempotency_key="fictional-dispatch-read", skill_actions=(DISPATCH,),
-                                    transport=httpx.MockTransport(provider))
+    return gateway.ActionRequest(tenant_id=world.tenant_id, automation_id=automation["id"], connection_id=tracking_id,
+                                 mode="supervised", action=DISPATCH, input=shipment.model_dump(),
+                                 idempotency_key="fictional-dispatch-read", skill_actions=(DISPATCH,), transport=transport)
+
+
+def test_fictional_label_dispatch_and_fulfillment_are_separately_verified(world, owner, monkeypatch):
+    merchant_id = connected(world, owner, monkeypatch)
+    _, fulfillment, ctx, writes = fulfillment_world(world, owner, monkeypatch, fault="missing_receipt")
+    shipment = Shipment(order_id=fulfillment.order_id, carrier=fulfillment.carrier, tracking_number=fulfillment.tracking_number)
+    carrier = Carrier(shipment)
+
+    def provider(request):
+        if request.url.host == TRACKING_HOST:
+            return carrier.response(request)
+        return ctx.transport.handle_request(request)
+
+    transport = httpx.MockTransport(provider)
+
+    def guarded_client(hosts, **kwargs):
+        return GuardedClient(hosts, **{**kwargs, "transport": transport})
+
+    monkeypatch.setattr(shopify, "GuardedClient", guarded_client)
+    monkeypatch.setattr(storefront, "GuardedClient", guarded_client)
+    monkeypatch.setattr(get_settings(), "shippo_api_token", TRACKING_TOKEN)
+    with tenant_tx(world.tenant_id, world.user_id) as db:
+        merchant = db.get(Connection, merchant_id)
+        merchant.account_confirmed_at = utcnow()
+        merchant.environment = "simulator"
+        merchant.granted_scopes = ["read_orders", "read_merchant_managed_fulfillment_orders", "write_merchant_managed_fulfillment_orders"]
+
+    request = dispatch_request(world, owner, monkeypatch, merchant_id, shipment, transport)
     carrier.issue_label()
     before_pickup = gateway.execute(request)
     assert before_pickup.status == "retry" and not before_pickup.verified and writes == []
@@ -158,7 +165,7 @@ def test_fictional_label_dispatch_and_fulfillment_are_separately_verified(world,
         assert readback.environment == "simulator" and readback.readback["carrier_status"] == "TRANSIT"
 
     payload = fulfillment.model_copy(update={"shipment_receipt_id": dispatched.receipt_id})
-    arguments = {"action": "shopify.fulfillment.create", "automation_id": automation["id"], "connection_id": merchant_id,
+    arguments = {"action": "shopify.fulfillment.create", "automation_id": request.automation_id, "connection_id": merchant_id,
                  "payload": payload.model_dump(), "idempotency_key": "fictional-store-fulfillment"}
     pending = service.execute_commerce_action(owner, **arguments)
     assert pending.status == "waiting_approval" and writes == []
