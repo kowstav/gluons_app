@@ -116,7 +116,7 @@ locals {
     database_high_availability = !var.private_pilot
     database_disk_size_gb      = var.private_pilot ? 10 : 50
     database_disk_autoresize   = !var.private_pilot
-    database_activation       = var.private_pilot && !var.pilot_database_running ? "NEVER" : "ALWAYS"
+    database_activation        = var.private_pilot && !var.pilot_database_running ? "NEVER" : "ALWAYS"
     backup_retained_count      = var.private_pilot ? 7 : 30
     log_retention_days         = var.private_pilot ? 2 : 7
     max_instances              = var.private_pilot ? 1 : 10

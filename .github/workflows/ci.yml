@@ -209,7 +209,7 @@ jobs:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
       - name: Format
-        run: terraform fmt -check -recursive infra/terraform
+        run: terraform fmt -check -diff -recursive infra/terraform
       - name: Validate without a backend or credentials
         working-directory: infra/terraform/environments/${{ matrix.environment }}
         run: |
