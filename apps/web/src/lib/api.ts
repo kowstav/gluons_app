@@ -2,6 +2,14 @@ export const API_URL = process.env.NEXT_PUBLIC_SAME_ORIGIN_API === "true"
   ? "/api"
   : (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
+const AUTH_TOKEN_ENDPOINTS = new Set([
+  "/v1/auth/session",
+  "/v1/auth/login",
+  "/v1/auth/email-code/verify",
+  "/v1/auth/passkey/sign-in/finish",
+]);
+let sessionCsrfToken: string | undefined;
+
 export class ApiError extends Error {
   constructor(public code: string, message: string, public status: number) { super(message); }
 }
@@ -11,8 +19,9 @@ export async function api<T = Record<string, unknown>>(path: string, options: { 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (options.expectedOrganization) headers["X-Expected-Organization"] = options.expectedOrganization;
   if (method !== "GET") {
-    const csrf = document.cookie.split("; ").find(c => c.startsWith("gluons_csrf="))?.slice("gluons_csrf=".length);
-    if (csrf) headers["X-CSRF-Token"] = decodeURIComponent(csrf);
+    const cookie = document.cookie.split("; ").find(c => c.startsWith("gluons_csrf="))?.slice("gluons_csrf=".length);
+    const csrf = sessionCsrfToken ?? (cookie ? decodeURIComponent(cookie) : undefined);
+    if (csrf) headers["X-CSRF-Token"] = csrf;
     if (options.idempotent || options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey || crypto.randomUUID();
   }
   let response: Response;
@@ -20,9 +29,12 @@ export async function api<T = Record<string, unknown>>(path: string, options: { 
   catch { throw new ApiError("API_UNAVAILABLE", "Cannot reach Gluons API. Check that the backend is running and try again.", 0); }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (path === "/v1/auth/session" && response.status === 401) sessionCsrfToken = undefined;
     const fields = data.error?.details?.fields?.map((f: { field: string; message: string }) => `${f.field}: ${f.message}`).join(" ");
     throw new ApiError(data.error?.code || "REQUEST_FAILED", fields || data.error?.message || `Request failed (${response.status}).`, response.status);
   }
+  if (AUTH_TOKEN_ENDPOINTS.has(path)) sessionCsrfToken = typeof data.csrf_token === "string" ? data.csrf_token : undefined;
+  if (path === "/v1/auth/logout") sessionCsrfToken = undefined;
   return data as T;
 }
 

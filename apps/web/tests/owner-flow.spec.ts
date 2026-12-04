@@ -41,6 +41,17 @@ test("a new owner signs in with a code and no password", async ({ page }) => {
   await signInByEmail(page, `code-${crypto.randomUUID()}@example.com`);
 });
 
+test("a reloaded browser can write without reading the API's CSRF cookie", async ({ page, context }) => {
+  await signInByEmail(page, `csrf-${crypto.randomUUID()}@example.com`);
+  await context.clearCookies({ name: "gluons_csrf" });
+  await page.reload();
+  await expect(page.getByLabel("Business name", { exact: true })).toBeVisible();
+  expect((await context.cookies()).some(cookie => cookie.name === "gluons_csrf")).toBe(false);
+  await page.getByLabel("Business name", { exact: true }).fill("Fictional Cross-Host Business");
+  await page.getByRole("button", { name: "Create business workspace" }).click();
+  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+});
+
 test("an ERPNext setup link opens a focused owner handoff", async ({ page }) => {
   await signInByEmail(page, `erp-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Business name", { exact: true }).fill("ERP QA Workshop");

@@ -55,6 +55,7 @@ class ResetConfirmBody(BaseModel):
 def _set_cookies(response: Response, issued: identity.IssuedSession) -> None:
     settings = get_settings()
     max_age = settings.session_ttl_hours * 3600
+    response.headers["Cache-Control"] = "no-store"
     response.set_cookie(
         settings.session_cookie_name, issued.token, max_age=max_age, httponly=True,
         samesite="lax", secure=settings.hosted, path="/",
@@ -116,7 +117,7 @@ def verify_email_code(body: EmailCodeVerifyBody, request: Request, response: Res
 
 
 @router.post("/mfa/verify")
-def mfa_verify(body: MfaBody, request: Request, _: None = limited("mfa")) -> dict[str, str]:
+def mfa_verify(body: MfaBody, request: Request, view: SessionDep, _: None = limited("mfa")) -> dict[str, str]:
     identity.verify_mfa(session_token(request) or "", body.code)
     return {"status": "signed_in"}
 
@@ -152,12 +153,14 @@ def logout(request: Request, response: Response, view: SessionDep) -> dict[str, 
 
 
 @router.get("/session")
-def session(view: SessionDep) -> dict[str, Any]:
+def session(view: SessionDep, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
     return {
         "user": {"id": view.user_id, "email": view.email, "display_name": view.display_name},
         "active_organization_id": view.active_tenant_id,
         "organizations": identity.list_organizations(view.user_id),
         "mfa_pending": view.mfa_pending,
+        "csrf_token": view.csrf_token,
         "environment": get_settings().env,
     }
 
@@ -181,7 +184,7 @@ def mfa_enroll(view: SessionDep) -> dict[str, str]:
 
 @router.post("/mfa/confirm")
 def mfa_confirm(body: MfaBody, view: SessionDep) -> dict[str, list[str]]:
-    return {"recovery_codes": identity.confirm_mfa_enrollment(view.user_id, body.code)}
+    return {"recovery_codes": identity.confirm_mfa_enrollment(view.user_id, body.code, session_id=view.session_id)}
 
 
 @router.get("/sessions")
