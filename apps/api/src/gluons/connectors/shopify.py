@@ -5,7 +5,7 @@ import html
 import re
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
 from gluons.actions import (
     ActionSpec,
@@ -121,15 +121,32 @@ class PublishProduct(BaseModel):
     product_id: str = Field(pattern=r"^gid://shopify/Product/[0-9]+$")
     publication_id: str = Field(pattern=r"^gid://shopify/Publication/[0-9]+$")
     expected_title: str = Field(min_length=1, max_length=255)
+    expected_vendor: str | None = Field(default=None, min_length=1, max_length=255)
+    expected_description: str | None = Field(default=None, max_length=20_000)
+
+    @model_serializer(mode="wrap")
+    def stable_approval_payload(self, serialize):
+        """Omit unused additions so earlier signed requests keep their original hash."""
+        payload = serialize(self)
+        for option in ("expected_vendor", "expected_description"):
+            if payload.get(option) is None:
+                payload.pop(option, None)
+        return payload
 
 
 class PublishProductConnector(ProductDraftConnector):
     def _product(self, ctx: ConnectorContext, payload: PublishProduct) -> dict:
-        data = self._query(ctx, "query GluonsPublicationState($id: ID!, $publication: ID!) { product(id: $id) { id title status publishedOnPublication(publicationId: $publication) } publication(id: $publication) { id name } }",
+        data = self._query(ctx, "query GluonsPublicationState($id: ID!, $publication: ID!) { product(id: $id) { id title vendor description status publishedOnPublication(publicationId: $publication) } publication(id: $publication) { id name } }",
                            {"id": payload.product_id, "publication": payload.publication_id})
         product = data.get("product") or {}
         if product.get("id") != payload.product_id or product.get("title") != payload.expected_title or (data.get("publication") or {}).get("id") != payload.publication_id:
             raise ProviderError("permanent", "Product or publication does not match the approved target.")
+        if payload.expected_vendor is not None and product.get("vendor") != payload.expected_vendor:
+            raise ProviderError("permanent", "The product vendor changed after review. Review this publication again.")
+        description = product.get("description")
+        if (payload.expected_description is not None and (not isinstance(description, str)
+                or " ".join(description.split()) != " ".join(payload.expected_description.split()))):
+            raise ProviderError("permanent", "The product description changed after review. Review this publication again.")
         return product
 
     def prepare(self, ctx: ConnectorContext, payload: PublishProduct) -> dict:

@@ -113,9 +113,13 @@ The [payment test](../../apps/api/tests/test_commerce_payment_simulation.py) cov
 
 The [carrier test](../../apps/api/tests/test_shipping_simulation.py) obtains a simulator dispatch receipt through the normal gateway. Label creation alone leaves dispatch pending. After a carrier scan, Shopify fulfillment requires separate owner approval and independent verification. A carrier delivery scan stays distinct from the Shopify record.
 
+The [storefront test](../../apps/api/tests/test_storefront_simulation.py) stages two unpublished products and requires item-specific approval. An accepted publication with a lost response is recovered by lookup. A changed product description needs renewed approval while the already published item retains its receipt. An individual simulator publication does not advance the live store gate.
+
 ### Integrated release rehearsal
 
 Run a repeatable set of **at least 50 fictional events across seven simulated business days**. Include business-hours transitions, after-hours orders, settlement delays, supplier response times and shipping exceptions. Report verified completions, correct human exceptions, unauthorized attempts, duplicate effects, retry counts, simulated cost and real runner timing. The fictional rehearsal can use the same **95% correct verified result or correctly routed exception** target as the production plan. Record each denominator and keep it separate from a measured seven-day business pilot. Any unauthorized effect, unaccounted ledger entry, misclassified environment or duplicate committed action fails the corresponding scenario. [Release thresholds](06_VERIFICATION_AND_RELEASE.md#proposed-initial-release-thresholds)
+
+The [focused GitHub workflow](../../.github/workflows/simulation.yml) runs the current checkout, sourcing, carrier and storefront cases and records redacted counts for the exact commit. These component cases precede the multi-day rehearsal.
 
 ## Coverage of the production backlog
 
