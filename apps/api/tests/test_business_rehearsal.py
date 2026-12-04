@@ -14,7 +14,7 @@ from gluons import approvals, events, tasks
 from gluons.authz import Role
 from gluons.config import get_settings
 from gluons.core import GluonsError
-from gluons.db.models import ActionReceipt, Approval, Notification
+from gluons.db.models import ActionReceipt, Approval, Notification, OutboxEvent
 from gluons.db.session import tenant_tx
 from gluons.runtime import engine, lifecycle, worker
 from helpers import World, add_member, make_user, order_event
@@ -94,6 +94,7 @@ def test_four_fictional_businesses_rehearse_a_week(erp, sandbox_erp, monkeypatch
     dispatcher_id, dispatcher_email = make_user(name="Fictional Fieldstone Dispatcher")
     add_member(fieldstone.tenant_id, dispatcher_id, "operator")
     monkeypatch.setattr(get_settings(), "mail_allowed_recipients", f"{dispatcher_email},{fieldstone.email}")
+    monkeypatch.setattr(get_settings(), "pubsub_events_topic", None)
 
     counters = Counter()
     expected_erp = set()
@@ -203,11 +204,15 @@ def test_four_fictional_businesses_rehearse_a_week(erp, sandbox_erp, monkeypatch
         assert source["landed_cost_minor"] == 300000 and not source["purchase_authorized"]
         counters["routed_exceptions"] += int(bool(variance)) + int(not day_row["quote_valid"])
         counters["validated_internal_results"] += int(not variance) + int(day_row["quote_valid"])
+        worker.HANDLERS["outbox.publish"](None, "rehearsal-outbox-worker")
 
     expected = len(all_run_ids)
     scored = counters["verified_provider_drafts"] + counters["validated_internal_results"] + counters["routed_exceptions"]
     assert len(scene["days"]) == 7 and expected >= 50 and scored == expected
     assert counters["provider_retries"] == 1
+    for business in (harbor, fieldstone, indigo, northline):
+        with tenant_tx(business.tenant_id) as db:
+            assert not db.scalars(select(OutboxEvent.id).where(OutboxEvent.published_at.is_(None))).all()
     for business in (fieldstone, indigo, northline):
         with tenant_tx(business.tenant_id) as db:
             assert not db.scalars(select(ActionReceipt.id)).all()
