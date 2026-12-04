@@ -127,6 +127,7 @@ def test_fictional_label_dispatch_and_fulfillment_are_separately_verified(world,
     with tenant_tx(world.tenant_id, world.user_id) as db:
         db.add(Connection(
             id=tracking_id, tenant_id=world.tenant_id, provider="fictional_carrier", account_display="Fictional carrier",
+            external_account_id=tracking_id,
             status="connected", account_confirmed_at=utcnow(), environment="simulator", granted_scopes=[TRACKING_SCOPE],
             credential_ref=vault.store(db, world.tenant_id, "fictional_carrier", {"api_token": TRACKING_TOKEN}),
             created_by=world.user_id,
