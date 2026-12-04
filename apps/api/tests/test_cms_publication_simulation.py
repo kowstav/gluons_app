@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from gluons import actions, approvals, gateway, policy, vault
 from gluons.actions import ActionSpec, ConnectorContext, ProviderResult, Readback, classify_http
 from gluons.core import fingerprint, new_id, utcnow
-from gluons.db.models import Automation, Connection
+from gluons.db.models import Approval, Automation, Connection
 from gluons.db.session import tenant_tx
 from gluons.net import GuardedClient
 
@@ -165,6 +165,7 @@ def test_publishing_a_fictional_cms_page_requires_current_content_and_scope(worl
             result = gateway.execute(candidate)
             assert result.status == "waiting_approval", result.reasons
             with tenant_tx(world.tenant_id, world.user_id) as db:
+                assert db.get(Approval, result.approval_id).records_after_preview == candidate.input
                 approvals.decide(db, world.owner, result.approval_id, "approve")
 
         assert preview.get(f"/pages/{PAGE}/preview").status_code == 403
@@ -175,10 +176,6 @@ def test_publishing_a_fictional_cms_page_requires_current_content_and_scope(worl
                      json={"body": "Enroll for the February lessons."}).raise_for_status()
         assert not gateway.execute(stale).verified and not site.mutations
 
-        outside = request(UNSCOPED, "indigo-unscoped-policy")
-        approve(outside)
-        assert not gateway.execute(outside).verified and not site.mutations
-
         latest = request(PAGE, "indigo-preview-revision-2")
         approve(latest)
         assert gateway.execute(latest).status == "retry"
@@ -187,6 +184,14 @@ def test_publishing_a_fictional_cms_page_requires_current_content_and_scope(worl
         public = preview.get(f"/public/{PAGE}").raise_for_status().json()
         assert public["body"] == "Enroll for the February lessons." and public["revision"] == 2
         assert public["id"] == recovered.provider_object_id and len(site.mutations) == 1
+
+        outside = request(UNSCOPED, "indigo-unscoped-policy")
+        approve(outside)
+        assert not gateway.execute(outside).verified
         assert preview.get(f"/public/{UNSCOPED}").status_code == 404
+        assert preview.get(f"/public/{PAGE}").raise_for_status().json() == public
+        assert len(site.mutations) == 1
+        with tenant_tx(world.tenant_id) as db:
+            assert db.get(Connection, connection_id).status == "needs_reauth"
     record_property("scenario_version", "indigo-cms-v1")
     record_property("evidence_environment", "simulator")
