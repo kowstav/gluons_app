@@ -209,9 +209,13 @@ jobs:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
       - name: Format
-        run: terraform fmt -check -recursive infra/terraform
+        run: terraform fmt -check -diff -recursive infra/terraform
       - name: Validate without a backend or credentials
         working-directory: infra/terraform/environments/${{ matrix.environment }}
         run: |
           terraform init -backend=false -input=false
           terraform validate
+      - name: Verify the private pilot profile with a mocked provider
+        if: matrix.environment == 'prod'
+        working-directory: infra/terraform/environments/prod
+        run: terraform test -filter=private-pilot.tftest.hcl
