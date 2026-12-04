@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "business": "Northline Workshop Kits",
+  "shop": "northline-fixture.myshopify.com",
+  "country": "IN",
+  "currency": "INR",
+  "order": {
+    "id": "gid://shopify/Order/4301",
+    "product_minor": 120000,
+    "shipping_minor": 10000,
+    "tax_minor": 13000
+  },
+  "processor_fee_minor": 4300,
+  "refund_minor": 30000,
+  "expected_net_settlement_minor": 108700
+}

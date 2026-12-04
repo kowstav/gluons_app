@@ -226,6 +226,8 @@ def readiness(principal: Principal, plan_id: str, *, order_id: str | None = None
     if account["id"] != snapshot[3]:
         raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The store identity changed.", status=409)
     granted = set(snapshot[9]) & set(account["scopes"])
+    if order_id and "read_orders" not in granted:
+        raise GluonsError("ORDER_READ_SCOPE_REQUIRED", "Authorize store order read access before checking this order.", status=403)
     payments = shopify.payment_status(shop, token) if "read_shopify_payments_accounts" in granted else {"status": "permission_required", "kyc_verified": False, "live_payments_verified": False}
     order = shopify.order_status(shop, token, order_id) if order_id else None
     detail = {"store_id": account["id"], "environment": snapshot[4], "payments": payments, "order": order,
