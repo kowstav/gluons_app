@@ -71,6 +71,28 @@ inputs:
           - boolean
           - array
           - object
+        quote_review_rules:
+          description: Owner-supplied comparison requirements for a draft recommendation.
+          type: object
+          additionalProperties: false
+          properties:
+            quantity:
+              type: integer
+              minimum: 1
+            currency:
+              type: string
+              pattern: '^[A-Z]{3}$'
+            max_landed_cost_minor:
+              description: Total limits require a matching currency.
+              type: integer
+              minimum: 0
+            max_lead_time_days:
+              type: integer
+              minimum: 0
+            review_at:
+              description: Explicit review timestamp with an offset for repeatable expiry checks.
+              type: string
+              format: date-time
       additionalProperties: true
     source_evidence:
       type: array

@@ -31,6 +31,8 @@ For hardware inventory, prepare a separate `hardware_procurement` automation. Sh
 
 After a successful inventory review, `get_task_run` returns the downstream run ID or the reason the handoff was skipped. Read the procurement run for its draft and source reference. Inventory exceptions stay with the source review. The link handles purchasing needs and estimates and leaves quotes, supplier contact and order placement for separate verification. Set the destination to `null` to unlink future completions. Pausing either automation retains its existing pause behavior.
 
+For separately supplied quotes, start a procurement trial and call `submit_procurement_trial_case` with the requested part, source-linked quotes and owner-confirmed comparison rules. Supply a review timestamp for expiring quotes. Use `get_task_run` to show the draft, review issues and source references. The owner retains supplier selection and purchasing authority.
+
 ### Fictional pilot
 
 **Demo Workshop Supply** uses a synthetic Gmail handoff and the local ERP simulator for its order-entry trial. Its reorder trial takes manually supplied stock counts for **Main warehouse** and values draft quantities in INR. The shadow run uses four fixture SKUs. It groups 18 units of BEANS and 6 units of CUPS into one supplier draft estimated at ₹81.30, and flags LIDS for exceeding its quantity limit and BAGS for a missing price.

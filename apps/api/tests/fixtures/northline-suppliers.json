@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "business": "Northline Workshop Kits",
+  "requested_part_number": "KIT-30",
+  "rules": {
+    "quantity": 30,
+    "currency": "INR",
+    "max_landed_cost_minor": 320000,
+    "max_lead_time_days": 5,
+    "review_at": "2026-12-04T11:00:00+05:30"
+  },
+  "suppliers": [
+    {"id": "bulk", "name": "Bulk Box Works", "unit_cost_minor": 7000, "minimum_quantity": 100, "lead_time_days": 3},
+    {"id": "substitute", "name": "Quickbench Stock", "part_number": "KIT-30-LITE", "unit_cost_minor": 7800, "lead_time_days": 2},
+    {"id": "expired", "name": "Corner Parcel Supply", "unit_cost_minor": 8100, "lead_time_days": 4, "expires_at": "2026-12-04T10:59:00+05:30"},
+    {"id": "express", "name": "Copperline Express", "unit_cost_minor": 9900, "shipping_minor": 34000, "lead_time_days": 2},
+    {"id": "slow", "name": "Hillcrest Packs", "unit_cost_minor": 8000, "lead_time_days": 9},
+    {"id": "clarify", "name": "Workshop Materials Cooperative", "unit_cost_minor": 9200, "shipping_minor": 24000, "lead_time_days": 4, "requires_destination": true}
+  ],
+  "expected_candidate": "Workshop Materials Cooperative",
+  "expected_landed_cost_minor": 300000
+}

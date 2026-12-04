@@ -65,7 +65,7 @@ REQUIRED_TOOLS = {
     "start_workflow_setup", "list_workflow_setups", "get_workflow_setup", "answer_workflow_setup",
     "prepare_workflow_gmail", "link_workflow_draft", "submit_order_trial_case",
     "prepare_workflow_gmail_intake",
-    "configure_inventory_reorder", "submit_inventory_trial_case", "get_task_run", "configure_trial_handoff",
+    "configure_inventory_reorder", "submit_inventory_trial_case", "submit_procurement_trial_case", "get_task_run", "configure_trial_handoff",
 }
 
 
