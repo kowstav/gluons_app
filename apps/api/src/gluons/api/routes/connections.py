@@ -1,14 +1,17 @@
 """Account linking is separate from an automation's operational permission."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from gluons.api.deps import PrincipalDep
+from gluons.api.deps import PrincipalDep, current_principal, current_session
+from gluons.authz import Principal
 from gluons.config import get_settings
-from gluons.connections import service
-from gluons.core import GluonsError
+from gluons.connections import google_return, service
+from gluons.core import GluonsError, not_found
 
 router = APIRouter(prefix="/v1", tags=["connections"])
 
@@ -49,14 +52,43 @@ def authorize_erpnext(session_id: str, body: ErpnextCredentials, principal: Prin
 
 
 @router.get("/oauth/gmail/callback")
-def callback(principal: PrincipalDep, state: str = Query(min_length=20, max_length=300), code: str | None = Query(default=None, max_length=4096), error: str | None = Query(default=None, max_length=200)) -> RedirectResponse:
+def callback(request: Request, state: str = Query(min_length=20, max_length=300), code: str | None = Query(default=None, max_length=4096), error: str | None = Query(default=None, max_length=200)) -> RedirectResponse:
+    if not google_return.browser_proxy_enabled():
+        principal = current_principal(current_session(request), request.headers.get("x-expected-organization"))
+        return _complete_gmail(principal, state, code, error)
+    try:
+        query = urlencode({"ticket": google_return.seal(state, code, error)})
+        return _owner_redirect(f"/api/v1/oauth/gmail/browser-return?{query}")
+    except GluonsError as exc:
+        return _gmail_error(exc)
+
+
+@router.get("/oauth/gmail/browser-return")
+def browser_return(principal: PrincipalDep, ticket: str = Query(min_length=1, max_length=12500)) -> RedirectResponse:
+    if not google_return.browser_proxy_enabled():
+        raise not_found("Gmail browser return")
+    try:
+        state, code, error = google_return.unseal(ticket)
+    except GluonsError as exc:
+        return _gmail_error(exc)
+    return _complete_gmail(principal, state, code, error)
+
+
+def _owner_redirect(path: str) -> RedirectResponse:
     web = get_settings().public_web_url.rstrip("/")
+    return RedirectResponse(web + path, status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+def _gmail_error(exc: GluonsError) -> RedirectResponse:
+    return _owner_redirect("/connections?" + urlencode({"connection_error": exc.code}))
+
+
+def _complete_gmail(principal: Principal, state: str, code: str | None, error: str | None) -> RedirectResponse:
     try:
         result = service.callback(principal, state=state, code=code, error=error)
     except GluonsError as exc:
-        # Google sends the owner's browser here, so a failure goes back to Gluons Web.
-        return RedirectResponse(f"{web}/connections?connection_error={exc.code}", status_code=303)
-    return RedirectResponse(f"{web}/setup/{result['session_id']}", status_code=303)
+        return _gmail_error(exc)
+    return _owner_redirect(f"/setup/{result['session_id']}")
 
 
 @router.post("/connections/sessions/{session_id}/cancel")
