@@ -62,12 +62,16 @@ def test_signing_in_again_does_not_reset_the_second_factor_count():
         assert session.get(User, user_id).failed_logins == identity.MAX_FAILED_LOGINS - 1
 
 
-def test_a_correct_code_clears_the_count_and_a_recovery_code_works_once():
+def test_a_correct_code_clears_the_count(monkeypatch):
+    initial = identity.utcnow()
+    monkeypatch.setattr(identity, "utcnow", lambda: initial)
     user_id, email, secret = enrolled_user()
     issued = sign_in(email)
     with pytest.raises(GluonsError):
         identity.verify_mfa(issued.token, wrong_code(secret))
-    identity.verify_mfa(issued.token, pyotp.TOTP(secret).now())
+    current = initial + timedelta(seconds=30)
+    monkeypatch.setattr(identity, "utcnow", lambda: current)
+    identity.verify_mfa(issued.token, pyotp.TOTP(secret).at(current))
     with public_tx() as session:
         assert session.get(User, user_id).failed_logins == 0
 

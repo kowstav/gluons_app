@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pyotp
@@ -26,6 +26,7 @@ from gluons.core import (
     conflict,
     constant_time_equals,
     forbidden,
+    hmac_sha256_hex,
     new_id,
     new_secret_token,
     not_found,
@@ -115,10 +116,16 @@ class IssuedSession:
     mfa_required: bool
 
 
+def _csrf_token(raw: str) -> str:
+    settings = get_settings()
+    return hmac_sha256_hex(settings.key_bytes(settings.signing_key_b64), f"gluons-csrf-v1:{raw}")
+
+
 def _create_session(session: Session, user: User, ip: str | None, user_agent: str | None,
                     *, authentication_method: str = "legacy") -> IssuedSession:
     settings = get_settings()
-    raw, csrf = new_secret_token("gs_"), new_secret_token()
+    raw = new_secret_token("gs_")
+    csrf = _csrf_token(raw)
     identity = IdentitySession(
         id=new_id("ses"),
         user_id=user.id,
@@ -170,18 +177,35 @@ def login(email: str, password: str, *, ip: str | None = None, user_agent: str |
     raise invalid
 
 
+def _consume_totp(user: User, secret: str, code: str, now: datetime) -> bool:
+    generator = pyotp.TOTP(secret)
+    current = generator.timecode(now)
+    for step in range(current - 1, current + 2):
+        if constant_time_equals(generator.generate_otp(step), code.strip()):
+            if user.mfa_last_step is not None and step <= user.mfa_last_step:
+                return False
+            user.mfa_last_step = step
+            return True
+    return False
+
+
 def verify_mfa(session_token: str, code: str) -> None:
     with public_tx() as session:
         identity = _load_session(session, session_token)
         user = session.get(User, identity.user_id, with_for_update=True)
-        if user is None or user.mfa_secret_ref is None:
+        if user is None or user.disabled_at is not None:
+            raise auth_required()
+        if user.mfa_secret_ref is None or user.mfa_enabled_at is None:
             raise conflict("Two-step verification is not enrolled.")
+        session.refresh(identity, with_for_update=True)
         now = utcnow()
+        if identity.revoked_at is not None or identity.expires_at <= now:
+            raise auth_required()
         if user.locked_until is not None and user.locked_until > now:
             raise GluonsError("ACCOUNT_LOCKED", "Too many attempts. Try again in a few minutes.", status=429)
         secret = vault.open_global(f"mfa:{user.id}", user.mfa_secret_ref)
         hashed = token_hash(code.strip())
-        if pyotp.TOTP(secret).verify(code, valid_window=1) or hashed in user.mfa_recovery_hashes:
+        if _consume_totp(user, secret, code, now) or hashed in user.mfa_recovery_hashes:
             user.mfa_recovery_hashes = [h for h in user.mfa_recovery_hashes if h != hashed]
             user.failed_logins = 0
             identity.mfa_verified_at = now
@@ -208,17 +232,25 @@ def begin_mfa_enrollment(user_id: str) -> dict[str, Any]:
     return {"secret": secret, "otpauth_uri": uri}
 
 
-def confirm_mfa_enrollment(user_id: str, code: str) -> list[str]:
+def confirm_mfa_enrollment(user_id: str, code: str, *, session_id: str | None = None) -> list[str]:
     with user_tx(user_id) as session:
-        user = session.get(User, user_id)
+        user = session.get(User, user_id, with_for_update=True)
         if user is None or user.mfa_secret_ref is None:
             raise conflict("Start enrolling first.")
+        if user.mfa_enabled_at is not None:
+            raise conflict("Two-step verification is already on.")
+        now = utcnow()
+        if session_id is not None:
+            current = session.get(IdentitySession, session_id, with_for_update=True)
+            if current is None or current.user_id != user_id or current.revoked_at is not None or current.expires_at <= now:
+                raise auth_required()
+            current.mfa_verified_at = now
         secret = vault.open_global(f"mfa:{user_id}", user.mfa_secret_ref)
-        if not pyotp.TOTP(secret).verify(code, valid_window=1):
+        if not _consume_totp(user, secret, code, now):
             raise GluonsError("AUTH_FAILED", "That code is not valid.", status=401)
         codes = [base64.b32encode(new_secret_token(nbytes=8).encode()).decode()[:16] for _ in range(8)]
         user.mfa_recovery_hashes = [token_hash(c) for c in codes]
-        user.mfa_enabled_at = utcnow()
+        user.mfa_enabled_at = now
     return codes
 
 
@@ -240,6 +272,7 @@ class SessionView:
     active_tenant_id: str | None
     csrf_token_hash: str
     mfa_pending: bool
+    csrf_token: str | None = None
 
 
 def resolve_session(raw: str) -> SessionView:
@@ -249,6 +282,7 @@ def resolve_session(raw: str) -> SessionView:
         if user is None or user.disabled_at is not None:
             raise auth_required()
         identity.last_seen_at = utcnow()
+        derived = _csrf_token(raw)
         return SessionView(
             session_id=identity.id,
             user_id=user.id,
@@ -256,7 +290,9 @@ def resolve_session(raw: str) -> SessionView:
             display_name=user.display_name,
             active_tenant_id=identity.active_tenant_id,
             csrf_token_hash=identity.csrf_token_hash,
-            mfa_pending=user.mfa_enabled_at is not None and identity.mfa_verified_at is None,
+            csrf_token=derived if constant_time_equals(token_hash(derived), identity.csrf_token_hash) else None,
+            mfa_pending=user.mfa_enabled_at is not None
+            and (identity.mfa_verified_at is None or identity.mfa_verified_at < user.mfa_enabled_at),
         )
 
 

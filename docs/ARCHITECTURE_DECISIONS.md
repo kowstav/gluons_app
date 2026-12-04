@@ -1,5 +1,11 @@
 # Architecture decisions
 
+## ADR-040 Session-bound CSRF for separate web and API hosts
+
+New sessions derive their CSRF token from the opaque session token and the server signing key. The API returns the matching CSRF token in the authenticated session response and marks that response as private to the request with `Cache-Control: no-store`. The web client keeps the token in memory and uses it for writes. Older same-origin sessions retain their existing cookie token. The session bearer stays HTTP-only.
+
+Authenticator verification also requires session CSRF. Store the last accepted authenticator time step under the account lock and reject replay across browser sessions. The browser that proves enrollment can continue in that session. Prior sessions need to complete the enrolled second step. These changes forward-port the session and authenticator work from [PR #14](https://github.com/kowstav/gluons_app/pull/14).
+
 ## ADR-039 Reusable chat guidance and an order-to-shipping trial
 
 Serve versioned instructions for common assistant tasks through a read-only MCP tool. The guides explain the existing tool sequence and authority boundaries. The setup state and each action's policy remain authoritative.

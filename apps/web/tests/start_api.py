@@ -18,6 +18,8 @@ def main() -> None:
     os.environ.update(db.environment())
     os.environ.update({
         "GLUONS_ENV": "test",
+        # Both browser projects use one loopback address. Rate limits have API tests.
+        "GLUONS_RATE_LIMITS_ENABLED": "false",
         "GLUONS_MAIL_TRANSPORT": "file",
         "GLUONS_MAIL_DIR": str(ROOT / "apps" / "web" / ".e2e-mail"),
         "GLUONS_PUBLIC_API_URL": "http://localhost:8001",

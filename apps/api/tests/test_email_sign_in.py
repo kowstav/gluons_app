@@ -1,5 +1,6 @@
 """Email code login through the real API and restricted PostgreSQL role."""
 import re
+from datetime import timedelta
 
 import pyotp
 import pytest
@@ -62,15 +63,21 @@ def test_attempts_persist_and_expired_challenges_are_removed(monkeypatch):
             assert session.get(EmailSignInChallenge, old_id) is None
 
 
-def test_existing_account_still_requires_enrolled_mfa():
+def test_existing_account_still_requires_enrolled_mfa(monkeypatch):
     user_id, email = make_user()
+    initial = identity.utcnow()
+    monkeypatch.setattr(identity, "utcnow", lambda: initial)
     secret = identity.begin_mfa_enrollment(user_id)["secret"]
-    identity.confirm_mfa_enrollment(user_id, pyotp.TOTP(secret).now())
+    identity.confirm_mfa_enrollment(user_id, pyotp.TOTP(secret).at(initial))
     with TestClient(create_app()) as client:
         assert client.post(f"{ROOT}/verify", json=new_challenge(client, email)).json()["status"] == "mfa_required"
         view = client.get("/v1/auth/session").json()
         assert view["user"]["id"] == user_id and view["mfa_pending"] is True
-        assert client.post("/v1/auth/mfa/verify", json={"code": pyotp.TOTP(secret).now()}).status_code == 200
+        current = initial + timedelta(seconds=30)
+        monkeypatch.setattr(identity, "utcnow", lambda: current)
+        proof = {"code": pyotp.TOTP(secret).at(current)}
+        assert client.post("/v1/auth/mfa/verify", json=proof).status_code == 403
+        assert client.post("/v1/auth/mfa/verify", json=proof, headers={"X-CSRF-Token": view["csrf_token"]}).status_code == 200
         assert client.get("/v1/auth/session").json()["mfa_pending"] is False
 
 

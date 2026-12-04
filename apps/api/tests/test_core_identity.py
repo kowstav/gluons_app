@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pyotp
@@ -87,22 +88,28 @@ def test_expired_session_is_rejected(database):
         identity.resolve_session(issued.token)
 
 
-def test_mfa_enrollment_verification_and_recovery_codes(database):
+def test_mfa_enrollment_verification_and_recovery_codes(database, monkeypatch):
     user_id, address = make_user()
+    now = identity.utcnow()
+    monkeypatch.setattr(identity, "utcnow", lambda: now)
     enrollment = identity.begin_mfa_enrollment(user_id)
     secret = enrollment["secret"]
-    codes = identity.confirm_mfa_enrollment(user_id, pyotp.TOTP(secret).now())
+    codes = identity.confirm_mfa_enrollment(user_id, pyotp.TOTP(secret).at(now))
     assert len(codes) == 8
 
     issued = identity.login(address, PASSWORD)
     assert issued.mfa_required is True
     assert identity.resolve_session(issued.token).mfa_pending is True
     with pytest.raises(GluonsError, match="not valid"):
-        identity.verify_mfa(issued.token, "000000")
-    identity.verify_mfa(issued.token, pyotp.TOTP(secret).now())
+        identity.verify_mfa(issued.token, pyotp.TOTP(secret).at(now))
+    now += timedelta(seconds=30)
+    code = pyotp.TOTP(secret).at(now)
+    identity.verify_mfa(issued.token, code)
     assert identity.resolve_session(issued.token).mfa_pending is False
 
     second = identity.login(address, PASSWORD)
+    with pytest.raises(GluonsError, match="not valid"):
+        identity.verify_mfa(second.token, code)
     identity.verify_mfa(second.token, codes[0])
     third = identity.login(address, PASSWORD)
     with pytest.raises(GluonsError, match="not valid"):

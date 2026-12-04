@@ -62,6 +62,7 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(200), nullable=False, server_default="")
     mfa_secret_ref: Mapped[str | None] = mapped_column(Text)
     mfa_enabled_at: Mapped[datetime | None] = _ts()
+    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)
     mfa_recovery_hashes: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default="{}")
     failed_logins: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     locked_until: Mapped[datetime | None] = _ts()

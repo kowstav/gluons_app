@@ -45,6 +45,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-11 · Fictional purchasing and payout match · `codex/ex11-purchase-match` | Claim the supplier payout simulator and current verification notes. Require an approved purchase order, full receipt and exact invoice revision before the fictional transfer, including separate warehouse and supplier actors. |
 
+| Codex | EX-06 · Hosted sign-in hardening · `codex/ex06-hosted-sign-in` | Claim migration `0020`, identity session and MFA service and routes, API browser client, focused auth tests and current release notes. Forward-port the session-bound CSRF and single-use second factor changes from older PR #14 onto current main. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
