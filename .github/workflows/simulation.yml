@@ -39,12 +39,15 @@ jobs:
         env:
           PYTHONPATH: tests
         run: |
-          python -m pytest -q --junitxml="$RUNNER_TEMP/fictional-business.xml" \
+          python -m pytest -q -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/fictional-business.xml" \
             tests/test_commerce_payment_simulation.py tests/test_procurement_simulation.py \
             tests/test_shipping_simulation.py tests/test_storefront_simulation.py \
-            tests/test_supplier_payout_simulation.py tests/test_alert_simulation.py
+            tests/test_supplier_payout_simulation.py tests/test_alert_simulation.py \
+            tests/test_business_rehearsal.py
       - name: Record simulator evidence and totals
         if: always()
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python - <<'PY'
           import os
@@ -57,11 +60,33 @@ jobs:
           with summary.open("a", encoding="utf-8") as out:
               print("## Fictional business simulation", file=out)
               print(f"\nCommit `{os.environ['GITHUB_SHA']}` · evidence class `simulator`", file=out)
+              if os.environ["SOURCE_COMMIT"] != os.environ["GITHUB_SHA"]:
+                  print(f"Pull request source commit `{os.environ['SOURCE_COMMIT']}`", file=out)
               if not report.is_file():
                   print("\nThe runner produced no test report.", file=out)
               else:
-                  suites = ElementTree.parse(report).getroot().findall(".//testsuite")
+                  root = ElementTree.parse(report).getroot()
+                  suites = root.findall(".//testsuite")
                   for key in fields:
                       total = sum(int(suite.get(key, "0")) for suite in suites)
                       print(f"- {key.capitalize()} **{total}**", file=out)
+
+                  labels = {
+                      "version": "Scenario version",
+                      "business_days": "Business days",
+                      "unique_events": "Unique business events",
+                      "verified_provider_drafts": "Verified provider drafts",
+                      "validated_internal_results": "Validated internal results",
+                      "routed_exceptions": "Correctly routed exceptions",
+                      "duplicate_deliveries": "Duplicate deliveries suppressed",
+                      "unauthorized_attempts_blocked": "Unauthorized attempts blocked",
+                      "provider_retries": "Provider retries",
+                      "scenario_seconds": "Elapsed scenario seconds on the runner",
+                      "cloud_spend_inr": "GCP spend in INR",
+                  }
+                  properties = {p.get("name"): p.get("value") for p in root.findall(".//property")}
+                  if "rehearsal_version" in properties:
+                      print("\n### Seven-day rehearsal", file=out)
+                      for key, label in labels.items():
+                          print(f"- {label} **{properties[f'rehearsal_{key}']}**", file=out)
           PY
