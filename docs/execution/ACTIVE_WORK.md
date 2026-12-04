@@ -19,7 +19,7 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-08 · Fictional commerce and payment scenario · `codex/ex08-commerce-simulation` | The Northline fixture exercises signed store connection and confirmation, merchant review, checkout authorization and readback, a lost capture response, refund, settlement, and effective order scopes. The fixture and commerce read path are available for the next claim after merge. |
 
-| Codex | EX-11 / EX-15 · Supplier discovery and quote simulation · `codex/ex11-supplier-simulation` | Claim the procurement quote calculator and contract, plus fictional supplier directory and quote fixtures. Verify constraints and decision provenance through the real draft worker. |
+| Codex | EX-11 / EX-15 · Supplier discovery and quote simulation · `codex/ex11-supplier-simulation` | The fixture adds paginated discovery and conditional supplier replies. The Gluons draft worker applies quantity, currency, landed budget, lead time and expiry requirements to source-linked quotes. The files are available for the next claim after merge. |
 
 ## Working together
 

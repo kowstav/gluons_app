@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from jsonschema import Draft202012Validator
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from gluons import events
 from gluons.core import fingerprint
@@ -60,6 +60,16 @@ class Quote(BaseModel):
     minimum_quantity: int = Field(default=1, gt=0, strict=True)
     lead_time_days: int = Field(ge=0, strict=True)
     source_ref: str = Field(min_length=1, max_length=500)
+    expires_at: AwareDatetime | None = None
+
+
+class QuoteReviewRules(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quantity: int | None = Field(default=None, gt=0, strict=True)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    max_landed_cost_minor: int | None = Field(default=None, ge=0, strict=True)
+    max_lead_time_days: int | None = Field(default=None, ge=0, strict=True)
+    review_at: AwareDatetime | None = None
 
 
 def reconcile(facts: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -118,16 +128,38 @@ def compare_quotes(facts: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     if "quotes" not in facts:
         return {}, []
     quotes = [Quote.model_validate(r) for r in facts["quotes"]]
+    rules = QuoteReviewRules.model_validate(facts.get("quote_review_rules", {}))
+    if rules.max_landed_cost_minor is not None and rules.currency is None:
+        return {}, ["Set the budget currency before comparing supplier quotes against a spending limit."]
     requested_part = facts.get("requested_part_number")
     reasons = []
     results = []
     for quote in quotes:
-        eligible = quote.quantity >= quote.minimum_quantity and (requested_part is None or quote.part_number == requested_part)
-        if not eligible:
-            reasons.append(f"Quote from {quote.supplier} has a part-number or minimum-order mismatch.")
+        landed = quote.quantity * quote.unit_cost_minor + quote.shipping_minor + quote.duties_minor
+        currency_matches = rules.currency is None or quote.currency == rules.currency
+        issues = []
+        if quote.quantity < quote.minimum_quantity:
+            issues.append("minimum_order")
+        if requested_part is not None and quote.part_number != requested_part:
+            issues.append("part_substitution")
+        if rules.quantity is not None and quote.quantity != rules.quantity:
+            issues.append("quantity_mismatch")
+        if not currency_matches:
+            issues.append("currency_mismatch")
+        if rules.max_landed_cost_minor is not None and currency_matches and landed > rules.max_landed_cost_minor:
+            issues.append("above_budget")
+        if rules.max_lead_time_days is not None and quote.lead_time_days > rules.max_lead_time_days:
+            issues.append("lead_time_exceeded")
+        if quote.expires_at is not None:
+            if rules.review_at is None:
+                issues.append("missing_review_time")
+            elif quote.expires_at <= rules.review_at:
+                issues.append("quote_expired")
+        if issues:
+            reasons.append(f"Quote from {quote.supplier} needs review for {', '.join(issue.replace('_', ' ') for issue in issues)}.")
         results.append({
-            **quote.model_dump(), "eligible_for_review": eligible,
-            "landed_cost_minor": quote.quantity * quote.unit_cost_minor + quote.shipping_minor + quote.duties_minor,
+            **quote.model_dump(mode="json", exclude_none=True), "eligible_for_review": not issues, "review_issues": issues,
+            "landed_cost_minor": landed,
             "supplier_reliability": "unverified", "purchase_authorized": False,
         })
     results.sort(key=lambda r: (r["currency"], not r["eligible_for_review"], r["landed_cost_minor"]))
