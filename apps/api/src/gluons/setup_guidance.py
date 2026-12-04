@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from gluons.core import validation_failed
 from gluons.passport import SENSITIVE_MARKERS, resolved_fields
+from gluons.skills.domain.dispatch import SKILL_ID as DISPATCH_SKILL
 from gluons.skills.domain.reorder import SKILL_ID as REORDER_SKILL
 
 GuidedIntent = Literal["start_business", "delegate_workflow"]
@@ -64,7 +65,7 @@ SUPPLIER = Question("supplier_decision", "Do you already have a supplier, or wou
 SUPPLIER_NAME = Question("supplier_name", "Which supplier should the plan name? Use the business name without contact or payment details.")
 STOREFRONT = Question("storefront_decision", "Who should choose the storefront approach? Publishing is a separate action.", DECISION_MODES)
 PROCESS_QUESTION = Question("process", "Which recurring job would you like to hand off first?",
-                            ("order_intake", "inventory_reorder", "other"))
+                            ("order_intake", "inventory_reorder", "service_dispatch", "other"))
 CHANNEL_QUESTION = Question("intake_channel", "Where do those orders arrive?", ("gmail", "manual", "other"))
 PRIMARY_SETUP = Question("primary_setup_area", "Which setup does this job need first?", (*SETUP_AREAS, "undecided"))
 HANDOFF = Question("handoff_readiness", "How much of this process can you describe today?",
@@ -129,7 +130,7 @@ def planning_details(item: dict[str, Any], answers: dict[str, str], sequence: tu
             area_ids.extend(("shipping_and_fulfillment", "send_payments"))
     else:
         area_ids = []
-        if answers.get("process") in {"order_intake", "inventory_reorder"}:
+        if answers.get("process") in {"order_intake", "inventory_reorder", "service_dispatch"}:
             area_ids.append("business_records")
         if answers.get("intake_channel") == "gmail":
             area_ids.append("email_and_messages")
@@ -162,6 +163,8 @@ def needs_gmail(item: dict[str, Any]) -> bool:
 
 def automation_skill(item: dict[str, Any]) -> str | None:
     answers = item.get("answers", {})
+    if answers.get("process") == "service_dispatch":
+        return DISPATCH_SKILL
     if answers.get("process") == "inventory_reorder":
         return REORDER_SKILL
     if answers.get("process") == "order_intake" and answers.get("intake_channel") in {"gmail", "manual"}:
@@ -240,6 +243,9 @@ def view(org, item: dict[str, Any], result: dict[str, Any], *,
             elif skill_id == REORDER_SKILL:
                 next_tools = ["configure_inventory_reorder", "get_task_status", "start_trial", "submit_inventory_trial_case",
                               "configure_trial_handoff", "get_task_run", "get_trial_report", "pause_task", "resume_task"]
+            elif skill_id == DISPATCH_SKILL:
+                next_tools = ["get_task_status", "start_trial", "submit_service_dispatch_trial_case",
+                              "get_task_run", "get_trial_report", "pause_task", "get_alerts"]
             else:
                 next_tools = ["get_task_status", "list_missing_connections", "start_trial", "submit_order_trial_case",
                               "get_task_run", "get_trial_report", "policy_request_activation", "get_task_evidence",

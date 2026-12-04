@@ -9,7 +9,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+
+SKILL_ID = "home_service_dispatch"
 
 
 class Technician(BaseModel):
@@ -22,6 +24,10 @@ class Technician(BaseModel):
     shift_end: int = Field(ge=0, le=1440)
     start_location: int = Field(ge=0)
     end_location: int = Field(ge=0)
+
+    @field_serializer("skills", "service_areas", when_used="json")
+    def serialize_labels(self, labels: set[str]) -> list[str]:
+        return sorted(labels)
 
 
 class Job(BaseModel):
@@ -37,6 +43,10 @@ class Job(BaseModel):
     priority: int = Field(default=1, ge=1, le=10)
     emergency: bool = False
     assigned_technician_id: str | None = None
+
+    @field_serializer("required_skills", "required_certifications", when_used="json")
+    def serialize_requirements(self, labels: set[str]) -> list[str]:
+        return sorted(labels)
 
 
 class DispatchInput(BaseModel):

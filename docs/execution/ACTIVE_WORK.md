@@ -51,7 +51,7 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Owner-configured operational alerts · `codex/ex09-alert-settings` | Claim migration `0021`, organization alert rules, delivery integration, MCP scope and tools, export and deletion, and local-outbox acceptance. Verify that the owner can route supported events with quiet hours and acknowledgement. |
 
-| Codex | EX-09 · Low-cost private pilot profile · `codex/ex09-private-pilot` | Claim the production Terraform root, deploy browser-origin argument, credential-free Terraform test, and budget documentation. Validate the optional short-window profile in GitHub with a mocked provider and no cloud changes. |
+| Codex | EX-09 · Low-cost private pilot profile merged | GitHub validated all Terraform roots and four mocked production plans. The Terraform and deploy files are available for the next claim. Actual costs, capacity and restore remain hosted acceptance checks. [PR #63](https://github.com/kowstav/gluons_app/pull/63) · [CI](https://github.com/kowstav/gluons_app/actions/runs/47399581955) |
 
 | Codex | EX-07 · Guided field service trial · `codex/ex07-service-chat` | Claim setup guidance, dispatch trial input serialization, a typed MCP submission tool, socket-based acceptance, and assistant guides. Verify that an existing service business can draft and rehearse dispatch in chat, including a turn requiring urgent human review. |
 
