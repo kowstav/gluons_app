@@ -53,7 +53,9 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Low-cost private pilot profile merged | GitHub validated all Terraform roots and four mocked production plans. The Terraform and deploy files are available for the next claim. Actual costs, capacity and restore remain hosted acceptance checks. [PR #63](https://github.com/kowstav/gluons_app/pull/63) · [CI](https://github.com/kowstav/gluons_app/actions/runs/47399581955) |
 
-| Codex | EX-07 · Guided field service trial · `codex/ex07-service-chat` | Claim setup guidance, typed dispatch inputs and tools, draft safety alerts, socket-based acceptance, and the delegation guide. Verify chat-based scheduling and show that a trial emergency reaches the owner inbox without email. [PR #64](https://github.com/kowstav/gluons_app/pull/64) |
+| Codex | EX-07 · Guided field service trial merged | GitHub verified a typed chat trial, independent schedule constraints, replay protection, pause, and a trial emergency visible to the owner with zero email. The changed files are available for the next claim. [PR #64](https://github.com/kowstav/gluons_app/pull/64) · [Focused simulation](https://github.com/kowstav/gluons_app/actions/runs/47402247654) · [Full CI](https://github.com/kowstav/gluons_app/actions/runs/47402247656) |
+
+| Codex | EX-09 · Concurrent supplier payout test · `codex/ex09-payout-race` | Claim the existing purchasing and payout simulation. Verify that two separately approved requests competing for one monthly limit cannot both reach the fictional treasury, even while the first provider response is pending. |
 
 ## Working together
 

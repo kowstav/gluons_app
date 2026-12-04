@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from threading import Event
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -259,9 +261,28 @@ def test_fictional_supplier_payout_enforces_approval_limits_and_independent_read
 
     confirmed = replace(request, input=updated_destination | {"invoice_revision": 3}, idempotency_key="payout-matched-invoice")
     owner_approves(confirmed)
-    lost = gateway.execute(confirmed)
-    assert lost.status == "retry" and "OUTCOME_UNCERTAIN" in lost.reasons
     second_invoice = replace(confirmed, input=confirmed.input | {"invoice": "another-fixture-invoice"}, idempotency_key="over-budget")
+    owner_approves(second_invoice)
+    payout_dispatched = Event()
+    finish_first_payout = Event()
+
+    def wait_at_provider(outbound: httpx.Request) -> httpx.Response:
+        if outbound.method == "POST":
+            payout_dispatched.set()
+            assert finish_first_payout.wait(10), "The competing payout check did not finish."
+        return provider.handle(outbound)
+
+    # The committed pending receipt must count before the provider has moved any funds.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        first_attempt = executor.submit(gateway.execute, replace(confirmed, transport=httpx.MockTransport(wait_at_provider)))
+        try:
+            assert payout_dispatched.wait(10), "The first approved payout did not reach the treasury."
+            assert "MONTHLY_SPEND_LIMIT_EXCEEDED" in gateway.execute(second_invoice).reasons
+            assert provider.ledger == []
+        finally:
+            finish_first_payout.set()
+        lost = first_attempt.result(timeout=10)
+    assert lost.status == "retry" and "OUTCOME_UNCERTAIN" in lost.reasons
     assert "MONTHLY_SPEND_LIMIT_EXCEEDED" in gateway.execute(second_invoice).reasons
     recovered = gateway.execute(confirmed)
     assert recovered.verified and gateway.execute(confirmed).duplicate
