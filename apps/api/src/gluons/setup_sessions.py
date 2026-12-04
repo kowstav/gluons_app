@@ -27,6 +27,7 @@ from gluons.core import (
 )
 from gluons.db.models import Automation, Connection, ConnectionSession, LaunchPlan, Organization
 from gluons.db.session import tenant_tx
+from gluons.runtime.state import check_version
 
 MAX_SESSIONS = 50
 
@@ -144,6 +145,16 @@ def _connection(session, item: dict[str, Any], principal: Principal) -> Connecti
     return row
 
 
+def _confirmed_account(row: Connection | None, now: datetime) -> bool:
+    return bool(row and row.status == "connected" and row.disconnected_at is None and row.account_confirmed_at
+                and row.credential_ref and row.external_account_id
+                and (row.token_expires_at is None or row.token_expires_at > now))
+
+
+def _usable_erpnext(row: Connection | None) -> bool:
+    return bool(row and row.provider == "erpnext" and row.metadata_json.get("base_url") and _confirmed_account(row, utcnow()))
+
+
 def _confirmed_connections(session) -> list[dict[str, Any]]:
     """Return non-secret summaries of confirmed, connected accounts inside the caller's tenant."""
     now = utcnow()
@@ -152,10 +163,7 @@ def _confirmed_connections(session) -> list[dict[str, Any]]:
     ).scalars().all()
     confirmed = []
     for row in rows:
-        if (row.status != "connected" or row.account_confirmed_at is None
-                or not row.credential_ref or not row.external_account_id):
-            continue
-        if row.token_expires_at is not None and row.token_expires_at <= now:
+        if not _confirmed_account(row, now):
             continue
         if row.provider == "gmail" and (
             row.metadata_json.get("account_email") != row.account_display
@@ -182,11 +190,22 @@ def _linked_state(session, item: dict[str, Any]) -> dict[str, Any] | None:
         row = session.get(Automation, draft_id)
         if row is None:
             return {"kind": "automation", "id": draft_id, "status": "missing"}
-        return {
+        state = {
             "kind": "automation", "id": row.id, "skill_id": row.skill_id,
             "status": row.status, "mode": row.mode, "version": row.version,
             "has_signed_policy": row.current_policy_id is not None,
         }
+        bindings = row.config.get("connections")
+        connection_id = bindings.get("erp") if row.skill_id == setup_guidance.ORDER_SKILL and isinstance(bindings, dict) else None
+        if connection_id:
+            account = session.get(Connection, connection_id)
+            usable = _usable_erpnext(account)
+            state["erpnext_account"] = {
+                "id": connection_id, "status": "ready" if usable else "action_required", "grants_authority": False,
+                "account_display": account.account_display if account and account.provider == "erpnext" else None,
+                "environment": account.environment if account and account.provider == "erpnext" else None,
+            }
+        return state
     if kind == "launch_plan":
         row = session.get(LaunchPlan, draft_id)
         if row is None:
@@ -383,6 +402,48 @@ def link_guided_draft(principal: Principal, setup_id: str, draft_id: str, expect
         org.setup_sessions = {**org.setup_sessions, setup_id: item}
         audit.record(session, tenant_id=principal.tenant_id, category="organization", event_type="setup.draft_linked",
                      actor=principal, resource_type="setup_session", resource_id=setup_id, data={"draft_kind": kind, "draft_id": draft.id})
+        return _render(session, item, principal)
+
+
+def select_erpnext(principal: Principal, setup_id: str, connection_id: str, expected_version: int,
+                   expected_task_version: int) -> dict[str, Any]:
+    """Reuse a verified ERPNext identity for a particular unsigned order draft."""
+    from gluons.assist import require_active
+
+    _guided_owner(principal, "automations:write")
+    principal.require("connections:manage")
+    require_active(principal)
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        org = _org(session, principal, lock=True)
+        item = _guided_item(org, setup_id, principal, active=True)
+        artifact = item.get("workflow_artifact") or {}
+        if artifact.get("kind") != "automation" or setup_guidance.automation_skill(item) != setup_guidance.ORDER_SKILL:
+            raise conflict("Link the order intake draft before selecting its ERPNext account.")
+        task = session.get(Automation, artifact["id"], with_for_update=True)
+        if task is None or task.skill_id != setup_guidance.ORDER_SKILL:
+            raise not_found("Order intake draft")
+        account = session.get(Connection, connection_id, with_for_update=True)
+        if account is None or account.provider != "erpnext":
+            raise not_found("ERPNext connection")
+        if not _usable_erpnext(account):
+            raise conflict("Reconnect or confirm the ERPNext account before selecting it.")
+        bindings = task.config.get("connections") or {}
+        if not isinstance(bindings, dict):
+            raise validation_failed("The order draft has invalid connection settings.")
+        if bindings.get("erp") == account.id:
+            return _render(session, item, principal)
+        check_version(item["version"], expected_version)
+        check_version(task.version, expected_task_version)
+        if task.status != "ready" or task.current_policy_id is not None:
+            raise conflict("Select the account while the order automation is an unsigned draft.")
+        task.config = {**task.config, "connections": {**bindings, "erp": account.id}}
+        task.version += 1
+        task.updated_at = utcnow()
+        item["version"] += 1
+        org.setup_sessions = {**org.setup_sessions, setup_id: item}
+        audit.record(session, tenant_id=principal.tenant_id, category="organization", event_type="setup.erpnext_selected",
+                     actor=principal, resource_type="setup_session", resource_id=setup_id,
+                     data={"connection_id": account.id, "task_id": task.id})
         return _render(session, item, principal)
 
 

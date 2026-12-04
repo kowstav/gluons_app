@@ -65,6 +65,7 @@ REQUIRED_TOOLS = {
     "start_workflow_setup", "list_workflow_setups", "get_workflow_setup", "answer_workflow_setup",
     "prepare_workflow_gmail", "link_workflow_draft", "submit_order_trial_case",
     "prepare_workflow_gmail_intake",
+    "select_workflow_erpnext",
     "configure_inventory_reorder", "submit_inventory_trial_case", "submit_procurement_trial_case", "get_task_run", "configure_trial_handoff",
 }
 
@@ -801,19 +802,44 @@ def test_chat_order_draft_runs_only_a_shadow_case_and_can_be_monitored_and_pause
         ("routine_rules", "Use the stated unit quantities and report unknown items for review."),
         ("exceptions", "Review unknown items and report the simulated outcome."),
     )), ("create_automation", {"skill_id": "multichannel_order_entry", "idempotency_key": "create-order-draft",
-                               "config": {"connections": {"erp": erp_id}, "currency": "USD"}}))
+                               "config": {"currency": "USD"}}))
     setup, draft = map(payload, results[-2:])
     sample = ("submit_order_trial_case", {"automation_id": draft["id"], "text": "2 cases FISH-1",
                                          "sample_sender": "orders@harbor-bistro.com", "idempotency_key": "sample-fish-order"})
-    _, [linked, rejected, trial, run, duplicate, changed] = session(
+    _, [linked, rejected] = session(
         mcp_url, world,
         ("link_workflow_draft", {"setup_id": setup["id"], "draft_id": draft["id"], "expected_version": setup["version"]}),
         ("submit_order_trial_case", sample[1] | {"idempotency_key": "before-trial"}),
-        ("start_trial", {"automation_id": draft["id"], "expected_version": draft["version"], "idempotency_key": "start-order-shadow"}),
+    )
+    linked = payload(linked)
+    assert linked["guidance"]["status"] == "workflow_linked"
+    assert "select_workflow_erpnext" in linked["guidance"]["next_tools"]
+    assert error_code(rejected) == "CONFLICT"
+    choose = {"setup_id": setup["id"], "connection_id": erp_id, "expected_version": linked["version"],
+              "expected_task_version": draft["version"]}
+    other_account = World.create("Unrelated ERP business").connect_erp(sandbox_erp)
+    _, [missing_scope] = session(mcp_url, world, ("select_workflow_erpnext", choose), scopes="gluons.read gluons.plan")
+    assert error_code(missing_scope) == "FORBIDDEN"
+    _, [cross_tenant, stale, selected, replay] = session(
+        mcp_url, world,
+        ("select_workflow_erpnext", choose | {"connection_id": other_account}),
+        ("select_workflow_erpnext", choose | {"expected_task_version": draft["version"] + 1}),
+        ("select_workflow_erpnext", choose), ("select_workflow_erpnext", choose),
+    )
+    assert error_code(cross_tenant) == "NOT_FOUND"
+    assert error_code(stale) == "CONFLICT_VERSION"
+    assert payload(selected) == payload(replay)
+    task = payload(selected)["guidance"]["linked_state"]
+    assert task["erpnext_account"] == {"id": erp_id, "status": "ready", "grants_authority": False,
+                                      "account_display": "Sandbox ERP (simulator)", "environment": "simulator"}
+    assert not task["has_signed_policy"]
+    with tenant_tx(world.tenant_id) as db:
+        assert db.get(Automation, draft["id"]).config == {"currency": "USD", "connections": {"erp": erp_id}}
+    _, [trial, run, duplicate, changed] = session(
+        mcp_url, world,
+        ("start_trial", {"automation_id": draft["id"], "expected_version": task["version"], "idempotency_key": "start-order-shadow"}),
         sample, sample, ("submit_order_trial_case", sample[1] | {"text": "3 cases FISH-1"}),
     )
-    assert payload(linked)["guidance"]["status"] == "workflow_linked"
-    assert error_code(rejected) == "CONFLICT"
     assert payload(duplicate) == {"run_id": payload(run)["run_id"], "duplicate": True}
     assert error_code(changed) == "CONFLICT"
     assert drain() > 0
@@ -829,6 +855,12 @@ def test_chat_order_draft_runs_only_a_shadow_case_and_can_be_monitored_and_pause
     assert payload(status)["mode"] == "shadow"
     assert all(not receipt["verified"] for receipt in payload(evidence)["receipts"])
     assert payload(paused)["status"] == "paused" and erp.orders() == []
+    with tenant_tx(world.tenant_id) as db:
+        db.get(Connection, erp_id).status = "needs_reauth"
+    _, [resumed, refused] = session(mcp_url, world, ("get_workflow_setup", {"setup_id": setup["id"]}),
+                                    ("select_workflow_erpnext", choose))
+    assert payload(resumed)["guidance"]["linked_state"]["erpnext_account"]["status"] == "action_required"
+    assert error_code(refused) == "CONFLICT"
 
 
 def test_chat_reorder_uses_saved_rules_and_groups_only_reviewable_lines(mcp_url):

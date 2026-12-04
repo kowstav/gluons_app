@@ -154,6 +154,12 @@ def create_server() -> MCPServer:
         """Link a reviewed launch or order-entry draft. This neither starts it nor gives operating authority."""
         return _call(lambda p: setup_sessions.link_guided_draft(p, setup_id, draft_id, expected_version))
 
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
+    def select_workflow_erpnext(setup_id: Id, connection_id: Id, expected_version: Version,
+                                expected_task_version: Version) -> dict[str, Any]:
+        """Reuse the owner's confirmed ERPNext account for a linked, unsigned order draft without new grants."""
+        return _call(lambda p: setup_sessions.select_erpnext(p, setup_id, connection_id, expected_version, expected_task_version))
+
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
     def create_plan(skill_id: Id, idempotency_key: Key, goal: str | None = None,
                     business_context: dict[str, Any] | None = None) -> dict[str, Any]:

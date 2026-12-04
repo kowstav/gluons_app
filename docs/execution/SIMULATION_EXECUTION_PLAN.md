@@ -43,6 +43,8 @@ Seed owners and counterparties with fixed fictional names, reserved email domain
 
 The [Playwright identity case](../../apps/web/tests/owner-flow.spec.ts) uses a virtual discoverable passkey and the local email outbox. It exercises cross-browser rejection, single-use proof and recovery through fresh mailbox verification. A passkey sign-in leaves spending decisions on their own approval path. Hosted device and native assistant acceptance remain separate.
 
+The [authenticated MCP order case](../../apps/api/tests/test_mcp_tools_contract.py) links a confirmed ERPNext account to the owner's order draft in chat. It verifies the current setup and task versions, safe replay, cross-tenant rejection and the connection status after revocation. The resulting shadow trial has zero ERP writes.
+
 ### 2. Mail, orders, business records and documents
 
 - **Build.** Expand the Gmail double or add its stateful implementation for inbox labels, message/thread retrieval, cursor history, pagination, attachments, sent readback and authorization expiry. Use real self-hosted ERPNext for the purchase-order-to-draft journey. Model the wider records in the shared fixtures with linked customer, contract price, item, unit, stock, quote, order, receipt, invoice, payment and audit records. Add a thin CRM/records fixture for lead and service episodes. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync) · [ERPNext Sales Order](https://docs.frappe.io/erpnext/sales-order) · [ERPNext sales invoice from timesheet](https://docs.frappe.io/erpnext/sales-invoice-from-timesheet)
