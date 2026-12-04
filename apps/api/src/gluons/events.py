@@ -15,6 +15,7 @@ from gluons.db.models import Membership, Notification, OutboxEvent, User
 from gluons.db.session import system_tx
 
 URGENT_WINDOW = timedelta(days=1)
+TRIAL_SAFETY_ALERT = "trial_safety_escalation"
 
 
 def emit(session: Session, tenant_id: str | None, topic: str, payload: dict[str, Any]) -> None:
@@ -77,6 +78,7 @@ def deliver_urgent(*, limit: int = 50) -> int:
     )
     pending = (
         Notification.severity == "action",
+        Notification.kind != TRIAL_SAFETY_ALERT,
         func.coalesce(Notification.escalate_after, Notification.deliver_after, Notification.created_at) > now - URGENT_WINDOW,
         Notification.acknowledged_at.is_(None),
         Notification.escalated_at.is_(None),

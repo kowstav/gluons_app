@@ -53,7 +53,7 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Low-cost private pilot profile merged | GitHub validated all Terraform roots and four mocked production plans. The Terraform and deploy files are available for the next claim. Actual costs, capacity and restore remain hosted acceptance checks. [PR #63](https://github.com/kowstav/gluons_app/pull/63) · [CI](https://github.com/kowstav/gluons_app/actions/runs/47399581955) |
 
-| Codex | EX-07 · Guided field service trial · `codex/ex07-service-chat` | Claim setup guidance, dispatch trial input serialization, a typed MCP submission tool, socket-based acceptance, and assistant guides. Verify that an existing service business can draft and rehearse dispatch in chat, including a turn requiring urgent human review. |
+| Codex | EX-07 · Guided field service trial · `codex/ex07-service-chat` | Claim setup guidance, typed dispatch inputs and tools, draft safety alerts, socket-based acceptance, and the delegation guide. Verify chat-based scheduling and show that a trial emergency reaches the owner inbox without email. [PR #64](https://github.com/kowstav/gluons_app/pull/64) |
 
 ## Working together
 

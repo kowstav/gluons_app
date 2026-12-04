@@ -23,7 +23,7 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import select
 
-from gluons import approvals, data_export, identity, passport, vault
+from gluons import approvals, data_export, events, identity, passport, vault
 from gluons.api.app import create_app
 from gluons.config import get_settings
 from gluons.connections import erpnext, gmail_sync, google
@@ -50,6 +50,7 @@ from helpers import World, add_member, drain, make_user
 from test_api_foundation import signed_in_org
 from test_assistant_oauth import issue
 from test_gmail_sync import GmailDouble, connect_gmail
+from test_security_hardening import mail_for
 
 ALL_SCOPES = "gluons.read gluons.plan gluons.tasks gluons.connections gluons.approvals"
 REQUIRED_TOOLS = {
@@ -934,8 +935,9 @@ def test_chat_reorder_uses_saved_rules_and_groups_only_reviewable_lines(mcp_url)
     assert error_code(foreign) == "NOT_FOUND"
 
 
-def test_chat_service_dispatch_rehearses_a_schedule_and_escalates_an_emergency(mcp_url):
+def test_chat_service_dispatch_rehearses_a_schedule_and_escalates_an_emergency(mcp_url, monkeypatch):
     world = World.create("Fieldstone Service Trial")
+    monkeypatch.setattr(get_settings(), "mail_allowed_recipients", world.email)
     setup = _start_workflow(mcp_url, world, "delegate_workflow")
     _, results = session(mcp_url, world, *_answers(setup, (
         ("process", "service_dispatch"),
@@ -997,9 +999,11 @@ def test_chat_service_dispatch_rehearses_a_schedule_and_escalates_an_emergency(m
     assert [(row["job_id"], row["technician_id"]) for row in schedule["calculations"]["assignments"]] == [("case-14", "tech-a")]
     urgent_draft = stopped["outcome"]["draft"]
     assert urgent_draft["calculations"]["assignments"] == [] and urgent_draft["escalation"]["routine_work_blocked"]
+    assert events.deliver_urgent() == 0
     with tenant_tx(world.tenant_id) as db:
-        alert = db.scalar(select(Notification).where(Notification.kind == "safety_escalation", Notification.resource_id == urgent_id))
-        assert alert is not None
+        alert = db.scalar(select(Notification).where(Notification.kind == events.TRIAL_SAFETY_ALERT, Notification.resource_id == urgent_id))
+        assert alert is not None and alert.delivered_at is None
+    assert not any("Urgent review in a draft trial" in message["subject"] for message in mail_for(world.email))
     assert payload(paused)["status"] == "paused"
     assert error_code(after_pause) == "CONFLICT"
 
