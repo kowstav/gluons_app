@@ -1,7 +1,7 @@
 {
   "version": 1,
   "business": "Northline Workshop Kits",
-  "shop": "northline-fixture.myshopify.com",
+  "shop_prefix": "northline-fixture",
   "country": "IN",
   "currency": "INR",
   "order": {

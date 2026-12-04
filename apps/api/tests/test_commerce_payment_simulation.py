@@ -28,8 +28,8 @@ from test_api_foundation import signed_in_org
 
 @pytest.fixture
 def merchant_store(world, monkeypatch):
-    simulator = PaymentSimulator()
-    shop = simulator.scenario["shop"]
+    simulator = PaymentSimulator(world.tenant_id.split("_", 1)[1][:12])
+    shop = simulator.shop
     settings = get_settings()
     monkeypatch.setattr(settings, "shopify_client_id", CLIENT_ID)
     monkeypatch.setattr(settings, "shopify_client_secret", CLIENT_SECRET)
@@ -79,7 +79,7 @@ def order_event(browser, simulator, delivery_id, **body):
     signature = base64.b64encode(hmac.new(CLIENT_SECRET.encode(), content, hashlib.sha256).digest()).decode()
     return browser.post("/v1/commerce/shopify/webhooks", content=content, headers={
         "X-Shopify-Hmac-Sha256": signature, "X-Shopify-Webhook-Id": delivery_id,
-        "X-Shopify-Topic": "orders/paid", "X-Shopify-Shop-Domain": simulator.scenario["shop"],
+        "X-Shopify-Topic": "orders/paid", "X-Shopify-Shop-Domain": simulator.shop,
     })
 
 

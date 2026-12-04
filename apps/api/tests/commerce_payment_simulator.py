@@ -22,6 +22,7 @@ ORDERS_SCOPE = "read_orders"
 
 @dataclass
 class PaymentSimulator:
+    namespace: str
     scenario: dict[str, Any] = field(
         default_factory=lambda: json.loads(Path(__file__).with_name("fixtures").joinpath("northline-checkout.json").read_text(encoding="utf-8"))
     )
@@ -37,8 +38,12 @@ class PaymentSimulator:
     _mutations: dict[tuple[str, str], tuple[str, dict, dict]] = field(default_factory=dict)
 
     @property
+    def shop(self) -> str:
+        return f"{self.scenario['shop_prefix']}-{self.namespace}.myshopify.com"
+
+    @property
     def origin(self) -> str:
-        return f"https://{self.scenario['shop']}"
+        return f"https://{self.shop}"
 
     @property
     def order_total(self) -> int:
@@ -49,7 +54,7 @@ class PaymentSimulator:
         return httpx.MockTransport(self.handle_request)
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        assert request.url.scheme == "https" and request.url.host == self.scenario["shop"]
+        assert request.url.scheme == "https" and request.url.host == self.shop
         path = request.url.path
         with self._lock:
             if request.method == "POST" and path == "/admin/oauth/access_token":
@@ -79,8 +84,8 @@ class PaymentSimulator:
         self.queries.append(operation)
         if operation == "GluonsShopIdentity":
             data = {
-                "shop": {"id": "gid://shopify/Shop/4300", "name": self.scenario["business"],
-                         "myshopifyDomain": self.scenario["shop"], "currencyCode": self.scenario["currency"],
+                "shop": {"id": f"gid://shopify/Shop/{int(self.namespace, 16)}", "name": self.scenario["business"],
+                         "myshopifyDomain": self.shop, "currencyCode": self.scenario["currency"],
                          "plan": {"partnerDevelopment": True}},
                 "currentAppInstallation": {"accessScopes": [{"handle": scope} for scope in sorted(self.scopes)]},
             }
