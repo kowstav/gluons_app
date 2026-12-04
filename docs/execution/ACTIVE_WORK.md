@@ -23,7 +23,7 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-12 · Fictional carrier and fulfillment · `codex/ex12-carrier-simulation` | The test-only dispatch action obtains independent carrier readback for the Gluons receipt. The fixture rejects label-only and malformed tracking states, requires a distinct approval for the Shopify record, and carries delivery as a separate event. The files are available for the next claim after merge. |
 
-| Codex | EX-11 · Stateful storefront publication · `codex/ex11-storefront-simulation` | Claim the storefront publication connector and simulated catalog workflow. Verify exact item approval, partial publication and duplicate recovery using the existing merchant fixture. |
+| Codex | EX-11 · Stateful storefront publication · `codex/ex11-storefront-simulation` | The fixture stages and independently reads back two drafts, recovers a lost publication response, rejects a changed description under its prior approval, and verifies publication after renewed approval. The files are available for the next claim after merge. |
 
 ## Working together
 
