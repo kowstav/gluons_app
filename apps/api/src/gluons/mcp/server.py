@@ -14,7 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import EmailStr, Field
 
-from gluons import approvals, assistant_guides, billing, setup_guidance, setup_sessions, tasks
+from gluons import alert_routing, approvals, assistant_guides, billing, setup_guidance, setup_sessions, tasks
 from gluons.api.deps import idempotent
 from gluons.authz import Principal
 from gluons.config import get_settings
@@ -300,6 +300,17 @@ def create_server() -> MCPServer:
     def get_alerts() -> dict[str, Any]:
         """Read actionable incidents and notifications for the selected business."""
         return _call(lambda p: {"incidents": tasks.list_incidents(p), "notifications": tasks.list_notifications(p)})
+
+    @server.tool(annotations={"readOnlyHint": True})
+    def get_alert_settings() -> dict[str, Any]:
+        """Read the business owner's operational alert rules and the events they can configure."""
+        return _call(alert_routing.current)
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
+    def configure_alert_setting(kind: alert_routing.AlertKind, rule: alert_routing.AlertRule | None,
+                                expected_version: Version) -> dict[str, Any]:
+        """Save a role, acknowledgement deadline and quiet hours after owner confirmation. Pass null to restore defaults."""
+        return _call(lambda p: alert_routing.configure(p, kind, rule, expected_version))
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
     def acknowledge_alert(notification_id: Id) -> dict[str, Any]:

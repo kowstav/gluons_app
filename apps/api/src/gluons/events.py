@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from gluons import mail
+from gluons import alert_routing, mail
 from gluons.authz import Role
 from gluons.config import get_settings
 from gluons.core import new_id, utcnow
@@ -37,6 +37,9 @@ def notify(
     deliver_after: datetime | None = None,
     escalate_after: datetime | None = None,
 ) -> None:
+    custom_route = alert_routing.resolve(session, tenant_id, kind, utcnow()) if severity == "action" else None
+    if custom_route is not None:
+        recipient_role, deliver_after, escalate_after = custom_route
     if escalate_after is not None and (
         severity != "action" or recipient_role in (None, Role.OWNER)
         or (deliver_after is not None and escalate_after <= deliver_after)

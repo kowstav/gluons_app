@@ -25,6 +25,7 @@ dependencies = [
   "python-multipart>=0.0.12",
   "pyotp>=2.9,<3",
   "webauthn==3.0.1",
+  "tzdata==2026.6",
 ]
 
 [project.optional-dependencies]

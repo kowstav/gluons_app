@@ -31,6 +31,7 @@ from gluons.skills.domain.reorder import ReorderRules, StockSnapshot
 DATASETS: dict[str, tuple[type, str | None, tuple[str, ...]]] = {
     "organization": (m.Organization, "created_at", ("id", "name", "legal_name", "industry", "country", "timezone", "business_passport", "passport_version", "passport_consents", "monthly_budget_usd", "created_at", "version")),
     "setup_sessions": (m.Organization, "created_at", ("id", "setup_sessions")),
+    "alert_settings": (m.Organization, "created_at", ("id", "alert_rules")),
     "memberships": (m.Membership, "created_at", ("id", "user_id", "role", "approval_tier_limit", "created_at", "removed_at")),
     "connections": (m.Connection, "created_at", ("id", "provider", "environment", "account_display", "status", "account_confirmed_at", "last_checked_at", "created_at", "disconnected_at", "version")),
     "assistants": (m.AgentBinding, "created_at", ("id", "user_id", "display_name", "host_kind", "status", "created_at", "last_used_at", "revoked_at")),

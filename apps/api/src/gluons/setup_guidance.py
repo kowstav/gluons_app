@@ -24,7 +24,7 @@ SETUP_AREAS = {
     "receive_payments": ("Receive payments", "Choose checkout and settlement accounts. The merchant completes provider verification."),
     "send_payments": ("Send payments", "Choose an authorized payout method and separately approve the payee, amount or a bounded spending policy."),
     "web_and_storefront": ("Website and storefront", "Choose the site or store and the permitted read, edit or publication access."),
-    "alerts_and_escalations": ("Alerts and escalations", "Choose what triggers each alert, who receives it and through which authorized channel."),
+    "alerts_and_escalations": ("Alerts and escalations", "Choose the operational event, business role, quiet hours and acknowledgement deadline."),
     "business_records": ("Business records", "Identify the source of truth and the authorized records and read or write access."),
     "documents_and_data": ("Documents and data", "Choose approved files or storage, access scope and permitted sharing."),
     "shipping_and_fulfillment": ("Shipping and fulfillment", "Choose the fulfillment system and the evidence that confirms dispatch or delivery."),
