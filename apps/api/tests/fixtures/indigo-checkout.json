@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "business": "Indigo Lesson Studio",
+  "shop_prefix": "indigo-fixture",
+  "country": "IN",
+  "currency": "INR",
+  "order": {
+    "id": "gid://shopify/Order/4917",
+    "product_minor": 98100,
+    "shipping_minor": 0,
+    "tax_minor": 18639
+  },
+  "processor_fee_minor": 2900,
+  "refund_minor": 116739,
+  "catalog_price_minor": 109000,
+  "coupon_minor": 10900,
+  "course": "fixture-course-data-basics",
+  "learner": "fixture-learner-01"
+}

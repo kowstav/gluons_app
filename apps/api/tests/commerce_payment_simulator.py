@@ -65,6 +65,14 @@ class PaymentSimulator:
                 if request.headers.get("Authorization") != "Fixture finance":
                     return httpx.Response(403)
                 return httpx.Response(200, json=self._statement())
+            if request.method == "GET" and path.startswith("/simulation/refunds/"):
+                if request.headers.get("Authorization") != "Fixture refund verifier":
+                    return httpx.Response(403)
+                key = path.removeprefix("/simulation/refunds/")
+                record = self._mutations.get(("finance", key))
+                if not record or record[0] != "refund":
+                    return httpx.Response(404)
+                return httpx.Response(200, json={**record[1], "status": "refunded", "refund_id": key})
             if request.method == "POST" and path.startswith("/simulation/"):
                 return self._apply(request)
             return httpx.Response(404)
@@ -198,7 +206,8 @@ class PaymentSimulator:
     def _refund(self, body: dict) -> dict:
         amount = body.get("amount_minor")
         if (self.checkout != "captured" or self.settlement is not None or type(amount) is not int
-                or not 0 < amount <= self.order_total - self.refunds or body.get("currency") != self.scenario["currency"]):
+                or not 0 < amount <= self.order_total - self.refunds or body.get("currency") != self.scenario["currency"]
+                or body.get("order", self.scenario["order"]["id"]) != self.scenario["order"]["id"]):
             raise ValueError("refund_unavailable")
         self.refunds += amount
         return {"status": "refunded", "refunded_minor": self.refunds}

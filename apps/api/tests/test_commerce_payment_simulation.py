@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -27,8 +28,11 @@ from test_api_foundation import signed_in_org
 
 
 @pytest.fixture
-def merchant_store(world, monkeypatch):
+def merchant_store(world, monkeypatch, request):
     simulator = PaymentSimulator(world.tenant_id.split("_", 1)[1][:12])
+    if hasattr(request, "param"):
+        scene = Path(__file__).with_name("fixtures") / request.param
+        simulator.scenario = json.loads(scene.read_text(encoding="utf-8"))
     shop = simulator.shop
     settings = get_settings()
     monkeypatch.setattr(settings, "shopify_client_id", CLIENT_ID)
@@ -40,7 +44,8 @@ def merchant_store(world, monkeypatch):
         return GuardedClient(allowed_hosts, transport=simulator.transport())
 
     monkeypatch.setattr(shopify, "GuardedClient", sandbox_client)
-    plan = launch.create_plan(world.owner, goal="Launch a fictional workshop kit store", country=simulator.scenario["country"])
+    plan = launch.create_plan(world.owner, goal=f"Launch a fictional offer for {simulator.scenario['business']}",
+                              country=simulator.scenario["country"])
     started = launch.start(world.owner, plan["id"], plan["version"])
     with tenant_tx(world.tenant_id, world.user_id) as db:
         approvals.decide(db, world.owner, started["state"]["approval_id"], "approve")

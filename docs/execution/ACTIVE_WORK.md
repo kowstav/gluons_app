@@ -31,6 +31,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Four-business release rehearsal · `codex/ex09-business-rehearsal` | Claim the versioned week fixture, rehearsal test, focused workflow summary and evidence docs. Check at least 50 unique events across seven business days, approved ERP drafts, dispatch, settlement and procurement reviews, retries and tenant separation without cloud spend. |
 
+| Codex | EX-11 · Fictional digital checkout and learner access · `codex/ex11-digital-course` | Claim the payment fixture, digital course test, simulation workflow and current evidence. Verify paid checkout, exact approval for access, duplicate delivery, full refund and revocation against a separate fictional classroom. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
