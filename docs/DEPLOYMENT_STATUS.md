@@ -1,5 +1,9 @@
 # Deployment status
 
+## Staging Gmail OAuth client configured on December 5, 2026
+
+The owner registered the Web OAuth client. Google directed the exact staging redirect URI to its account sign-in screen with the read-only Gmail scope. The API, MCP and worker now serve revisions with the client ID and the pinned Secret Manager reference. Cloud Run verified the revisions, and the API health and MCP OAuth discovery routes returned HTTP 200. The worker schedule remained paused and Cloud SQL remained stopped during configuration. The next verification is the owner's Google consent and callback with a dedicated test mailbox, followed by separate review of the exact intake labels. [Gmail connections](ACCOUNT_CONNECTIONS.md#gmail)
+
 ## Hosted chat and recovery rehearsal on December 5, 2026
 
 GitHub deployed `b9b339b` to the existing staging environment after exact-commit push CI. The release built and scanned the API and web images, applied database migrations, synchronized skills, and routed each of the five services to the exact new revision. [Main CI](https://github.com/kowstav/gluons_app/actions/runs/47404013262) · [Hosted rollout](https://github.com/kowstav/gluons_app/actions/runs/47424446946)
@@ -10,7 +14,7 @@ The rollback rehearsal shifted staging traffic to the five previous revisions. A
 
 A disposable instance ran upstream ERPNext inside the staging network. A distinct read-only ERPNext account verified TLS, its identity, and an empty Sales Order list. After separate owner authorization for one fictional Sales Order draft, the hosted worker waited for the exact application approval. Duplicate intake returned the existing run. The independent ERPNext record matched the Gluons sandbox receipt, customer, currency, quantities, prices and draft status. After the upstream writer key was revoked, the next test received an authentication denial and Gluons waited for reauthorization. The same reader verified that the total remained one draft. The hosted proof used the deployed Cloud Run worker image. [Upstream GitHub sandbox](https://github.com/kowstav/gluons_app/actions/runs/47401431206)
 
-Staging has the Gmail API enabled. Its Google OAuth Web client and Secret Manager version are still needed to authorize a mailbox. The GitHub repository currently has a staging environment. Production needs a separate environment and a configured reviewer. [Google OAuth client setup](https://developers.google.com/workspace/guides/create-credentials) · [Production promotion](runbooks/deployment.md#production-promotion)
+During this rehearsal, staging had the Gmail API enabled and the Google Web OAuth client was still pending. The GitHub repository currently has a staging environment. Production needs a separate environment and a configured reviewer. [Google OAuth client setup](https://developers.google.com/workspace/guides/create-credentials) · [Production promotion](runbooks/deployment.md#production-promotion)
 
 The staging backup restored to a separate private `db-f1-micro` target. A one-shot job verified a TLS-encrypted, read-only connection as `gluons_app`, the alert-routing schema, forced tenant row-level security, and zero unscoped organization and receipt reads. The first verifier encountered the expected restriction on accessing Alembic's migration table. The corrected verifier checked the schema through the application role without widening its privileges. No application service used the restore target. [Cloud SQL restore](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/restoring)
 

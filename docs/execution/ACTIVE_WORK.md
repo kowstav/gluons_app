@@ -59,6 +59,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-03 / EX-09 · December 5 staging window closed · `codex/ex09-dec05-hosting` | Verified the `b9b339b` rollout, chat shadow trial, one separately approved fictional ERPNext draft with independent readback, writer revocation, rollback, and isolated restore. Cloud SQL is stopped, the worker schedule is paused and all temporary resources are removed. Staging is available for the next approved window. [Hosted rollout](https://github.com/kowstav/gluons_app/actions/runs/47424446946) · [Evidence](../DEPLOYMENT_STATUS.md#hosted-chat-and-recovery-rehearsal-on-december-5-2026) |
 
+| Codex | EX-02 · Staging Gmail OAuth configured · `codex/ex02-staging-gmail-client` | Verified the exact caller and redirect at Google and the scoped configuration on the API, MCP and worker. Cloud SQL stayed stopped and the schedule stayed paused during configuration. Mailbox owner consent is the next step. [Evidence](../DEPLOYMENT_STATUS.md#staging-gmail-oauth-client-configured-on-december-5-2026) |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
