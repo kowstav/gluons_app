@@ -25,7 +25,7 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-11 · Stateful storefront publication · `codex/ex11-storefront-simulation` | The fixture stages and independently reads back two drafts, recovers a lost publication response, rejects a changed description under its prior approval, and verifies publication after renewed approval. The files are available for the next claim after merge. |
 
-| Codex | EX-11 · Fictional supplier payouts · `codex/ex11-payout-simulation` | Claim a test-only payout transport and focused verification. Check signed policy, approved payee and destination, budget, timeout readback, and returned funds using the real gateway. |
+| Codex | EX-11 · Fictional supplier payouts · `codex/ex11-payout-simulation` | The test-only payout transport exercises signed limits, changed destination and separate approval, a lost payout response, receipt reconciliation and a returned payment through the normal gateway. The files are available for the next claim after merge. |
 
 ## Working together
 
