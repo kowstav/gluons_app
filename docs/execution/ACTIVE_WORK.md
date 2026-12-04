@@ -53,6 +53,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Low-cost private pilot profile · `codex/ex09-private-pilot` | Claim the production Terraform root, deploy browser-origin argument, credential-free Terraform test, and budget documentation. Validate the optional short-window profile in GitHub with a mocked provider and no cloud changes. |
 
+| Codex | EX-07 · Guided field service trial · `codex/ex07-service-chat` | Claim setup guidance, dispatch trial input serialization, a typed MCP submission tool, socket-based acceptance, and assistant guides. Verify that an existing service business can draft and rehearse dispatch in chat, including a turn requiring urgent human review. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
