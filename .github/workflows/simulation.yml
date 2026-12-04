@@ -45,7 +45,7 @@ jobs:
             tests/test_supplier_payout_simulation.py tests/test_alert_simulation.py \
             tests/test_business_rehearsal.py tests/test_digital_course_simulation.py \
             tests/test_service_business_simulation.py tests/test_checkout_delivery_simulation.py \
-            tests/test_cms_publication_simulation.py
+            tests/test_cms_publication_simulation.py tests/test_assistant_guidance.py
       - name: Record simulator evidence and totals
         if: always()
         env:

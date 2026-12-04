@@ -62,6 +62,8 @@ starting an online business and handing off an existing process. See the
 [chat-first setup guide](execution/EX05_CHAT_FIRST_SETUP.md) for the question,
 provider handoff, draft, and shadow trial flow.
 
+Call `get_assistant_guide` for the Gluons instructions that match the current goal. Choose `start_business`, `delegate_workflow`, `run_and_combine`, or `monitor_and_recover`. The guide can be read with `gluons.read`. Provider operations keep their existing tools, scopes and approvals.
+
 For an existing order workflow, first look for a confirmed ERPNext account in
 `list_connections`. When the owner needs a new connection, call `connect_service`
 with provider `erpnext` and share the returned setup link. The owner uses that page
