@@ -482,6 +482,8 @@ def fulfillment_world(world, owner, monkeypatch, fault=None):
                 readback={"order_id": parameters["order_id"], "tracking_number": parameters["tracking_number"], "carrier": parameters["carrier"], "physical_handoff_verified": True}))
     def provider(request):
         if request.url.host == "api.goshippo.com":
+            if fault == "malformed_track":
+                return httpx.Response(200, json={"carrier": "usps", "tracking_number": "TRACK123", "tracking_status": ["TRANSIT"]})
             return httpx.Response(200, json={"carrier": "usps", "tracking_number": "TRACK123", "tracking_status": {"status": "PRE_TRANSIT" if fault == "pre_transit" else "TRANSIT"}})
         query = json.loads(request.content)["query"]
         if query.startswith("mutation"):
@@ -502,7 +504,7 @@ def fulfillment_world(world, owner, monkeypatch, fault=None):
     return FulfillmentConnector(), RecordFulfillment(**parameters), context, writes
 
 
-@pytest.mark.parametrize("fault", ["missing_receipt", "pre_transit", "wrong_order", "unpaid", "cancelled", "fraud", "quantity"])
+@pytest.mark.parametrize("fault", ["missing_receipt", "pre_transit", "malformed_track", "wrong_order", "unpaid", "cancelled", "fraud", "quantity"])
 def test_fulfillment_blocks_unverified_shipment_unpaid_fraud_or_wrong_order(world, owner, monkeypatch, fault):
     connector, payload, context, writes = fulfillment_world(world, owner, monkeypatch, fault)
     with write_permit("approved-owner-action"), pytest.raises(ProviderError):
