@@ -167,6 +167,8 @@ test("browser-bound passkey signs in and fresh email proof recovers access", asy
   await page.goto("/security");
   await page.getByRole("button", { name: "Add a passkey", exact: true }).click();
   await expect(page.getByText("Passkey enrolled for sign-in and spending approvals.")).toBeVisible();
+  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
 
