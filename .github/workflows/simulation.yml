@@ -41,7 +41,8 @@ jobs:
         run: |
           python -m pytest -q --junitxml="$RUNNER_TEMP/fictional-business.xml" \
             tests/test_commerce_payment_simulation.py tests/test_procurement_simulation.py \
-            tests/test_shipping_simulation.py tests/test_storefront_simulation.py tests/test_supplier_payout_simulation.py
+            tests/test_shipping_simulation.py tests/test_storefront_simulation.py \
+            tests/test_supplier_payout_simulation.py tests/test_alert_simulation.py
       - name: Record simulator evidence and totals
         if: always()
         run: |

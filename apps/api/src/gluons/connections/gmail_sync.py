@@ -524,7 +524,8 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                 if review_required:
                     events.notify(session, tenant_id, kind="gmail_attachment_review", title="An incoming order email needs attachment review",
                                   body="The complete message was retained. No order run was started because an attachment could not be safely processed.",
-                                  severity="action", link="/connections", resource_type="channel_message", resource_id=saved.id)
+                                  severity="action", link="/connections", resource_type="channel_message", resource_id=saved.id,
+                                  recipient_role=Role.OPERATOR, escalate_after=utcnow() + timedelta(minutes=20))
                 thread.last_message_at = utcnow()
                 connection.last_event_at = utcnow()
                 stored = {"text": text, "sender": sender, "thread_id": thread_id, "labels": sorted(labels), "attachment_review_required": review_required,

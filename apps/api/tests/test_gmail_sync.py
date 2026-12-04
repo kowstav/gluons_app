@@ -28,6 +28,7 @@ from gluons.db.models import (
     ChannelMessage,
     Connection,
     Job,
+    Notification,
     ProviderEventSubscription,
     Run,
     WebhookInbox,
@@ -180,7 +181,10 @@ def test_unsupported_or_large_attachment_prevents_partial_order_execution(intake
     assert gmail.ingest_message(world.tenant_id, connection_id, "message-1", transport=transport)["runs"] == []
     with tenant_tx(world.tenant_id) as session:
         assert session.execute(select(func.count()).select_from(Run)).scalar_one() == 0
-        assert session.execute(select(ChannelMessage)).scalar_one().status == "needs_review"
+        saved = session.execute(select(ChannelMessage)).scalar_one()
+        assert saved.status == "needs_review"
+        alert = session.scalar(select(Notification).where(Notification.resource_id == saved.id))
+        assert alert.recipient_role == "operator" and alert.escalate_after > alert.created_at
 
 
 def test_grant_tampering_pause_disconnect_and_wrong_tenant_block_reads(intake):

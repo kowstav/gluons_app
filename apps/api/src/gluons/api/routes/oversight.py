@@ -10,7 +10,7 @@ from sqlalchemy import select
 from gluons import approvals, audit, billing, tasks
 from gluons.api.deps import PrincipalDep
 from gluons.core import not_found, utcnow
-from gluons.db.models import Approval, ApprovalDecision, AuditEvent, ChannelMessage, Incident, Notification, Order
+from gluons.db.models import Approval, ApprovalDecision, AuditEvent, ChannelMessage, Incident, Order
 from gluons.db.session import tenant_tx
 
 router = APIRouter(prefix="/v1", tags=["oversight"])
@@ -181,13 +181,12 @@ def notifications(principal: PrincipalDep, unread_only: bool = False) -> dict[st
 
 @router.post("/notifications/{notification_id}/read")
 def mark_read(notification_id: str, principal: PrincipalDep) -> dict[str, str]:
-    principal.require("org:read")
-    with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        row = session.get(Notification, notification_id)
-        if row is None:
-            raise not_found("Notification")
-        row.read_at = utcnow()
-    return {"status": "read"}
+    return tasks.mark_notification_read(principal, notification_id)
+
+
+@router.post("/notifications/{notification_id}/acknowledge")
+def acknowledge(notification_id: str, principal: PrincipalDep) -> dict[str, Any]:
+    return tasks.acknowledge_notification(principal, notification_id)
 
 
 @router.get("/billing/usage")

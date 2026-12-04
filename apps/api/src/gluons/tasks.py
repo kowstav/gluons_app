@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
-from gluons.authz import Principal
-from gluons.core import not_found
+from gluons import audit
+from gluons.authz import Principal, Role
+from gluons.core import not_found, utcnow
 from gluons.db.models import (
     ActionReceipt,
     Approval,
@@ -175,10 +176,17 @@ def list_incidents(principal: Principal, *, status: str | None = "open") -> list
         ]
 
 
+def _visible_notifications(principal: Principal):
+    query = select(Notification)
+    if principal.role != Role.OWNER:
+        query = query.where(or_(Notification.recipient_role.is_(None), Notification.recipient_role == principal.role))
+    return query
+
+
 def list_notifications(principal: Principal, *, unread_only: bool = False) -> list[dict[str, Any]]:
     principal.require("org:read")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        query = select(Notification).order_by(Notification.created_at.desc()).limit(100)
+        query = _visible_notifications(principal).order_by(Notification.created_at.desc()).limit(100)
         if unread_only:
             query = query.where(Notification.read_at.is_(None))
         return [
@@ -190,7 +198,37 @@ def list_notifications(principal: Principal, *, unread_only: bool = False) -> li
                 "body": n.body,
                 "link": n.link,
                 "read": n.read_at is not None,
+                "recipient_role": n.recipient_role,
+                "acknowledged": n.acknowledged_at is not None,
+                "escalated": n.escalated_at is not None,
                 "created_at": n.created_at.isoformat(),
             }
             for n in session.execute(query).scalars()
         ]
+
+
+def mark_notification_read(principal: Principal, notification_id: str) -> dict[str, str]:
+    principal.require("org:read")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        row = session.scalar(_visible_notifications(principal).where(Notification.id == notification_id))
+        if row is None:
+            raise not_found("Notification")
+        row.read_at = utcnow()
+    return {"status": "read"}
+
+
+def acknowledge_notification(principal: Principal, notification_id: str) -> dict[str, Any]:
+    principal.require("alerts:acknowledge")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        row = session.scalar(_visible_notifications(principal).where(
+            Notification.id == notification_id, Notification.severity == "action",
+        ).with_for_update())
+        if row is None:
+            raise not_found("Notification")
+        if row.acknowledged_at is None:
+            row.acknowledged_at = utcnow()
+            row.acknowledged_by = principal.user_id
+            audit.record(session, tenant_id=principal.tenant_id, category="run",
+                         event_type="notification.acknowledged", actor=principal,
+                         resource_type="notification", resource_id=row.id)
+        return {"id": row.id, "acknowledged_at": row.acknowledged_at.isoformat()}

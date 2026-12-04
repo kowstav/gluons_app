@@ -50,6 +50,7 @@ DATASETS: dict[str, tuple[type, str | None, tuple[str, ...]]] = {
     "customers": (m.Customer, "created_at", ("id", "name", "emails", "phones", "suppressed", "source", "created_at")),
     "orders": (m.Order, "created_at", ("id", "run_id", "channel", "customer_id", "status", "total_minor", "currency", "receipt_id", "is_test", "created_at", "updated_at")),
     "messages": (m.ChannelMessage, "created_at", ("id", "thread_id", "channel", "direction", "sender", "recipient", "status", "classification", "created_at")),
+    "notifications": (m.Notification, "created_at", ("id", "kind", "severity", "resource_type", "resource_id", "recipient_role", "deliver_after", "escalate_after", "escalated_at", "acknowledged_at", "acknowledged_by", "read_at", "delivered_at", "created_at")),
     "calls": (m.Call, "started_at", ("id", "phone_route_id", "provider", "conversation_id", "caller", "status", "duration_seconds", "cost_usd", "run_id", "is_test", "started_at", "ended_at")),
     "launch_plans": (m.LaunchPlan, "created_at", ("id", "country", "product_category", "budget_usd", "fulfillment_model", "stage", "branch_status", "created_by", "created_via", "created_at", "updated_at", "version")),
     "suppliers": (m.Supplier, "created_at", ("id", "plan_id", "name", "contact_email", "status", "evidence_date", "first_contact_approved_at", "created_at")),

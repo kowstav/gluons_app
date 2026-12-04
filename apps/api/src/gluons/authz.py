@@ -55,6 +55,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
         "policies:write",
         "policies:sign",
         "tasks:control",
+        "alerts:acknowledge",
         "approvals:decide",
         "billing:read",
         "billing:manage",
@@ -79,6 +80,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
         "automations:write",
         "policies:write",
         "tasks:control",
+        "alerts:acknowledge",
         "billing:read",
         "models:manage",
         "audit:read",
@@ -87,8 +89,8 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
         "launch:write",
         "emergency:stop",
     },
-    Role.APPROVER: READ_PERMISSIONS | {"approvals:decide", "audit:read", "billing:read"},
-    Role.OPERATOR: READ_PERMISSIONS | {"plans:write", "automations:write", "tasks:control", "knowledge:write", "trials:write"},
+    Role.APPROVER: READ_PERMISSIONS | {"alerts:acknowledge", "approvals:decide", "audit:read", "billing:read"},
+    Role.OPERATOR: READ_PERMISSIONS | {"alerts:acknowledge", "plans:write", "automations:write", "tasks:control", "knowledge:write", "trials:write"},
     Role.VIEWER: READ_PERMISSIONS | {"audit:read", "billing:read"},
     Role.FIELD_REP: frozenset(
         {"org:read", "skills:read", "connections:read", "plans:read", "plans:write", "trials:read", "trials:write", "assist:use"}
@@ -100,7 +102,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
 ASSISTANT_SCOPES: dict[str, frozenset[str]] = {
     "gluons.read": READ_PERMISSIONS | {"billing:read"},
     "gluons.plan": frozenset({"plans:write", "automations:write", "trials:write", "launch:write", "knowledge:write"}),
-    "gluons.tasks": frozenset({"tasks:control"}),
+    "gluons.tasks": frozenset({"tasks:control", "alerts:acknowledge"}),
     "gluons.connections": frozenset({"connections:manage", "phone:manage"}),
     "gluons.approvals": frozenset({"approvals:decide"}),
     "gluons.activate": frozenset({"automations:activate"}),

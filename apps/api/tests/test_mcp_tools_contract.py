@@ -61,7 +61,7 @@ REQUIRED_TOOLS = {
     "connections_list", "connection_begin", "connection_status", "connection_disconnect", "phone_route_begin",
     "phone_route_status", "policy_preview", "policy_request_activation", "policy_status",
     # product additions
-    "list_missing_connections", "set_budget", "deny_action",
+    "list_missing_connections", "set_budget", "deny_action", "acknowledge_alert",
     "start_workflow_setup", "list_workflow_setups", "get_workflow_setup", "answer_workflow_setup",
     "prepare_workflow_gmail", "link_workflow_draft", "submit_order_trial_case",
     "prepare_workflow_gmail_intake",

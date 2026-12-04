@@ -1,5 +1,11 @@
 # Architecture decisions
 
+## ADR-037 Role-targeted alerts with owner fallback
+
+The existing tenant notification table carries an optional recipient role, scheduled delivery, escalation deadline and acknowledgement. Legacy alerts retain owner email delivery. A role-targeted alert is visible to that role and owners. The worker checks active membership, verified email and the environment's recipient allowlist before attempting mail. It records confirmed recipients so a definite failure for another address can be retried without replaying recorded sends. SMTP acceptance can remain uncertain if a worker stops during the call.
+
+Explicit acknowledgement is idempotent, permission-scoped and audited. It stops outstanding escalation while preserving incident and business-record state. Gmail attachment review sends to operators and falls back to owners after twenty minutes or when the primary role has no confirmed recipients. The simulation uses the file outbox and a logical clock. Configurable routing and team webhook delivery require separate acceptance.
+
 ## ADR-036 Link two existing trial automations
 
 An authorized assistant or operator can link an inventory reorder trial to a hardware procurement trial in the same business. Keep each automation's own lifecycle and trigger. The destination must be running in the same trial mode when the source completes. Ambiguous inventory results and results with no reorder draft leave a visible skip reason.
