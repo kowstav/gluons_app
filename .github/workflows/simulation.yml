@@ -1,0 +1,66 @@
+name: Fictional business simulation
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/simulation.yml'
+      - 'apps/api/src/gluons/**'
+      - 'apps/api/tests/**'
+      - 'packages/skills/**'
+      - 'requirements.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fictional-business:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GLUONS_TEST_CLUSTER: fictional-business
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: Install pinned Gluons dependencies
+        run: python -m pip install -c requirements.lock -e 'apps/api[dev,dev-postgres,mcp,optimization,documents]'
+      - name: Exercise the fictional business through Gluons
+        working-directory: apps/api
+        env:
+          PYTHONPATH: tests
+        run: |
+          python -m pytest -q --junitxml="$RUNNER_TEMP/fictional-business.xml" \
+            tests/test_commerce_payment_simulation.py tests/test_procurement_simulation.py \
+            tests/test_shipping_simulation.py tests/test_storefront_simulation.py
+      - name: Record simulator evidence and totals
+        if: always()
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "fictional-business.xml"
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          fields = ("tests", "failures", "errors", "skipped")
+          with summary.open("a", encoding="utf-8") as out:
+              print("## Fictional business simulation", file=out)
+              print(f"\nCommit `{os.environ['GITHUB_SHA']}` · evidence class `simulator`", file=out)
+              if not report.is_file():
+                  print("\nThe runner produced no test report.", file=out)
+              else:
+                  suites = ElementTree.parse(report).getroot().findall(".//testsuite")
+                  for key in fields:
+                      total = sum(int(suite.get(key, "0")) for suite in suites)
+                      print(f"- {key.capitalize()} **{total}**", file=out)
+          PY
