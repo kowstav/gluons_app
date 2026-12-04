@@ -78,7 +78,7 @@ jobs:
           tags: ${{ env.REPOSITORY }}/web:${{ env.TAG }}
           build-args: |
             NEXT_PUBLIC_API_URL=${{ env.PUBLIC_API_URL }}
-            NEXT_PUBLIC_SAME_ORIGIN_API=${{ inputs.environment == 'staging' && endsWith(vars.GLUONS_PUBLIC_WEB_URL, '.run.app') }}
+            NEXT_PUBLIC_SAME_ORIGIN_API=${{ endsWith(vars.GLUONS_PUBLIC_WEB_URL, '.run.app') }}
 
       - name: Scan the pushed API image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

@@ -4,6 +4,8 @@
 project_id      = "your-gluons-prod-project"
 region          = "us-central1"
 deploy_services = false
+# private_pilot          = true
+# pilot_database_running = false # Open during the approved pilot window.
 # billing_account      = "000000-000000-000000"
 # alert_email          = "oncall@your-domain.example"
 # notification_channels = ["projects/your-gluons-prod-project/notificationChannels/CHANNEL_ID"]

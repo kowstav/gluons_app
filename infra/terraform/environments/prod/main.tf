@@ -53,6 +53,25 @@ variable "enable_load_balancer" {
   type    = bool
   default = false
 }
+variable "private_pilot" {
+  type        = bool
+  default     = false
+  description = "Use the small, explicitly scheduled production pilot profile with Cloud Run HTTPS origins."
+
+  validation {
+    condition = !var.private_pilot || (
+      !var.enable_load_balancer && var.api_host == "" && var.web_host == "" &&
+      var.billing_account == "" && var.worker_invoker_iam_check &&
+      (var.pilot_database_running || !var.worker_wake_enabled)
+    )
+    error_message = "The private pilot uses Cloud Run origins, owner-managed billing alerts, and IAM on the worker. Turn off the schedule before stopping the database."
+  }
+}
+variable "pilot_database_running" {
+  type        = bool
+  default     = false
+  description = "Start the private production pilot database during the approved test window."
+}
 variable "plain_env" {
   type    = map(string)
   default = {}
@@ -91,6 +110,21 @@ provider "google" {
   region  = var.region
 }
 
+locals {
+  deployment_profile = {
+    database_tier              = var.private_pilot ? "db-f1-micro" : "db-custom-2-7680"
+    database_high_availability = !var.private_pilot
+    database_disk_size_gb      = var.private_pilot ? 10 : 50
+    database_disk_autoresize   = !var.private_pilot
+    database_activation       = var.private_pilot && !var.pilot_database_running ? "NEVER" : "ALWAYS"
+    backup_retained_count      = var.private_pilot ? 7 : 30
+    log_retention_days         = var.private_pilot ? 2 : 7
+    max_instances              = var.private_pilot ? 1 : 10
+    min_api_instances          = var.private_pilot ? 0 : 1
+    use_run_app_origins        = var.private_pilot
+  }
+}
+
 module "gluons" {
   source = "../../modules/gluons_stack"
 
@@ -106,15 +140,19 @@ module "gluons" {
   plain_env         = var.plain_env
   populated_secrets = var.populated_secrets
 
-  database_tier              = "db-custom-2-7680"
-  database_high_availability = true
-  database_disk_size_gb      = 50
-  backup_retained_count      = 30
+  database_tier              = local.deployment_profile.database_tier
+  database_high_availability = local.deployment_profile.database_high_availability
+  database_disk_size_gb      = local.deployment_profile.database_disk_size_gb
+  database_disk_autoresize   = local.deployment_profile.database_disk_autoresize
+  database_activation_policy = local.deployment_profile.database_activation
+  backup_retained_count      = local.deployment_profile.backup_retained_count
+  log_retention_days         = local.deployment_profile.log_retention_days
   deletion_protection        = true
   evidence_retention_days    = 365
   export_retention_days      = 30
-  max_instances              = 10
-  min_api_instances          = 1
+  max_instances              = local.deployment_profile.max_instances
+  min_api_instances          = local.deployment_profile.min_api_instances
+  use_run_app_origins        = local.deployment_profile.use_run_app_origins
   enable_load_balancer       = var.enable_load_balancer
   worker_invoker_iam_check   = var.worker_invoker_iam_check
 
@@ -127,3 +165,4 @@ module "gluons" {
 }
 
 output "gluons" { value = module.gluons }
+output "deployment_profile" { value = local.deployment_profile }
