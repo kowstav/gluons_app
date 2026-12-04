@@ -4,13 +4,15 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { enrollPasskey } from "@/lib/passkeys";
 
+type PasskeyStatus = { available: boolean; enrolled: boolean; recovery_available: boolean };
+
 export default function PasskeySettings() {
-  const [status, setStatus] = useState<{ available: boolean; enrolled: boolean } | null>(null);
+  const [status, setStatus] = useState<PasskeyStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void api<{ available: boolean; enrolled: boolean }>("/v1/auth/passkey")
+    void api<PasskeyStatus>("/v1/auth/passkey")
       .then(setStatus, (error: Error) => setFailure(error.message));
   }, []);
 
@@ -19,7 +21,21 @@ export default function PasskeySettings() {
     setFailure(null);
     try {
       await enrollPasskey();
-      setStatus({ available: true, enrolled: true });
+      setStatus(await api<PasskeyStatus>("/v1/auth/passkey"));
+    } catch (error) {
+      setFailure((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recoverPasskey() {
+    if (!window.confirm("Remove the saved passkey and sign out your other browser sessions?")) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api("/v1/auth/passkey/recover", { method: "POST" });
+      setStatus(await api<PasskeyStatus>("/v1/auth/passkey"));
     } catch (error) {
       setFailure((error as Error).message);
     } finally {
@@ -29,7 +45,12 @@ export default function PasskeySettings() {
 
   return <div>
     {failure && <p className="error-box" role="alert">{failure}</p>}
-    {status?.enrolled ? <p className="small-print" role="status">Passkey enrolled for spending approvals.</p>
+    {status?.enrolled ? <>
+      <p className="small-print" role="status">Passkey enrolled for sign-in and spending approvals.</p>
+      {status.recovery_available
+        ? <button className="button secondary" disabled={busy} onClick={() => void recoverPasskey()}>Remove lost passkey</button>
+        : <p className="small-print">If you lost your passkey, sign in with a fresh email code to remove it.</p>}
+    </>
       : status?.available && <button className="button secondary" disabled={busy} onClick={addPasskey}>Add a passkey</button>}
   </div>;
 }

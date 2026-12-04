@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 
-from gluons import email_sign_in, identity
+from gluons import email_sign_in, identity, passkey_sign_in, passkeys
 from gluons.api.deps import SessionDep, session_token
 from gluons.config import get_settings
 from gluons.core import GluonsError, new_secret_token
@@ -119,6 +119,28 @@ def verify_email_code(body: EmailCodeVerifyBody, request: Request, response: Res
 def mfa_verify(body: MfaBody, request: Request, _: None = limited("mfa")) -> dict[str, str]:
     identity.verify_mfa(session_token(request) or "", body.code)
     return {"status": "signed_in"}
+
+
+@router.post("/passkey/sign-in/options")
+def passkey_sign_in_options(response: Response, _: None = limited("passkey_sign_in_options")) -> dict[str, Any]:
+    browser = new_secret_token()
+    options = passkey_sign_in.begin(browser)
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(passkey_sign_in.BROWSER_COOKIE, browser, max_age=passkey_sign_in.CHALLENGE_SECONDS,
+                        httponly=True, samesite="lax", secure=get_settings().hosted, path="/")
+    return options
+
+
+@router.post("/passkey/sign-in/finish")
+def verify_passkey_sign_in(body: passkeys.Proof, request: Request, response: Response,
+                           _: None = limited("passkey_sign_in_verify")) -> dict[str, Any]:
+    issued = passkey_sign_in.finish(request.cookies.get(passkey_sign_in.BROWSER_COOKIE, ""), body,
+                                    ip=request.client.host if request.client else None,
+                                    user_agent=request.headers.get("user-agent"))
+    response.headers["Cache-Control"] = "no-store"
+    response.delete_cookie(passkey_sign_in.BROWSER_COOKIE, path="/", secure=get_settings().hosted, httponly=True)
+    _set_cookies(response, issued)
+    return {"status": "mfa_required" if issued.mfa_required else "signed_in", "csrf_token": issued.csrf_token}
 
 
 @router.post("/logout")

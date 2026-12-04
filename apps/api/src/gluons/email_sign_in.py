@@ -86,7 +86,7 @@ def verify_code(challenge_id: str, browser: str, email: str, code: str, *,
             row.used_at = utcnow()
             user = _claim_verified_user(session, address)
             if user is not None:
-                return identity._create_session(session, user, ip, user_agent)
+                return identity._create_session(session, user, ip, user_agent, authentication_method="email_code")
         else:
             row.failed_attempts += 1
     # Leaving the transaction normally preserves a failed attempt or spent code.

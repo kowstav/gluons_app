@@ -115,7 +115,8 @@ class IssuedSession:
     mfa_required: bool
 
 
-def _create_session(session: Session, user: User, ip: str | None, user_agent: str | None) -> IssuedSession:
+def _create_session(session: Session, user: User, ip: str | None, user_agent: str | None,
+                    *, authentication_method: str = "legacy") -> IssuedSession:
     settings = get_settings()
     raw, csrf = new_secret_token("gs_"), new_secret_token()
     identity = IdentitySession(
@@ -123,6 +124,7 @@ def _create_session(session: Session, user: User, ip: str | None, user_agent: st
         user_id=user.id,
         token_hash=token_hash(raw),
         csrf_token_hash=token_hash(csrf),
+        authentication_method=authentication_method,
         ip=ip,
         user_agent=(user_agent or "")[:500],
         expires_at=utcnow() + timedelta(hours=settings.session_ttl_hours),

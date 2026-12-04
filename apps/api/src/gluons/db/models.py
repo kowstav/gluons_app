@@ -103,6 +103,7 @@ class IdentitySession(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     csrf_token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    authentication_method: Mapped[str] = mapped_column(String(20), nullable=False, server_default="legacy")
     active_tenant_id: Mapped[str | None] = mapped_column(String(40))
     mfa_verified_at: Mapped[datetime | None] = _ts()
     ip: Mapped[str | None] = mapped_column(String(64))
@@ -114,7 +115,7 @@ class IdentitySession(Base):
 
 
 class OwnerPasskey(Base):
-    """Account-level WebAuthn credential for owner policy approval."""
+    """Account-level WebAuthn credential for sign-in and owner policy approval."""
 
     __tablename__ = "owner_passkeys"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
@@ -152,6 +153,17 @@ class ExternalIdentityLink(Base):
     revoked_at: Mapped[datetime | None] = _ts()
     __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_external_identity_subject"),
                       UniqueConstraint("user_id", "issuer", name="uq_external_identity_user_issuer"))
+
+
+class PasskeySignInChallenge(Base):
+    """Discoverable credential challenge bound to the requesting browser."""
+
+    __tablename__ = "passkey_sign_in_challenges"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    browser_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    challenge: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    used_at: Mapped[datetime | None] = _ts()
 
 
 class ExternalIdentityIntent(Base):

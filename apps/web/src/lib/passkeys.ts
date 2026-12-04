@@ -38,3 +38,17 @@ export async function signPolicyWithPasskey(path: string) {
     method: "POST", body: { challenge_id: challenge.challenge_id, credential: credential.toJSON() },
   });
 }
+
+export async function signInWithPasskey() {
+  requirePasskeys();
+  const challenge = await api<{ challenge_id: string; options: RequestOptions }>(
+    "/v1/auth/passkey/sign-in/options", { method: "POST" },
+  );
+  const credential = await navigator.credentials.get({
+    publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(challenge.options),
+  });
+  if (!(credential instanceof PublicKeyCredential)) throw new Error("Passkey sign-in was cancelled.");
+  return api("/v1/auth/passkey/sign-in/finish", {
+    method: "POST", body: { challenge_id: challenge.challenge_id, credential: credential.toJSON() },
+  });
+}

@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from webauthn import (
@@ -29,7 +29,7 @@ from webauthn.helpers.structs import (
 
 from gluons.config import get_settings
 from gluons.core import GluonsError, auth_required, conflict, new_id, utcnow
-from gluons.db.models import IdentitySession, OwnerPasskey, PasskeyChallenge
+from gluons.db.models import IdentitySession, OwnerPasskey, PasskeyChallenge, User
 from gluons.db.session import public_tx, user_tx
 from gluons.identity import SessionView
 
@@ -105,7 +105,37 @@ def _check_browser_data(credential: dict[str, Any]) -> None:
 
 def status(view: SessionView) -> dict[str, bool]:
     with user_tx(view.user_id) as session:
-        return {"available": _origin() is not None, "enrolled": session.get(OwnerPasskey, view.user_id) is not None}
+        enrolled = session.get(OwnerPasskey, view.user_id) is not None
+        row = session.get(IdentitySession, view.session_id)
+        return {"available": _origin() is not None, "enrolled": enrolled,
+                "recovery_available": enrolled and not view.mfa_pending and _recent_email_proof(row)}
+
+
+def _recent_email_proof(row: IdentitySession | None) -> bool:
+    now = utcnow()
+    return bool(row and row.revoked_at is None and row.expires_at > now
+                and row.authentication_method == "email_code" and timedelta(0) <= now - row.created_at <= ENROLLMENT_WINDOW)
+
+
+def recover(view: SessionView) -> None:
+    with user_tx(view.user_id) as session:
+        # Session issuance takes the same account lock before checking the credential.
+        user = session.get(User, view.user_id, with_for_update=True)
+        sessions = session.scalars(select(IdentitySession).where(
+            IdentitySession.user_id == view.user_id, IdentitySession.revoked_at.is_(None), IdentitySession.expires_at > utcnow(),
+        ).order_by(IdentitySession.id).with_for_update()).all()
+        current = next((item for item in sessions if item.id == view.session_id), None)
+        if (user is None or user.disabled_at or current is None or current.user_id != view.user_id
+                or not _recent_email_proof(current) or view.mfa_pending
+                or (user.mfa_enabled_at and (current.mfa_verified_at is None or current.mfa_verified_at < user.mfa_enabled_at))):
+            raise GluonsError("EMAIL_REAUTH_REQUIRED", "Sign in again with an email code and complete any two-step verification.",
+                              status=403)
+        removed = session.scalar(delete(OwnerPasskey).where(OwnerPasskey.user_id == view.user_id).returning(OwnerPasskey.user_id))
+        if removed is not None:
+            now = utcnow()
+            for item in sessions:
+                if item.id != view.session_id:
+                    item.revoked_at = now
 
 
 def begin_enrollment(view: SessionView) -> dict[str, Any]:
