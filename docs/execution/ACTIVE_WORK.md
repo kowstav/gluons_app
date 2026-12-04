@@ -55,9 +55,9 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-07 · Guided field service trial merged | GitHub verified a typed chat trial, independent schedule constraints, replay protection, pause, and a trial emergency visible to the owner with zero email. The changed files are available for the next claim. [PR #64](https://github.com/kowstav/gluons_app/pull/64) · [Focused simulation](https://github.com/kowstav/gluons_app/actions/runs/47402247654) · [Full CI](https://github.com/kowstav/gluons_app/actions/runs/47402247656) |
 
-| Codex | EX-09 · Concurrent supplier payout test · `codex/ex09-payout-race` | Claim the existing purchasing and payout simulation. Verify that two separately approved requests competing for one monthly limit cannot both reach the fictional treasury, even while the first provider response is pending. |
+| Codex | EX-09 · Concurrent supplier payout test merged | GitHub verified that a pending fictional payout counts against the monthly policy before provider acceptance. The competing approved request was denied and the first payout and return were reconciled. The files are available for the next claim. [PR #65](https://github.com/kowstav/gluons_app/pull/65) · [Simulation](https://github.com/kowstav/gluons_app/actions/runs/47403079222) |
 
-| Codex | EX-03 / EX-09 · Owner-approved December 5 staging window · `codex/ex09-dec05-hosting` | Owns the staging rollout, temporary fictional provider proof and cleanup. Start from `b9b339b`, keep the worker schedule paused, and verify Cloud SQL returns to stopped after the rehearsal. |
+| Codex | EX-03 / EX-09 · December 5 staging window closed · `codex/ex09-dec05-hosting` | Verified the `b9b339b` rollout, chat shadow trial, one separately approved fictional ERPNext draft with independent readback, writer revocation, rollback, and isolated restore. Cloud SQL is stopped, the worker schedule is paused and all temporary resources are removed. Staging is available for the next approved window. [Hosted rollout](https://github.com/kowstav/gluons_app/actions/runs/47424446946) · [Evidence](../DEPLOYMENT_STATUS.md#hosted-chat-and-recovery-rehearsal-on-december-5-2026) |
 
 ## Working together
 
@@ -68,5 +68,5 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 ## Shared status and dependencies
 
-- ChatGPT saved and resumed setup in staging. The order-entry shadow flow ran with zero verified provider writes. The ERPNext sandbox on GitHub proved one approved draft, independent readback, and recovery after a lost response. The December 2 ERPNext and December 3 recovery windows are closed. Temporary resources were removed, the staging database is stopped, and the worker schedule is paused. The hosted write and readback still need an approved window. [Deployment evidence](../DEPLOYMENT_STATUS.md)
+- The December 5 window verified the current staging release, one hosted fictional ERPNext draft and separate readback. The worker schedule is paused and the staging database is stopped. Gmail consent and acceptance with a real business remain open. [Deployment evidence](../DEPLOYMENT_STATUS.md)
 - Engineering owns further in-chat setup, reusable workflow composition, provider failure coverage, and operational acceptance. The business owner chooses the first consenting workflow and provider accounts, approves access and a bounded cloud window, and completes owner consent and physical passkey checks as needed. [Execution plan](03_EXECUTION_PLAN.md) · [Release audit](09_RELEASE_AUDIT_2026-11-28.md)

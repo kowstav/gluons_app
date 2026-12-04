@@ -1,5 +1,21 @@
 # Deployment status
 
+## Hosted chat and recovery rehearsal on December 5, 2026
+
+GitHub deployed `b9b339b` to the existing staging environment after exact-commit push CI. The release built and scanned the API and web images, applied database migrations, synchronized skills, and routed each of the five services to the exact new revision. [Main CI](https://github.com/kowstav/gluons_app/actions/runs/47404013262) · [Hosted rollout](https://github.com/kowstav/gluons_app/actions/runs/47424446946)
+
+The hosted Gluons MCP connection created a fictional existing-business handoff, saved seven answers, linked an order draft with no action authority, and retrieved it on a later call. One unknown-item order ran in shadow, routed to human review with zero verified provider writes, and the task was paused. The worker executed only that selected shadow run. The recurring worker schedule stayed paused.
+
+The rollback rehearsal shifted staging traffic to the five previous revisions. API readiness, OAuth discovery, the unauthenticated MCP boundary, and the web response passed. The same checks passed after all five current revisions returned to full traffic. The first smoke probe used stale local origins. The successful rehearsal used the deployed HTTPS origins from the GitHub staging environment.
+
+A disposable instance ran upstream ERPNext inside the staging network. A distinct read-only ERPNext account verified TLS, its identity, and an empty Sales Order list. After separate owner authorization for one fictional Sales Order draft, the hosted worker waited for the exact application approval. Duplicate intake returned the existing run. The independent ERPNext record matched the Gluons sandbox receipt, customer, currency, quantities, prices and draft status. After the upstream writer key was revoked, the next test received an authentication denial and Gluons waited for reauthorization. The same reader verified that the total remained one draft. The hosted proof used the deployed Cloud Run worker image. [Upstream GitHub sandbox](https://github.com/kowstav/gluons_app/actions/runs/47401431206)
+
+Staging has the Gmail API enabled. Its Google OAuth Web client and Secret Manager version are still needed to authorize a mailbox. The GitHub repository currently has a staging environment. Production needs a separate environment and a configured reviewer. [Google OAuth client setup](https://developers.google.com/workspace/guides/create-credentials) · [Production promotion](runbooks/deployment.md#production-promotion)
+
+The staging backup restored to a separate private `db-f1-micro` target. A one-shot job verified a TLS-encrypted, read-only connection as `gluons_app`, the alert-routing schema, forced tenant row-level security, and zero unscoped organization and receipt reads. The first verifier encountered the expected restriction on accessing Alembic's migration table. The corrected verifier checked the schema through the application role without widening its privileges. No application service used the restore target. [Cloud SQL restore](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/restoring)
+
+The 90-minute window used a ₹250 planning allowance within the owner's ₹900 ceiling. At 03:10:27 IST, after about 39 minutes, an independent inventory confirmed Cloud SQL was stopped and the recurring worker schedule remained paused. The temporary VM, disk, ingress rules, Cloud Run jobs, scoped secret, isolated restore target and on-demand backup were absent. The Gluons fixture tenant was fenced before its credentials were removed. The estimate used published list prices and included headroom for startup, storage and restore. Posted charges were unavailable through the staging identity. [Cloud SQL pricing](https://cloud.google.com/sql/pricing) · [Cloud Run pricing](https://cloud.google.com/run/pricing)
+
 ## Hosted recovery, alert and restore pilot on December 3, 2026
 
 GitHub built and scanned the exact staging release at `678b1b6`, applied migrations and synchronized skills. The existing ChatGPT connection retrieved saved setup sessions with the updated resumption fields. This verified chat continuity on staging. [Staging release](https://github.com/kowstav/gluons_app/actions/runs/47109519789)
