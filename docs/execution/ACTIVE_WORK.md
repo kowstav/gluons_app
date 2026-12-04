@@ -17,6 +17,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-03 · Fictional Gmail to ERPNext · `codex/ex03-simulated-gmail-orders` | The GitHub fixture exercises scoped Gmail intake with a provider double, mandatory owner approval, and independent readback from disposable upstream ERPNext. The test files are available for the next claim after merge. |
 
+| Codex | EX-08 · Fictional commerce and payment scenario · `codex/ex08-commerce-simulation` | Claim a versioned Northline scenario, a test-only provider transport, and the integration tests for the existing Gluons commerce observation path. Verify merchant review, checkout and ledger reconciliation with fictional funds on GitHub. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
