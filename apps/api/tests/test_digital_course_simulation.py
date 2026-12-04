@@ -32,6 +32,7 @@ class AccessChange(BaseModel):
     learner: str
     order: str
     access: Literal["granted", "revoked"]
+    payment_state: Literal["authorized", "captured", "refunded"]
 
 
 class Refund(BaseModel):
@@ -70,8 +71,9 @@ class Classroom:
         with httpx.Client(base_url=self.simulator.origin, transport=self.simulator.transport()) as payments:
             payment = payments.get("/simulation/statement", headers={"Authorization": "Fixture finance"}).raise_for_status().json()
         expected_refund = self.simulator.order_total if payload["access"] == "revoked" else 0
+        expected_state = "refunded" if expected_refund else "captured"
         if (payment["captured_minor"] != self.simulator.order_total or payment["refunds_minor"] != expected_refund
-                or payment["currency"] != scene["currency"]):
+                or payment["currency"] != scene["currency"] or payload["payment_state"] != expected_state):
             return httpx.Response(422, json={"error": "payment_does_not_support_access_change"})
         if self.access is not None and self.access["access"] == payload["access"]:
             return httpx.Response(409)
@@ -199,7 +201,8 @@ def _access_request(world, monkeypatch, classroom, scene):
     grant = gateway.ActionRequest(
         tenant_id=world.tenant_id, automation_id=automation["id"], connection_id=connection_id,
         mode="supervised", action=ACCESS, skill_actions=(ACCESS,), idempotency_key="indigo-first-grant",
-        input={"learner": scene["learner"], "course": scene["course"], "order": scene["order"]["id"], "access": "granted"},
+        input={"learner": scene["learner"], "course": scene["course"], "order": scene["order"]["id"],
+               "access": "granted", "payment_state": "captured"},
         transport=httpx.MockTransport(classroom.handle),
     )
     refund = replace(grant, action=REFUND, skill_actions=(REFUND,), connection_id=payment_id,
@@ -211,7 +214,7 @@ def _access_request(world, monkeypatch, classroom, scene):
 
 def _approve(world, request):
     pending = gateway.execute(request)
-    assert pending.status == "waiting_approval"
+    assert pending.status == "waiting_approval", pending.reasons
     with tenant_tx(world.tenant_id, world.user_id) as db:
         approvals.decide(db, world.owner, pending.approval_id, "approve")
 
@@ -235,9 +238,10 @@ def test_indigo_course_access_requires_capture_and_revokes_after_full_refund(mer
         mutate(provider, "checkout", "buyer", "indigo-checkout", **payment, method="fixture_challenge").raise_for_status()
         mutate(provider, "challenge", "buyer", "indigo-challenge", decision="confirm").raise_for_status()
         assert learner.get("/lesson").status_code == 403
-        premature = replace(grant, idempotency_key="indigo-premature-grant")
+        premature = replace(grant, idempotency_key="indigo-premature-grant", input=grant.input | {"payment_state": "authorized"})
         _approve(world, premature)
         assert not gateway.execute(premature).verified and not classroom.versions
+        assert "APPROVAL_ALREADY_USED" in gateway.execute(replace(premature, idempotency_key="indigo-no-reuse")).reasons
         mutate(provider, "capture", "processor", "indigo-capture", **payment).raise_for_status()
         observed = browser.post(checkout_path, headers=headers, params={"order_id": scene["order"]["id"]}).raise_for_status().json()
         assert observed["test_order_payment_observed"] and not observed["test_checkout_verified"]
@@ -252,7 +256,8 @@ def test_indigo_course_access_requires_capture_and_revokes_after_full_refund(mer
         statement = provider.get("/simulation/statement", headers={"Authorization": "Fixture finance"}).raise_for_status()
         assert statement.json()["refunds_minor"] == 0
         assert gateway.execute(refund).verified and gateway.execute(refund).duplicate
-        revoke = replace(grant, idempotency_key="indigo-revoke-on-refund", input=grant.input | {"access": "revoked"})
+        revoke = replace(grant, idempotency_key="indigo-revoke-on-refund",
+                         input=grant.input | {"access": "revoked", "payment_state": "refunded"})
         _approve(world, revoke)
         assert learner.get("/lesson").status_code == 200
         assert gateway.execute(revoke).verified
