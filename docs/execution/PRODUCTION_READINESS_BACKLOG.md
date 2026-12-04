@@ -28,6 +28,7 @@ The [simulation execution plan](SIMULATION_EXECUTION_PLAN.md) specifies the fict
 | Assistant instructions and composition | Four read-only MCP guides cover setup, delegation, operation and recovery. A second supported trial handoff passes clean order lines to a separate shipping review, and keeps order exceptions with the source. [PR #58](https://github.com/kowstav/gluons_app/pull/58) |
 | Purchasing and ERPNext | The supplier fixture blocked incomplete and mismatched purchasing records before payout. The same source tree also passed an upstream ERPNext rerun with one approved draft, independent readback and writer revocation. [PR #59](https://github.com/kowstav/gluons_app/pull/59) · [Provider sandbox](https://github.com/kowstav/gluons_app/actions/runs/47347321738) |
 | Order account reuse and alert settings | Chat can select an existing ERPNext account for an unsigned order draft. Owners can set an authorized operational email role, quiet hours and acknowledgement deadline. [PR #61](https://github.com/kowstav/gluons_app/pull/61) · [PR #62](https://github.com/kowstav/gluons_app/pull/62) |
+| Private pilot infrastructure | GitHub validated an opt-in Cloud Run HTTPS profile with a small zonal database that starts paused. Four mocked plans checked the normal default, the paused and active pilot and the schedule guard. [PR #63](https://github.com/kowstav/gluons_app/pull/63) · [CI](https://github.com/kowstav/gluons_app/actions/runs/47399581955) |
 
 ## P0 · First supervised production workflow
 

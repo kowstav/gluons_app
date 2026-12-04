@@ -23,7 +23,7 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import select
 
-from gluons import approvals, data_export, identity, passport, vault
+from gluons import approvals, data_export, events, identity, passport, vault
 from gluons.api.app import create_app
 from gluons.config import get_settings
 from gluons.connections import erpnext, gmail_sync, google
@@ -50,6 +50,7 @@ from helpers import World, add_member, drain, make_user
 from test_api_foundation import signed_in_org
 from test_assistant_oauth import issue
 from test_gmail_sync import GmailDouble, connect_gmail
+from test_security_hardening import mail_for
 
 ALL_SCOPES = "gluons.read gluons.plan gluons.tasks gluons.connections gluons.approvals"
 REQUIRED_TOOLS = {
@@ -67,6 +68,7 @@ REQUIRED_TOOLS = {
     "prepare_workflow_gmail_intake",
     "select_workflow_erpnext",
     "configure_inventory_reorder", "submit_inventory_trial_case", "submit_procurement_trial_case", "get_task_run", "configure_trial_handoff",
+    "submit_service_dispatch_trial_case",
 }
 
 
@@ -931,6 +933,80 @@ def test_chat_reorder_uses_saved_rules_and_groups_only_reviewable_lines(mcp_url)
     assert payload(evidence)["receipts"] == [] and payload(paused)["status"] == "paused"
     _, [foreign] = session(mcp_url, World.create("Another warehouse"), ("get_task_run", {"run_id": run_id}))
     assert error_code(foreign) == "NOT_FOUND"
+
+
+def test_chat_service_dispatch_rehearses_a_schedule_and_escalates_an_emergency(mcp_url, monkeypatch):
+    world = World.create("Fieldstone Service Trial")
+    monkeypatch.setattr(get_settings(), "mail_allowed_recipients", world.email)
+    setup = _start_workflow(mcp_url, world, "delegate_workflow")
+    _, results = session(mcp_url, world, *_answers(setup, (
+        ("process", "service_dispatch"),
+        ("handoff_readiness", "have_written_rules"),
+        ("process_example", "Review the next day's jobs at the end of the shift."),
+        ("system_of_record", "Fieldstone service calendar"),
+        ("routine_decision", "assistant_recommends"),
+        ("exceptions", "Escalate emergencies and leave unstaffed work for review."),
+    )), ("create_automation", {"skill_id": "home_service_dispatch", "idempotency_key": "fieldstone-draft"}))
+    setup, draft = map(payload, results[-2:])
+    assert setup["guidance"]["status"] == "ready_to_draft"
+    assert setup["guidance"]["automation_skill_id"] == "home_service_dispatch"
+
+    job = {"id": "case-14", "location": 1, "duration_minutes": 45, "window_start": 600, "window_end": 700,
+           "required_skills": ["ventilation", "maintenance"], "service_area": "north"}
+    technician = {"id": "tech-a", "skills": ["ventilation", "maintenance"], "service_areas": ["north"],
+                  "shift_start": 540, "shift_end": 1020, "start_location": 0, "end_location": 0}
+    problem = {"service_date": "2026-12-07", "travel_minutes": [[0, 20], [25, 0]], "jobs": [job],
+               "technicians": [technician]}
+    tool = "submit_service_dispatch_trial_case"
+    case = {"automation_id": draft["id"], "problem": problem, "sample_reference": "fixture:fieldstone-day",
+            "idempotency_key": "fieldstone-sample"}
+    reordered = problem | {"technicians": [technician | {"skills": ["maintenance", "ventilation"]}]}
+    emergency = problem | {"jobs": [job | {"emergency": True}]}
+    _, [linked, before, trial, queued, repeated, changed, urgent] = session(
+        mcp_url, world,
+        ("link_workflow_draft", {"setup_id": setup["id"], "draft_id": draft["id"], "expected_version": setup["version"]}),
+        (tool, case),
+        ("start_trial", {"automation_id": draft["id"], "expected_version": draft["version"],
+                         "idempotency_key": "fieldstone-shadow"}),
+        (tool, case),
+        (tool, case | {"problem": reordered}),
+        (tool, case | {"problem": emergency}),
+        (tool, case | {"problem": emergency, "idempotency_key": "fieldstone-urgent"}),
+    )
+    guidance = payload(linked)["guidance"]
+    assert tool in guidance["next_tools"] and guidance["authorization"] == "none"
+    assert "policy_request_activation" not in guidance["next_tools"]
+    assert error_code(before) == error_code(changed) == "CONFLICT"
+    assert payload(trial)["status"] == "trial_shadow"
+    run_id, urgent_id = payload(queued)["run_id"], payload(urgent)["run_id"]
+    assert payload(repeated) == {"run_id": run_id, "duplicate": True}
+    assert drain() > 0
+
+    _, [planned, stopped, evidence, paused, after_pause] = session(
+        mcp_url, world,
+        ("get_task_run", {"run_id": run_id}),
+        ("get_task_run", {"run_id": urgent_id}),
+        ("get_task_evidence", {"task_id": draft["id"]}),
+        ("pause_task", {"task_id": draft["id"], "expected_version": payload(trial)["version"],
+                        "idempotency_key": "pause-fieldstone-shadow"}),
+        (tool, case | {"idempotency_key": "after-fieldstone-pause"}),
+    )
+    planned, stopped = map(payload, (planned, stopped))
+    assert payload(evidence)["receipts"] == []
+    schedule = planned["outcome"]["draft"]
+    assert schedule["source_evidence"] == ["fixture:fieldstone-day"]
+    assert schedule["external_actions_performed"] == 0
+    assert schedule["calculations"]["constraint_verified"] and not schedule["calculations"]["provider_verified"]
+    assert [(row["job_id"], row["technician_id"]) for row in schedule["calculations"]["assignments"]] == [("case-14", "tech-a")]
+    urgent_draft = stopped["outcome"]["draft"]
+    assert urgent_draft["calculations"]["assignments"] == [] and urgent_draft["escalation"]["routine_work_blocked"]
+    assert events.deliver_urgent() == 0
+    with tenant_tx(world.tenant_id) as db:
+        alert = db.scalar(select(Notification).where(Notification.kind == events.TRIAL_SAFETY_ALERT, Notification.resource_id == urgent_id))
+        assert alert is not None and alert.delivered_at is None
+    assert not any("Urgent review in a draft trial" in message["subject"] for message in mail_for(world.email))
+    assert payload(paused)["status"] == "paused"
+    assert error_code(after_pause) == "CONFLICT"
 
 
 def _make_handoff_trials(world):

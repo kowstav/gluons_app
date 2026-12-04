@@ -25,7 +25,7 @@ from gluons.mcp import operations
 from gluons.oauth import service as oauth
 from gluons.runtime import handoffs, lifecycle
 from gluons.skills import catalog
-from gluons.skills.domain import drafts, reorder
+from gluons.skills.domain import dispatch, drafts, reorder
 
 Id = Annotated[str, Field(min_length=1, max_length=100)]
 Key = Annotated[str, Field(min_length=8, max_length=200)]
@@ -151,7 +151,7 @@ def create_server() -> MCPServer:
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
     def link_workflow_draft(setup_id: Id, draft_id: Id, expected_version: Version) -> dict[str, Any]:
-        """Link a reviewed launch or order-entry draft. This neither starts it nor gives operating authority."""
+        """Attach a reviewed launch or automation draft to its setup without starting it."""
         return _call(lambda p: setup_sessions.link_guided_draft(p, setup_id, draft_id, expected_version))
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
@@ -247,6 +247,21 @@ def create_server() -> MCPServer:
     def submit_inventory_trial_case(automation_id: Id, snapshot: reorder.StockSnapshot, idempotency_key: Key) -> dict[str, Any]:
         """Queue supplied stock counts in a replay or shadow reorder trial. No supplier action is taken."""
         return _submit_trial_case(automation_id, reorder.SKILL_ID, snapshot.model_dump(mode="json"), idempotency_key)
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    def submit_service_dispatch_trial_case(
+        automation_id: Id,
+        problem: dispatch.DispatchInput,
+        sample_reference: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_:-]{0,99}$")],
+        idempotency_key: Key,
+    ) -> dict[str, Any]:
+        """Rehearse dispatch using fictional job and technician aliases and a supplied travel matrix.
+
+        Use a sample reference without personal details. Report any emergency for human review.
+        This prepares a candidate only and performs no booking, mapping lookup or message.
+        """
+        payload = {"facts": {"dispatch_problem": problem.model_dump(mode="json")}, "source_evidence": [sample_reference]}
+        return _submit_trial_case(automation_id, dispatch.SKILL_ID, payload, idempotency_key)
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
     def submit_procurement_trial_case(automation_id: Id, requested_part_number: Id, rules: drafts.QuoteReviewRules,

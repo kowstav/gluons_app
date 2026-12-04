@@ -41,6 +41,10 @@ For separately supplied quotes, start a procurement trial and call `submit_procu
 
 Start the selected multichannel order and outbound shipping tasks in the same shadow or replay mode. Use `configure_trial_handoff` with their IDs and the order task's current version. A clean order trial forwards its source run, item references, quantities, currency and requested delivery date to a separate shipping review. An order that needs a person stays with the source. Use `get_task_run` on both task runs to inspect the decision and remaining shipping requirements.
 
+## Rehearse service dispatch in chat
+
+Select service dispatch during existing-work handoff, link the suggested automation draft and start a shadow or replay trial. Use `submit_service_dispatch_trial_case` with fictional job and technician aliases, numbered locations, shifts, service windows and a travel-time matrix. The review uses the supplied travel times and checks skills, current certifications and service areas. Use `get_task_run` to show the candidate schedule or the work left for human review. Trial emergencies stop scheduling and appear as actionable alerts for the owner in Gluons.
+
 ### Fictional pilot
 
 **Demo Workshop Supply** uses a synthetic Gmail handoff and the local ERP simulator for its order-entry trial. Its reorder trial takes manually supplied stock counts for **Main warehouse** and values draft quantities in INR. The shadow run uses four fixture SKUs. It groups 18 units of BEANS and 6 units of CUPS into one supplier draft estimated at ₹81.30, and flags LIDS for exceeding its quantity limit and BAGS for a missing price.
@@ -58,7 +62,7 @@ The fictional records support local acceptance. A real mailbox or hosted assista
 ## Capability limits
 
 - Launch intake covers the initial product, market, supplier, and storefront decisions. It produces a planning draft. Provider access, public store launch, and money movement have their own gates.
-- Existing-process intake supports order-entry and inventory-reorder trials. Other processes currently end in a planning-only result.
+- Existing-process intake supports order-entry, inventory-reorder and service dispatch trials. Other processes currently end in a planning-only result.
 - Decision preferences remain separate from grants. Provider side effects require an explicit owner-approved policy. The owner can sign an eligible standing spending allowance with a passkey after reviewing its action, connection, currency and limits. The assistant can request that review in chat.
 - Hosted email-code sign-in and the first launch setup questions in ChatGPT were verified in the November 27 staging pilot. Passkey approval of a specific spending allowance still needs real-device verification. Supported trial handoffs are inventory to procurement review and order intake to shipping review. Additional composition and live handoffs remain pending. [Deployment status](../DEPLOYMENT_STATUS.md)
 - An authorized HTTPS environment, a supported assistant host, and explicitly approved provider access are needed for live acceptance. Local MCP, provider doubles, and the ERP simulator supply separate evidence.

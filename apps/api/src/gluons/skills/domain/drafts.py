@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from gluons import events
+from gluons.authz import Role
 from gluons.core import fingerprint
 from gluons.db.session import tenant_tx
 from gluons.runtime.step import StepContext, StepOutcome
@@ -242,12 +243,11 @@ def prepare(skill_id: str, payload: dict[str, Any]) -> dict[str, Any]:
 def prepare_step(ctx: StepContext, node: Node) -> StepOutcome:
     packet = prepare(ctx.skill_id, ctx.input)
     if packet["escalation"]:
-        # A hazard cannot wait in a review queue. This reaches the owner in Gluons in every
-        # mode and contacts nobody outside it, so shadow still has zero external writes.
+        # Show a trial hazard to the owner without sending email for a rehearsal.
         with tenant_tx(ctx.tenant_id) as session:
-            events.notify(session, ctx.tenant_id, kind="safety_escalation", title="Urgent: a person must respond now",
+            events.notify(session, ctx.tenant_id, kind=events.TRIAL_SAFETY_ALERT, title="Urgent review in a draft trial",
                           body=packet["escalation"]["instruction"], severity="action", link=f"/runs/{ctx.run_id}",
-                          resource_type="run", resource_id=ctx.run_id)
+                          resource_type="run", resource_id=ctx.run_id, recipient_role=Role.OWNER)
     return StepOutcome(
         output=packet,
         state={"draft": packet, "review_reasons": packet["review_reasons"]},

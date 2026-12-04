@@ -133,6 +133,7 @@ def test_constraints_reach_the_draft_packet(world):
 
 
 def test_an_emergency_in_a_shadow_trial_reaches_the_owner_and_nobody_else(world):
+    from gluons import events
     from gluons.db.models import ActionReceipt
     from gluons.runtime import lifecycle
 
@@ -144,5 +145,5 @@ def test_an_emergency_in_a_shadow_trial_reaches_the_owner_and_nobody_else(world)
     with tenant_tx(world.tenant_id) as session:
         kinds = session.execute(select(Notification.kind)).scalars().all()
         receipts = session.execute(select(ActionReceipt)).scalars().all()
-    assert "safety_escalation" in kinds
+    assert events.TRIAL_SAFETY_ALERT in kinds
     assert receipts == []
