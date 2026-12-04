@@ -10,12 +10,12 @@ async function navigate(page: Page, name: string) {
 
 async function mailBody(email: string, subject: string): Promise<string> {
   const directory = path.resolve(".e2e-mail");
+  let latest: { at: string; body: string } | undefined;
   for (const name of await readdir(directory)) {
     const letter = JSON.parse(await readFile(path.join(directory, name), "utf8"));
-    if (letter.to === email && letter.subject === subject) {
-      return letter.body;
-    }
+    if (letter.to === email && letter.subject === subject && (!latest || letter.at > latest.at)) latest = letter;
   }
+  if (latest) return latest.body;
   throw new Error("The real API did not deliver a verification email to its local outbox.");
 }
 
@@ -24,7 +24,7 @@ async function verificationToken(email: string): Promise<string> {
   return new URL(body.split("Confirm your address: ")[1]).searchParams.get("token")!;
 }
 
-async function signInByEmail(page: Page, email: string) {
+async function signInByEmail(page: Page, email: string, heading = "Make room for better work.") {
   await page.goto("/login");
   await page.getByLabel("Email address", { exact: true }).fill(email);
   await page.getByRole("button", { name: "Email me a code", exact: true }).click();
@@ -34,7 +34,7 @@ async function signInByEmail(page: Page, email: string) {
   if (!code) throw new Error("The sign-in email did not contain a code");
   await page.getByLabel("Email code", { exact: true }).fill(code);
   await page.getByRole("button", { name: "Verify and sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Make room for better work." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
 }
 
 test("a new owner signs in with a code and no password", async ({ page }) => {
@@ -111,7 +111,7 @@ test("a passkey signs only the reviewed spending allowance", async ({ page, cont
   await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
   await page.goto("/security");
   await page.getByRole("button", { name: "Add a passkey", exact: true }).click();
-  await expect(page.getByText("Passkey enrolled for spending approvals.")).toBeVisible();
+  await expect(page.getByText("Passkey enrolled for sign-in and spending approvals.")).toBeVisible();
 
   const { automation, first, other } = await page.evaluate(async () => {
     const csrf = document.cookie.split("; ").find(value => value.startsWith("gluons_csrf="))?.split("=")[1];
@@ -150,6 +150,68 @@ test("a passkey signs only the reviewed spending allowance", async ({ page, cont
   await expect(page.getByText("Policy signed.", { exact: true })).toBeVisible();
   await expect(reviewedPolicy.getByText("active", { exact: true })).toBeVisible();
   await expect(page.locator(".receipt").filter({ hasText: "Policy 2" }).getByText("proposed", { exact: true })).toBeVisible();
+});
+
+test("browser-bound passkey signs in and fresh email proof recovers access", async ({ page, context, browser }) => {
+  const authenticator = await context.newCDPSession(page);
+  await authenticator.send("WebAuthn.enable");
+  await authenticator.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
+      isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  const email = `recover-${crypto.randomUUID()}@example.com`;
+  await signInByEmail(page, email);
+  await page.getByLabel("Business name", { exact: true }).fill("Fictional Recovery Business");
+  await page.getByRole("button", { name: "Create business workspace" }).click();
+  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await page.goto("/security");
+  await page.getByRole("button", { name: "Add a passkey", exact: true }).click();
+  await expect(page.getByText("Passkey enrolled for sign-in and spending approvals.")).toBeVisible();
+  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+
+  const independent = await browser.newContext();
+  const captured: { assertion?: { url: string; body: unknown; cookie: string } } = {};
+  await page.route("**/v1/auth/passkey/sign-in/finish", async route => {
+    const request = route.request();
+    const binding = (await context.cookies()).find(cookie => cookie.name === "gluons_passkey_sign_in");
+    if (!binding?.httpOnly) throw new Error("The passkey challenge is missing its HTTP-only browser binding.");
+    const assertion = { url: request.url(), body: request.postDataJSON(), cookie: `${binding.name}=${binding.value}` };
+    captured.assertion = assertion;
+    const outsideBrowser = await independent.request.post(assertion.url, { data: assertion.body });
+    expect(outsideBrowser.status()).toBe(403);
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Sign in with a passkey", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
+  const assertion = captured.assertion;
+  if (!assertion) throw new Error("The passkey sign-in did not submit a proof.");
+  const replay = await independent.request.post(assertion.url, { data: assertion.body, headers: { Cookie: assertion.cookie } });
+  expect(replay.status()).toBe(403);
+  await independent.close();
+  await page.getByRole("button", { name: /Fictional Recovery Business/ }).click();
+  await page.goto("/security");
+  await expect(page.getByText("If you lost your passkey, sign in with a fresh email code to remove it.")).toBeVisible();
+  const passkeySession = await browser.newContext({ storageState: await context.storageState() });
+  const csrf = (await context.cookies()).find(cookie => cookie.name === "gluons_csrf")?.value;
+  if (!csrf) throw new Error("The passkey session is missing its CSRF credential.");
+  const recoverUrl = new URL("/api/v1/auth/passkey/recover", page.url()).href;
+  const denied = await passkeySession.request.post(recoverUrl, { headers: { "X-CSRF-Token": csrf } });
+  expect(denied.status()).toBe(403);
+
+  // Use a fresh mailbox proof while the old passkey session remains active in another browser.
+  await context.clearCookies();
+  await signInByEmail(page, email, "Choose your business.");
+  await page.getByRole("button", { name: /Fictional Recovery Business/ }).click();
+  await page.goto("/security");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Remove lost passkey", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add a passkey", exact: true })).toBeVisible();
+  const old = await passkeySession.request.get(new URL("/api/v1/auth/session", page.url()).href);
+  expect(old.status()).toBe(401);
+  await passkeySession.close();
 });
 
 test("owner can verify, create a business, trial, pause, cancel and manage its records", async ({ page }, testInfo) => {

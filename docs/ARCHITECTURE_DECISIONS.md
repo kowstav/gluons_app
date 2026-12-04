@@ -1,5 +1,11 @@
 # Architecture decisions
 
+## ADR-038 Device passkeys for sign-in and email-code recovery
+
+Discoverable passkeys open a standard Gluons browser session. Verify the credential for its registered account, the configured relying party and origin, user verification, and a single-use challenge bound to the requesting browser. Existing two-step verification and workspace selection still apply. Signing a spending allowance requires its own session- and policy-bound challenge. [WebAuthn authentication procedure](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion)
+
+Remove a lost passkey only in a recent mailbox-verified session with any enrolled two-step verification complete. Remove the credential and revoke other browser sessions in the same transaction. The verified recovery session can enroll a replacement. Challenge secrets are short-lived and are cleaned up by the worker.
+
 ## ADR-037 Role-targeted alerts with owner fallback
 
 The existing tenant notification table carries an optional recipient role, scheduled delivery, escalation deadline and acknowledgement. Legacy alerts retain owner email delivery. A role-targeted alert is visible to that role and owners. The worker checks active membership, verified email and the environment's recipient allowlist before attempting mail. It records confirmed recipients so a definite failure for another address can be retried without replaying recorded sends. SMTP acceptance can remain uncertain if a worker stops during the call.

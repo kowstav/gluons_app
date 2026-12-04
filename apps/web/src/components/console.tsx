@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { signPolicyWithPasskey } from "@/lib/passkeys";
+import { signInWithPasskey, signPolicyWithPasskey } from "@/lib/passkeys";
 import PasskeySettings from "./passkey-settings";
 import { usePathname, useRouter } from "next/navigation";
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
@@ -87,6 +87,18 @@ function Auth({ path, initialError, onSignedIn }: { path: string; initialError: 
   const useEmailCode = signIn && !passwordSignIn;
   useEffect(() => { setToken(new URLSearchParams(window.location.search).get("token") || ""); setNotice(""); setError(initialError); }, [path, initialError]);
   function clearChallenge() { setChallenge(null); setNotice(""); setError(null); }
+  async function passkeySignIn() {
+    setBusy(true);
+    clearChallenge();
+    try {
+      await signInWithPasskey();
+      await onSignedIn();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setError(null); const fields = Object.fromEntries(new FormData(event.currentTarget));
     try {
       if (useEmailCode) {
@@ -112,6 +124,7 @@ function Auth({ path, initialError, onSignedIn }: { path: string; initialError: 
   return <main className="auth-shell"><section className="auth-story"><Brand /><div><div className="eyebrow">BUSINESS AUTOMATION, WITH YOU IN CONTROL</div><h1>Less busywork.<br />More possibility.</h1><p>Put your everyday operations in motion.<br />Keep every decision that matters in your hands.</p><div className="orbit-art" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><span className="orbit-center"><Icon name="spark" size={42} /></span><span className="orbit-node node-one"><Icon name="mail" size={24} /></span><span className="orbit-node node-two"><Icon name="box" size={24} /></span><span className="orbit-node node-three"><Icon name="shield" size={24} /></span><span className="orbit-node node-four"><Icon name="chart" size={24} /></span></div></div><span className="auth-footnote"><Icon name="shield" size={16} /> Independent assistants. One trusted workspace.</span></section><section className="auth-form-wrap"><div className="auth-mobile-brand"><Brand /></div><div className="auth-form"><div className="eyebrow">WELCOME TO GLUONS</div><h2>{register ? "Build a little more freedom." : verify ? "Verify your email." : reset ? "Choose a new password." : forgot ? "Let’s get you back in." : mfa ? "One more check." : "Welcome back."}</h2><p>{register ? "Create your account to start shaping better operations." : verify ? "Confirm your address before connecting a business." : reset || forgot ? "Recover access to your Gluons workspace." : mfa ? "Enter your authenticator code or a recovery code." : "Sign in to Gluons to continue."}</p><ErrorBox error={error} />{notice && <div className="success-box" role="status"><Icon name="check" />{notice}</div>}
       <form onSubmit={submit}>{register && <label>Your name<input name="display_name" required maxLength={200} autoComplete="name" placeholder="Alex Morgan" /></label>}{!verify && !reset && !mfa && !(useEmailCode && challenge) && <label>Email address<input name="email" type="email" required autoComplete="email" placeholder="you@yourbusiness.com" /></label>}{!verify && !forgot && !mfa && !useEmailCode && <label>Password<input name="password" type="password" required minLength={register || reset ? 12 : undefined} maxLength={200} autoComplete={register || reset ? "new-password" : "current-password"} placeholder={register || reset ? "At least 12 characters" : "Enter your password"} /></label>}{verify && <label>Verification token<input value={token} onChange={e => setToken(e.target.value)} required autoComplete="off" placeholder="Open the link in your verification email" /></label>}{reset && <label>Reset token<input value={token} onChange={e => setToken(e.target.value)} required autoComplete="off" /></label>}{useEmailCode && challenge && <label>Email code<input name="code" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} autoComplete="one-time-code" required /></label>}{mfa && <label>Verification code<input name="code" required autoComplete="one-time-code" placeholder="6-digit code or recovery code" /></label>}{signIn && passwordSignIn && <Link href="/forgot-password" className="forgot-link">Forgot password?</Link>}<button className="button primary wide" disabled={busy}>{busy ? "Please wait…" : register ? "Create your account" : verify ? "Verify email" : reset ? "Update password" : forgot ? "Send recovery link" : mfa ? "Verify and continue" : useEmailCode ? (challenge ? "Verify and sign in" : "Email me a code") : "Sign in"}<Icon name="arrow" size={17} /></button></form>
       {signIn && <div className="auth-switch">
+        {!challenge && <button type="button" className="text-button" disabled={busy} onClick={() => void passkeySignIn()}>Sign in with a passkey</button>}
         {useEmailCode && challenge && <button type="button" className="text-button" disabled={busy} onClick={clearChallenge}>Request another code</button>}
         <button type="button" className="text-button" disabled={busy} onClick={() => { clearChallenge(); setPasswordSignIn(!passwordSignIn); }}>{passwordSignIn ? "Use an email code" : "Use a password"}</button>
       </div>}{register && <p className="auth-switch">Already have an account? <Link href="/login">Sign in</Link></p>}{(verify || reset || forgot) && <Link className="text-button" href="/login">Back to sign in</Link>}<div className="auth-disclosure"><Icon name="shield" size={16} /><span>Your provider accounts stay yours. Connecting a service never grants permission to act.</span></div></div></section></main>;

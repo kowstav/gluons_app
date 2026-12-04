@@ -23,3 +23,9 @@ def enrollment_options(view: SessionDep) -> dict[str, Any]:
 def finish_enrollment(body: passkeys.Proof, view: SessionDep) -> dict[str, bool]:
     passkeys.finish_enrollment(view, body)
     return {"enrolled": True}
+
+
+@router.post("/recover")
+def recover(view: SessionDep) -> dict[str, bool]:
+    passkeys.recover(view)
+    return {"enrolled": False}
