@@ -12,6 +12,8 @@ from gluons.db.models import ActionReceipt, Run
 from gluons.db.session import tenant_tx
 from gluons.runtime import lifecycle, worker
 from gluons.skills.domain.drafts import compare_quotes
+from test_mcp_tools_contract import error_code, payload, session
+from test_mcp_tools_contract import mcp_url as mcp_url
 
 
 class SupplierDirectory:
@@ -60,7 +62,7 @@ class SupplierDirectory:
         return httpx.Response(200, json={"status": "quote_ready", "quote": quote})
 
 
-def test_northline_discovers_suppliers_and_reviews_quotes_through_worker(world, record_property):
+def test_northline_discovers_suppliers_and_reviews_quotes_through_worker(mcp_url, world, record_property):
     fixture = Path(__file__).with_name("fixtures") / "northline-suppliers.json"
     scene = json.loads(fixture.read_text(encoding="utf-8"))
     directory = SupplierDirectory(scene)
@@ -89,11 +91,16 @@ def test_northline_discovers_suppliers_and_reviews_quotes_through_worker(world, 
         assert directory.asked_for_destination == {"clarify"}
 
     automation = lifecycle.create(world.owner, skill_id="hardware_procurement")
-    lifecycle.start_trial(world.owner, automation["id"], "shadow", automation["version"])
-    event = lifecycle.submit_event(world.tenant_id, automation["id"], source="fixture", source_event_id="northline-quotes-v1", payload={
-        "facts": {"quotes": quotes, "requested_part_number": part, "quote_review_rules": scene["rules"]},
-        "source_evidence": [quote["source_ref"] for quote in quotes],
+    review = ("submit_procurement_trial_case", {
+        "automation_id": automation["id"], "requested_part_number": part, "rules": scene["rules"],
+        "quotes": quotes, "idempotency_key": "northline-quotes-v1",
     })
+    _, [before_trial] = session(mcp_url, world, review)
+    assert error_code(before_trial) == "CONFLICT"
+    lifecycle.start_trial(world.owner, automation["id"], "shadow", automation["version"])
+    _, [received, repeated] = session(mcp_url, world, review, review)
+    event = payload(received)
+    assert payload(repeated) == {"run_id": event["run_id"], "duplicate": True}
     worker.drain()
     with tenant_tx(world.tenant_id) as db:
         run = db.get(Run, event["run_id"])
