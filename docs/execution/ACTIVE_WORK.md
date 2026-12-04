@@ -37,6 +37,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-15 · Fieldstone service booking and draft invoicing · `codex/ex15-fieldstone-service` | Claim the service fixture, focused simulator workflow and evidence notes. Verify dispatch draft, accepted quote revision, owner-approved booking, separate customer acceptance of work, and independently read draft invoice. |
 
+| Codex | EX-12 · One fictional checkout through delivery · `codex/ex12-checkout-delivery` | Claim the carrier test setup, physical checkout fixture, simulator workflow and current evidence. Check one store order from payment readback through carrier handoff, a verified plan-bound fulfillment and separately observed delivery. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
