@@ -1,0 +1,89 @@
+{
+  "version": "business-week-v1",
+  "businesses": [
+    "Harbor Pantry Supply",
+    "Fieldstone Services",
+    "Indigo Lesson Studio",
+    "Northline Workshop Kits"
+  ],
+  "days": [
+    {
+      "opens_at": "2026-12-07T09:00:00+05:30",
+      "next_opens_at": "2026-12-08T09:00:00+05:30",
+      "approved_case_quantities": [
+        1,
+        2,
+        3
+      ],
+      "settlement_variance_minor": 0,
+      "quote_valid": true
+    },
+    {
+      "opens_at": "2026-12-08T09:00:00+05:30",
+      "next_opens_at": "2026-12-09T09:00:00+05:30",
+      "approved_case_quantities": [
+        4,
+        5,
+        6
+      ],
+      "settlement_variance_minor": 0,
+      "quote_valid": false
+    },
+    {
+      "opens_at": "2026-12-09T09:00:00+05:30",
+      "next_opens_at": "2026-12-10T09:00:00+05:30",
+      "approved_case_quantities": [
+        7,
+        8,
+        9
+      ],
+      "settlement_variance_minor": -400,
+      "quote_valid": true
+    },
+    {
+      "opens_at": "2026-12-10T09:00:00+05:30",
+      "next_opens_at": "2026-12-11T09:00:00+05:30",
+      "approved_case_quantities": [
+        10,
+        11,
+        12
+      ],
+      "settlement_variance_minor": 0,
+      "quote_valid": true,
+      "lose_write_response": true
+    },
+    {
+      "opens_at": "2026-12-11T09:00:00+05:30",
+      "next_opens_at": "2026-12-14T09:00:00+05:30",
+      "approved_case_quantities": [
+        13,
+        14,
+        15
+      ],
+      "settlement_variance_minor": 0,
+      "quote_valid": true
+    },
+    {
+      "opens_at": "2026-12-14T09:00:00+05:30",
+      "next_opens_at": "2026-12-15T09:00:00+05:30",
+      "approved_case_quantities": [
+        16,
+        17,
+        18
+      ],
+      "settlement_variance_minor": 500,
+      "quote_valid": true
+    },
+    {
+      "opens_at": "2026-12-15T09:00:00+05:30",
+      "next_opens_at": "2026-12-16T09:00:00+05:30",
+      "approved_case_quantities": [
+        19,
+        20,
+        21
+      ],
+      "settlement_variance_minor": 0,
+      "quote_valid": false
+    }
+  ]
+}
