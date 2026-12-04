@@ -22,6 +22,8 @@ The [simulation execution plan](SIMULATION_EXECUTION_PLAN.md) specifies the fict
 | Four-business rehearsal | 56 unique events over seven simulated business days yielded 21 provider-verified ERP drafts, 17 validated internal results and 18 correctly routed exceptions. The run suppressed 21 duplicate deliveries, blocked seven cross-business lookups and reconciled one lost response. It used GitHub and fictional records with zero GCP spend. [Simulation](https://github.com/kowstav/gluons_app/actions/runs/47338679071) · [Full CI](https://github.com/kowstav/gluons_app/actions/runs/47338679206) |
 | Digital courses | A fictional checkout linked separate payment, refund and course-access proofs. Delayed paid events left revoked access closed. [PR #53](https://github.com/kowstav/gluons_app/pull/53) |
 | Passwordless recovery | GitHub desktop and mobile-browser tests verified passkey sign-in, browser binding, replay rejection, fresh email-code recovery and old-session revocation. Spending approval retains its own passkey proof. [PR #54](https://github.com/kowstav/gluons_app/pull/54) |
+| Service operations | Fieldstone exercised dispatch, revised quote acceptance, approved booking, completed work, a draft invoice and a finance dispute. [PR #55](https://github.com/kowstav/gluons_app/pull/55) |
+| Physical commerce | A single Northline order linked paid checkout, carrier acceptance and plan-bound store fulfillment. A lost response recovered by lookup. The carrier confirmed delivery separately. [PR #56](https://github.com/kowstav/gluons_app/pull/56) |
 
 ## P0 · First supervised production workflow
 

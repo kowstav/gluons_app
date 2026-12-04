@@ -39,6 +39,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-12 · One fictional checkout through delivery · `codex/ex12-checkout-delivery` | Claim the carrier test setup, physical checkout fixture, simulator workflow and current evidence. Check one store order from payment readback through carrier handoff, a verified plan-bound fulfillment and separately observed delivery. |
 
+| Codex | EX-11 · Fictional independent website CMS · `codex/ex11-cms-publication` | Claim the versioned CMS fixture, focused simulator workflow and evidence notes. Verify draft preview, exact revision approval, separate authors and publisher scope, independent public readback, and recovery after a lost response. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
