@@ -10,11 +10,12 @@ from gluons import vault
 from gluons.api.app import create_app
 from gluons.authz import Principal, Role
 from gluons.config import get_settings
-from gluons.connections import google, service
+from gluons.connections import google, google_return, service
 from gluons.core import GluonsError, utcnow
 from gluons.db.models import Automation, Connection, ConnectionSession
 from gluons.db.session import tenant_tx
 from helpers import World
+from test_api_foundation import signed_in_org
 
 
 @pytest.fixture
@@ -61,6 +62,58 @@ def test_setup_link_is_owner_bound_and_does_not_authorize(world, browser):
                           scopes=frozenset({"gluons.connections", "gluons.read"}))
     with pytest.raises(GluonsError, match="Gluons Web"):
         service.authorize(assistant, created["session_id"])
+
+
+def test_gmail_return_crosses_cloud_run_hosts_and_keeps_browser_binding(world, browser, monkeypatch):
+    web = "https://owner.gluons-demo.run.app"
+    api = "https://api.gluons-demo.run.app"
+    monkeypatch.setattr(get_settings(), "public_web_url", web)
+    monkeypatch.setattr(get_settings(), "public_api_url", api)
+    calls = provider_double(monkeypatch, scopes=[google.READ_SCOPE])
+    app = create_app()
+    client = TestClient(app, base_url=web)
+    headers = signed_in_org(client, world)
+    created = client.post("/v1/connections/sessions", headers=headers,
+                          json={"provider": "gmail", "capabilities": ["read_order_messages"]})
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    started = client.post(f"/v1/connections/sessions/{session_id}/authorize", headers=headers).json()
+    auth = parse_qs(urlsplit(started["authorization_url"]).query)
+    callback = f"{api}/v1/oauth/gmail/callback"
+    assert auth["redirect_uri"] == [callback]
+    code = "fixture-google-code"
+    back = client.get(callback, params={"state": auth["state"][0], "code": code}, follow_redirects=False)
+    assert "cookie" not in back.request.headers
+    assert back.status_code == 303 and back.headers["cache-control"] == "no-store"
+    assert back.headers["referrer-policy"] == "no-referrer"
+    location = back.headers["location"]
+    assert location.startswith(f"{web}/api/v1/oauth/gmail/browser-return?ticket=")
+    assert code not in location and auth["state"][0] not in location and calls == []
+    # The owner's Next.js rewrite forwards /api/v1 to the API at /v1 with the web cookie.
+    browser_return = location.replace("/api/v1/", "/v1/", 1)
+    assert TestClient(app, base_url=web).get(browser_return, follow_redirects=False).status_code == 401
+    wrong_browser = TestClient(app, base_url=web)
+    signed_in_org(wrong_browser, world)
+    assert wrong_browser.get(browser_return, follow_redirects=False).headers["location"].endswith("OAUTH_STATE_INVALID")
+    assert calls == []
+
+    completed = client.get(browser_return, follow_redirects=False)
+    assert completed.status_code == 303 and completed.headers["location"] == f"{web}/setup/{session_id}"
+    assert client.get(f"/v1/connections/sessions/{session_id}").json()["status"] == "authorized"
+    assert client.get(browser_return, follow_redirects=False).headers["location"].endswith("OAUTH_STATE_INVALID")
+    assert len(calls) == 1 and calls[0][0] == code
+
+
+def test_google_browser_ticket_rejects_tampering_and_expiry(monkeypatch):
+    ticket = google_return.seal("sample-state-for-oauth-return", "example", None)
+    assert google_return.unseal(ticket)[1] == "example"
+    replacement = "A" if ticket[3] != "A" else "B"
+    with pytest.raises(GluonsError, match="invalid or expired"):
+        google_return.unseal(ticket[:3] + replacement + ticket[4:])
+    expired = utcnow() + timedelta(seconds=google_return.TICKET_TTL_SECONDS)
+    monkeypatch.setattr(google_return, "utcnow", lambda: expired)
+    with pytest.raises(GluonsError, match="invalid or expired"):
+        google_return.unseal(ticket)
 
 
 def test_pkce_scope_and_browser_session_binding(world, browser, monkeypatch):
