@@ -35,6 +35,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-06 · Passkey sign-in and email recovery · `codex/ex06-passkey-sign-in` | Claim migration `0019`, identity and passkey services/routes, account recovery controls, Playwright identity check, and current identity evidence. Verify WebAuthn sign-in, single-use browser binding, recovery via fresh email proof and preserving separate policy approval. |
 
+| Codex | EX-15 · Fieldstone service booking and draft invoicing · `codex/ex15-fieldstone-service` | Claim the service fixture, focused simulator workflow and evidence notes. Verify dispatch draft, accepted quote revision, owner-approved booking, separate customer acceptance of work, and independently read draft invoice. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
