@@ -24,6 +24,8 @@ The [simulation execution plan](SIMULATION_EXECUTION_PLAN.md) specifies the fict
 | Passwordless recovery | GitHub desktop and mobile-browser tests verified passkey sign-in, browser binding, replay rejection, fresh email-code recovery and old-session revocation. Spending approval retains its own passkey proof. [PR #54](https://github.com/kowstav/gluons_app/pull/54) |
 | Service operations | Fieldstone exercised dispatch, revised quote acceptance, approved booking, completed work, a draft invoice and a finance dispute. [PR #55](https://github.com/kowstav/gluons_app/pull/55) |
 | Physical commerce | A single Northline order linked paid checkout, carrier acceptance and plan-bound store fulfillment. A lost response recovered by lookup. The carrier confirmed delivery separately. [PR #56](https://github.com/kowstav/gluons_app/pull/56) |
+| Independent CMS | The simulated publisher rejected a stale approved revision and a page outside the authorized scope. Independent public readback verified the one approved publication. [PR #57](https://github.com/kowstav/gluons_app/pull/57) |
+| Assistant instructions and composition | Four read-only MCP guides cover setup, delegation, operation and recovery. A second supported trial handoff passes clean order lines to a separate shipping review, and keeps order exceptions with the source. [PR #58](https://github.com/kowstav/gluons_app/pull/58) |
 
 ## P0 · First supervised production workflow
 
