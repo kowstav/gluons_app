@@ -21,7 +21,7 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-11 / EX-15 · Supplier discovery and quote simulation · `codex/ex11-supplier-simulation` | The fixture adds paginated discovery and conditional supplier replies. The Gluons draft worker applies quantity, currency, landed budget, lead time and expiry requirements to source-linked quotes. The files are available for the next claim after merge. |
 
-| Codex | EX-12 · Fictional carrier and fulfillment · `codex/ex12-carrier-simulation` | Claim the carrier acceptance scenario and Shopify fixture hooks. Exercise label, dispatch and delivery as separate facts using real Gluons receipts and owner approval on GitHub. |
+| Codex | EX-12 · Fictional carrier and fulfillment · `codex/ex12-carrier-simulation` | The test-only dispatch action obtains independent carrier readback for the Gluons receipt. The fixture rejects label-only and malformed tracking states, requires a distinct approval for the Shopify record, and carries delivery as a separate event. The files are available for the next claim after merge. |
 
 ## Working together
 

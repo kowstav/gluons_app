@@ -219,7 +219,8 @@ class FulfillmentConnector(ProductDraftConnector):
             client.close()
         if not isinstance(tracking, dict):
             raise ProviderError("permanent", "The carrier tracking response was not a record.")
-        status = (tracking.get("tracking_status") or {}).get("status")
+        tracking_status = tracking.get("tracking_status")
+        status = tracking_status.get("status") if isinstance(tracking_status, dict) else None
         if (tracking.get("carrier") != payload.carrier or tracking.get("tracking_number") != payload.tracking_number
                 or status not in ("TRANSIT", "DELIVERED") or payload.carrier == "shippo"):
             raise ProviderError("permanent", "The carrier has not independently confirmed physical transit for this shipment.")
