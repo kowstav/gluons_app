@@ -1,5 +1,9 @@
 # Architecture decisions
 
+## ADR-041 Select an existing ERPNext account within order setup
+
+An authenticated owner can select a confirmed ERPNext connection already held by the same business. Bind it to the linked order-intake draft in the setup transaction and check both versions before changing the configuration. The draft must be ready and unsigned. The setup view resolves the current status of the selected connection, including revocation. Account reuse leaves order writing under its separate policy and approval.
+
 ## ADR-040 Session-bound CSRF for separate web and API hosts
 
 New sessions derive their CSRF token from the opaque session token and the server signing key. The API returns the matching CSRF token in the authenticated session response and marks that response as private to the request with `Cache-Control: no-store`. The web client keeps the token in memory and uses it for writes. Older same-origin sessions retain their existing cookie token. The session bearer stays HTTP-only.

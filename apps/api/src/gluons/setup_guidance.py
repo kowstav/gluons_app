@@ -246,6 +246,8 @@ def view(org, item: dict[str, Any], result: dict[str, Any], *,
                               "pause_task", "resume_task", "get_alerts"]
                 if needs_gmail(item) and auto_status in {"ready", "trial_shadow"}:
                     next_tools.insert(0, "prepare_workflow_gmail_intake")
+                if skill_id == ORDER_SKILL and auto_status == "ready" and not (linked_state or {}).get("has_signed_policy"):
+                    next_tools.insert(0, "select_workflow_erpnext")
     elif item["intent"] == "start_business":
         if item.get("questionnaire_version") == QUESTIONNAIRE_VERSION and answers.get("offer_type") != "physical_goods":
             status, next_question, next_tools = "planning_only", None, []
