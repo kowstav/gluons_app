@@ -43,6 +43,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-07 · Chat guidance and trial composition · `codex/ex07-assistant-guides` | Claim Gluons assistant guides, MCP guide tool, typed trial handoffs, focused MCP cases and current chat documentation. Verify guide scope, valid tool references and one linked draft-only shipping review per eligible order trial. |
 
+| Codex | EX-11 · Fictional purchasing and payout match · `codex/ex11-purchase-match` | Claim the supplier payout simulator and current verification notes. Require an approved purchase order, full receipt and exact invoice revision before the fictional transfer, including separate warehouse and supplier actors. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
