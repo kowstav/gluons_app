@@ -19,6 +19,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-08 · Fictional commerce and payment scenario · `codex/ex08-commerce-simulation` | The Northline fixture exercises signed store connection and confirmation, merchant review, checkout authorization and readback, a lost capture response, refund, settlement, and effective order scopes. The fixture and commerce read path are available for the next claim after merge. |
 
+| Codex | EX-11 / EX-15 · Supplier discovery and quote simulation · `codex/ex11-supplier-simulation` | Claim the procurement quote calculator and contract, plus fictional supplier directory and quote fixtures. Verify constraints and decision provenance through the real draft worker. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
