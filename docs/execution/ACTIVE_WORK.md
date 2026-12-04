@@ -33,6 +33,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-11 · Fictional digital checkout and learner access · `codex/ex11-digital-course` | Claim the payment fixture, digital course test, simulation workflow and current evidence. Verify paid checkout, exact approval for access, duplicate delivery, full refund and revocation against a separate fictional classroom. |
 
+| Codex | EX-06 · Passkey sign-in and email recovery · `codex/ex06-passkey-sign-in` | Claim migration `0019`, identity and passkey services/routes, account recovery controls, Playwright identity check, and current identity evidence. Verify WebAuthn sign-in, single-use browser binding, recovery via fresh email proof and preserving separate policy approval. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
