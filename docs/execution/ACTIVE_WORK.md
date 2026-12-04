@@ -49,6 +49,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-05 / EX-07 · Reuse the confirmed ERPNext account from chat · `codex/ex05-erpnext-reuse` | Claim guided setup, MCP tool, owner guide, and the focused setup test. Bind an owner-selected and confirmed ERPNext account to the linked order draft without acquiring new provider grants. |
 
+| Codex | EX-09 · Owner-configured operational alerts · `codex/ex09-alert-settings` | Claim migration `0021`, organization alert rules, delivery integration, MCP scope and tools, export and deletion, and local-outbox acceptance. Verify that the owner can route supported events with quiet hours and acknowledgement. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
