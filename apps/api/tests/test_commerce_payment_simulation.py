@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import json
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -72,6 +74,15 @@ def mutate(provider: httpx.Client, command: str, actor: str, key: str, **body):
     return provider.post(f"/simulation/{command}", headers={"Authorization": f"Fixture {actor}", "Idempotency-Key": key}, json=body)
 
 
+def order_event(browser, simulator, delivery_id, **body):
+    content = json.dumps(body).encode()
+    signature = base64.b64encode(hmac.new(CLIENT_SECRET.encode(), content, hashlib.sha256).digest()).decode()
+    return browser.post("/v1/commerce/shopify/webhooks", content=content, headers={
+        "X-Shopify-Hmac-Sha256": signature, "X-Shopify-Webhook-Id": delivery_id,
+        "X-Shopify-Topic": "orders/paid", "X-Shopify-Shop-Domain": simulator.scenario["shop"],
+    })
+
+
 def test_northline_merchant_checkout_refund_and_settlement_reconcile(merchant_store, world, record_property):
     simulator, browser, headers, plan_id, _ = merchant_store
     order_id = simulator.scenario["order"]["id"]
@@ -110,12 +121,18 @@ def test_northline_merchant_checkout_refund_and_settlement_reconcile(merchant_st
         assert paid["test_order_payment_observed"] and paid["order"]["provider_record"]["id"] == order_id
         assert not paid["test_checkout_verified"] and not paid["readiness"]["payment_verified"]
         assert paid["readiness"] == browser.get(f"/v1/business-launch/plans/{plan_id}").raise_for_status().json()["readiness"]
+        event = {"admin_graphql_api_id": order_id, "financial_status": "paid", "updated_at": "2026-12-04T10:00:00Z"}
+        received = order_event(browser, simulator, "fixture-evt1", **event).raise_for_status().json()
+        assert received["status"] == "recorded" and received["evidence"]["payment_confirmed"]
+        assert order_event(browser, simulator, "fixture-evt1", **event).raise_for_status().json()["status"] == "duplicate"
         assert mutate(provider, "capture", "processor", "capture", **payment).raise_for_status().json()["capture_id"] == "fixture_capture_4301"
         assert mutate(provider, "capture", "processor", "duplicate-capture", **payment).status_code == 409
         assert mutate(provider, "capture", "processor", "capture", **(payment | {"amount_minor": 1})).status_code == 409
         refund = {"amount_minor": simulator.scenario["refund_minor"], "currency": payment["currency"]}
         first = mutate(provider, "refund", "finance", "refund", **refund).raise_for_status().json()
         assert first == mutate(provider, "refund", "finance", "refund", **refund).raise_for_status().json()
+        late = order_event(browser, simulator, "fixture-evt0", **(event | {"updated_at": "2026-12-04T09:59:00Z"}))
+        assert late.raise_for_status().json()["evidence"]["provider_record"]["displayFinancialStatus"] == "PARTIALLY_REFUNDED"
         mutate(provider, "settle", "processor", "settle").raise_for_status()
         assert mutate(provider, "settle", "processor", "duplicate-settlement").status_code == 409
         statement = provider.get("/simulation/statement", headers={"Authorization": "Fixture finance"}).raise_for_status().json()
@@ -149,6 +166,9 @@ def test_store_order_scope_must_exist_on_both_sides(merchant_store, world, remov
     endpoint = f"/v1/commerce/plans/{plan_id}/readiness"
     response = browser.post(endpoint, headers=headers, params={"order_id": simulator.scenario["order"]["id"]})
     assert response.status_code == 403 and response.json()["error"]["code"] == "ORDER_READ_SCOPE_REQUIRED"
+    if removed_by == "gluons":
+        callback = order_event(browser, simulator, "fixture-evt2", admin_graphql_api_id=simulator.scenario["order"]["id"])
+        assert callback.status_code == 403 and callback.json()["error"]["code"] == "ORDER_READ_SCOPE_REQUIRED"
     assert "GluonsOrderEvidence" not in simulator.queries
     with TestClient(create_app()) as other_browser:
         other_headers = signed_in_org(other_browser, World.create("Fictional unrelated merchant"))

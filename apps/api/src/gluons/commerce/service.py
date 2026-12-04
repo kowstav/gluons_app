@@ -519,9 +519,10 @@ def webhook(connection_id: str, raw: bytes, signature: str, event_id: str, topic
                                          WebhookInbox.payload["delivery_id"].as_string() == event_id))
         if reused_delivery:
             raise GluonsError("WEBHOOK_REPLAY_MISMATCH", "A delivery identifier was reused with different content.", status=409)
-        credential = shopify.get_credential(session, tenant_id, connection)
-        evidence = None
-        if topic in ("orders/paid", "orders/updated", "orders/create"):
+        if topic in ORDER_TOPICS:
+            if "read_orders" not in connection.granted_scopes:
+                raise GluonsError("ORDER_READ_SCOPE_REQUIRED", "Authorize store order read access before checking this order.", status=403)
+            credential = shopify.get_credential(session, tenant_id, connection)
             gid = payload.get("admin_graphql_api_id", "")
             evidence = shopify.order_status(shop, credential["access_token"], gid)
         else:
