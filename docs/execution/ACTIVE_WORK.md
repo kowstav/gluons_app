@@ -57,6 +57,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Concurrent supplier payout test · `codex/ex09-payout-race` | Claim the existing purchasing and payout simulation. Verify that two separately approved requests competing for one monthly limit cannot both reach the fictional treasury, even while the first provider response is pending. |
 
+| Codex | EX-03 / EX-09 · Owner-approved December 5 staging window · `codex/ex09-dec05-hosting` | Owns the staging rollout, temporary fictional provider proof and cleanup. Start from `b9b339b`, keep the worker schedule paused, and verify Cloud SQL returns to stopped after the rehearsal. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
