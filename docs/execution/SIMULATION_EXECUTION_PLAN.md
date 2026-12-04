@@ -115,6 +115,8 @@ The [carrier test](../../apps/api/tests/test_shipping_simulation.py) obtains a s
 
 The [storefront test](../../apps/api/tests/test_storefront_simulation.py) stages two unpublished products and requires item-specific approval. An accepted publication with a lost response is recovered by lookup. A changed product description needs renewed approval while the already published item retains its receipt. An individual simulator publication does not advance the live store gate.
 
+The [supplier payout test](../../apps/api/tests/test_supplier_payout_simulation.py) registers a test-only action inside the GitHub fixture. The gateway checks signed payee, currency and spend limits. A destination change blocks the existing approval. An approved fictional payment survives a lost response through reconciliation, and a separate reader verifies the returned money from the simulator ledger.
+
 ### Integrated release rehearsal
 
 Run a repeatable set of **at least 50 fictional events across seven simulated business days**. Include business-hours transitions, after-hours orders, settlement delays, supplier response times and shipping exceptions. Report verified completions, correct human exceptions, unauthorized attempts, duplicate effects, retry counts, simulated cost and real runner timing. The fictional rehearsal can use the same **95% correct verified result or correctly routed exception** target as the production plan. Record each denominator and keep it separate from a measured seven-day business pilot. Any unauthorized effect, unaccounted ledger entry, misclassified environment or duplicate committed action fails the corresponding scenario. [Release thresholds](06_VERIFICATION_AND_RELEASE.md#proposed-initial-release-thresholds)
