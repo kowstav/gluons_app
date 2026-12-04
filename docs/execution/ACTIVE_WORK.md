@@ -27,6 +27,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-11 · Fictional supplier payouts · `codex/ex11-payout-simulation` | The test-only payout transport exercises signed limits, changed destination and separate approval, a lost payout response, receipt reconciliation and a returned payment through the normal gateway. The files are available for the next claim after merge. |
 
+| Codex | EX-09 · Business alert routing and acknowledgement · `codex/ex09-alert-simulation` | Claim `events.py`, `tasks.py`, notification routes, the notification model and migration `0018`, data export, alert fixture, and focused workflow. Validate role routing, quiet hours, fallback, independent acknowledgement and delivery replay using the local mail sink in GitHub. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
