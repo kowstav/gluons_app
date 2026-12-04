@@ -982,16 +982,17 @@ def test_chat_service_dispatch_rehearses_a_schedule_and_escalates_an_emergency(m
     assert payload(repeated) == {"run_id": run_id, "duplicate": True}
     assert drain() > 0
 
-    _, [planned, stopped, paused, after_pause] = session(
+    _, [planned, stopped, evidence, paused, after_pause] = session(
         mcp_url, world,
         ("get_task_run", {"run_id": run_id}),
         ("get_task_run", {"run_id": urgent_id}),
+        ("get_task_evidence", {"task_id": draft["id"]}),
         ("pause_task", {"task_id": draft["id"], "expected_version": payload(trial)["version"],
                         "idempotency_key": "pause-fieldstone-shadow"}),
         (tool, case | {"idempotency_key": "after-fieldstone-pause"}),
     )
     planned, stopped = map(payload, (planned, stopped))
-    assert planned["receipts"] == stopped["receipts"] == []
+    assert payload(evidence)["receipts"] == []
     schedule = planned["outcome"]["draft"]
     assert schedule["source_evidence"] == ["fixture:fieldstone-day"]
     assert schedule["external_actions_performed"] == 0
