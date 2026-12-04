@@ -289,6 +289,11 @@ def create_server() -> MCPServer:
         """Read actionable incidents and notifications for the selected business."""
         return _call(lambda p: {"incidents": tasks.list_incidents(p), "notifications": tasks.list_notifications(p)})
 
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
+    def acknowledge_alert(notification_id: Id) -> dict[str, Any]:
+        """After the user explicitly acknowledges a notification, stop escalation for its ID. The incident and business records retain their own status."""
+        return _call(lambda p: tasks.acknowledge_notification(p, notification_id))
+
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": True})
     def approve_action(approval_id: Id, decision: Literal["approve", "deny"], expected_version: Version,
                         idempotency_key: Key, reason: str | None = None) -> dict[str, Any]:

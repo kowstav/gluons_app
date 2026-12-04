@@ -83,6 +83,8 @@ Seed owners and counterparties with fixed fictional names, reserved email domain
 - **Exercise.** Trigger unknown-item review, payment/settlement exception, shipment delay, expired connection, low stock, unstaffed appointment and a worker backlog. Deliver transient failures, bursts, stale role assignments, late acknowledgements and no acknowledgement from the primary recipient. Include both quiet-hours deferral and an urgent case.
 - **Pass.** Alerts route to authorized fictional recipients with enough context to act. Repeat events are grouped where appropriate. Acknowledgement stops escalation and delivery failure or timeout advances it. Resolving the incident and resolving the underlying business record are independently visible.
 
+The [Fieldstone alert fixture](../../apps/api/tests/test_alert_simulation.py) exercises operator delivery, scheduled deferral, owner fallback, role downgrade, email failure and replay, and explicit acknowledgement through MCP. Opening an alert and acknowledging it are separate from resolving the incident. Gmail attachment review now uses an operator alert with owner fallback. The fixture uses a local email outbox. Team webhook delivery and owner-editable schedules still need their own acceptance.
+
 ### 9. Automation composition, operations and skill quality
 
 - **Build.** Extend the existing inventory-to-procurement pairing with typed triggers and handoffs for supported steps. Start with order-to-review and stock-to-procurement, then add checkout-to-fulfilment, invoice-to-payment-review and exception-to-alert. Give each edge its input contract, permission check, replay behavior, source reference and version. Test scheduling, owner stop controls, revocation and event visibility through chat and the worker. [Existing chat workflow guide](EX05_CHAT_FIRST_SETUP.md)
@@ -121,7 +123,7 @@ The [supplier payout test](../../apps/api/tests/test_supplier_payout_simulation.
 
 Run a repeatable set of **at least 50 fictional events across seven simulated business days**. Include business-hours transitions, after-hours orders, settlement delays, supplier response times and shipping exceptions. Report verified completions, correct human exceptions, unauthorized attempts, duplicate effects, retry counts, simulated cost and real runner timing. The fictional rehearsal can use the same **95% correct verified result or correctly routed exception** target as the production plan. Record each denominator and keep it separate from a measured seven-day business pilot. Any unauthorized effect, unaccounted ledger entry, misclassified environment or duplicate committed action fails the corresponding scenario. [Release thresholds](06_VERIFICATION_AND_RELEASE.md#proposed-initial-release-thresholds)
 
-The [focused GitHub workflow](../../.github/workflows/simulation.yml) runs the current checkout, sourcing, carrier and storefront cases and records redacted counts for the exact commit. These component cases precede the multi-day rehearsal.
+The [focused GitHub workflow](../../.github/workflows/simulation.yml) runs checkout, sourcing, carrier, storefront, payout and alert cases and records redacted counts for the exact commit. These component cases precede the multi-day rehearsal.
 
 ## Coverage of the production backlog
 

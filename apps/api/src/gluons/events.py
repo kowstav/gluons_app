@@ -1,13 +1,14 @@
 """Transactional outbox and owner notifications."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from gluons import mail
+from gluons.authz import Role
 from gluons.config import get_settings
 from gluons.core import new_id, utcnow
 from gluons.db.models import Membership, Notification, OutboxEvent, User
@@ -32,7 +33,15 @@ def notify(
     link: str | None = None,
     resource_type: str | None = None,
     resource_id: str | None = None,
+    recipient_role: Role | None = None,
+    deliver_after: datetime | None = None,
+    escalate_after: datetime | None = None,
 ) -> None:
+    if escalate_after is not None and (
+        severity != "action" or recipient_role in (None, Role.OWNER)
+        or (deliver_after is not None and escalate_after <= deliver_after)
+    ):
+        raise ValueError("Escalation requires a non-owner action alert and a deadline after scheduled delivery")
     session.add(
         Notification(
             id=new_id("ntf"),
@@ -44,43 +53,87 @@ def notify(
             link=link,
             resource_type=resource_type,
             resource_id=resource_id,
+            recipient_role=recipient_role,
+            deliver_after=deliver_after,
+            escalate_after=escalate_after,
         )
     )
 
 
 def deliver_urgent(*, limit: int = 50) -> int:
-    """Emails owners about work that cannot wait for them to open Gluons.
+    """Emails eligible staff about urgent work and falls back to eligible owners.
 
-    One row at a time: a failure leaves only that row undelivered, and a row already sent is
-    never repeated. Delivery is the platform's own account mail, not a customer message, so it
-    stays outside the action gateway. The mail says what needs attention and holds no business
-    data beyond the notification text the owner would see in the app.
+    Record successful sends per recipient so a definite failure for another recipient
+    does not replay them. SMTP acceptance and acknowledgement are separate states.
     """
     settings = get_settings()
     allowed = mail.allowed_recipients()
-    eligible_owners = select(User.email).join(Membership, Membership.user_id == User.id).where(
-        Membership.role == "owner", Membership.removed_at.is_(None))
-    pending_query = select(Notification.id).where(
-        Notification.severity == "action", Notification.delivered_at.is_(None),
-        Notification.created_at > utcnow() - URGENT_WINDOW)
+    now = utcnow()
+    recipients = select(User.id, User.email).join(Membership, Membership.user_id == User.id).where(
+        Membership.removed_at.is_(None), User.disabled_at.is_(None), User.email_verified_at.is_not(None),
+    )
+    pending = (
+        Notification.severity == "action",
+        func.coalesce(Notification.escalate_after, Notification.deliver_after, Notification.created_at) > now - URGENT_WINDOW,
+        Notification.acknowledged_at.is_(None),
+        Notification.escalated_at.is_(None),
+        or_(Notification.deliver_after.is_(None), Notification.deliver_after <= now),
+        or_(Notification.delivered_at.is_(None), Notification.escalate_after <= now),
+    )
+    pending_query = select(Notification.id).where(*pending)
     if allowed is not None:
-        eligible_owners = eligible_owners.where(User.email.in_(allowed))
-        pending_query = pending_query.where(Notification.tenant_id.in_(eligible_owners.with_only_columns(Membership.tenant_id)))
+        recipients = recipients.where(User.email.in_(allowed))
+        pending_query = pending_query.where(recipients.where(
+            Membership.tenant_id == Notification.tenant_id,
+            or_(
+                Membership.role == func.coalesce(Notification.recipient_role, Role.OWNER),
+                and_(Membership.role == Role.OWNER, Notification.escalate_after.is_not(None)),
+            ),
+        ).exists())
     with system_tx() as session:
-        pending = session.scalars(pending_query.order_by(Notification.created_at).limit(limit)).all()
+        notification_ids = session.scalars(pending_query.order_by(Notification.created_at).limit(limit)).all()
     sent = 0
-    for notification_id in pending:
+    failures: list[OSError] = []
+    for notification_id in notification_ids:
         with system_tx() as session:
-            row = session.execute(select(Notification).where(Notification.id == notification_id, Notification.delivered_at.is_(None))
-                                  .with_for_update(skip_locked=True)).scalar_one_or_none()
+            row = session.scalar(select(Notification).where(Notification.id == notification_id, *pending)
+                                 .with_for_update(skip_locked=True))
             if row is None:
                 continue
-            recipients = session.scalars(eligible_owners.where(Membership.tenant_id == row.tenant_id)).all()
-            if allowed is not None and not recipients:
-                continue
+            business_recipients = recipients.where(Membership.tenant_id == row.tenant_id).order_by(User.id)
             link = f"{settings.public_web_url.rstrip('/')}{row.link or '/'}"
-            for address in recipients:
-                mail.send(address, f"Gluons: {row.title}", f"{row.title}\n\n{row.body}\n\nOpen Gluons: {link}\n")
-            row.delivered_at = utcnow()
-            sent += 1
+            body = f"{row.title}\n\n{row.body}\n\nOpen Gluons: {link}\n"
+            deadline_reached = row.escalate_after is not None and now >= row.escalate_after
+            primary_unavailable = False
+            if row.delivered_at is None and not deadline_reached:
+                primary = session.execute(business_recipients.where(Membership.role == (row.recipient_role or Role.OWNER))).all()
+                if _send_alert(row, primary, body, failures):
+                    row.delivered_at = now
+                    sent += 1
+                else:
+                    primary_unavailable = not any(user_id in row.emailed_user_ids for user_id, _ in primary)
+            if row.escalate_after is not None and (deadline_reached or primary_unavailable):
+                fallback = session.execute(business_recipients.where(Membership.role == Role.OWNER)).all()
+                if _send_alert(row, fallback, body, failures):
+                    row.escalated_at = now
+                    row.delivered_at = row.delivered_at or now
+                    sent += 1
+    if failures:
+        raise failures[0]
     return sent
+
+
+def _send_alert(row: Notification, recipients, body: str, failures: list[OSError]) -> bool:
+    """Return whether all current recipients have a confirmed send."""
+    emailed = set(row.emailed_user_ids)
+    for user_id, address in recipients:
+        if user_id in emailed:
+            continue
+        try:
+            mail.send(address, f"Gluons: {row.title}", body)
+        except OSError as exc:
+            failures.append(exc)
+        else:
+            emailed.add(user_id)
+    row.emailed_user_ids = sorted(emailed)
+    return bool(recipients) and all(user_id in emailed for user_id, _ in recipients)

@@ -998,6 +998,13 @@ class Notification(Base):
     resource_id: Mapped[str | None] = mapped_column(String(300))
     read_at: Mapped[datetime | None] = _ts()
     delivered_at: Mapped[datetime | None] = _ts()
+    recipient_role: Mapped[str | None] = mapped_column(String(20))
+    deliver_after: Mapped[datetime | None] = _ts()
+    escalate_after: Mapped[datetime | None] = _ts()
+    escalated_at: Mapped[datetime | None] = _ts()
+    acknowledged_at: Mapped[datetime | None] = _ts()
+    acknowledged_by: Mapped[str | None] = mapped_column(String(40))
+    emailed_user_ids: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False, server_default="{}")
     created_at: Mapped[datetime] = _created()
 
 
