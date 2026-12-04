@@ -39,7 +39,7 @@ Rotate refresh credentials and replace the stored refresh token atomically.
 Do not paste tokens in chat or put them in URLs.
 
 Supported scopes are `gluons.read`, `gluons.plan`, `gluons.tasks`,
-`gluons.connections`, `gluons.approvals`, `gluons.activate` and `gluons.models`. Consent may narrow
+`gluons.connections`, `gluons.approvals`, `gluons.activate`, `gluons.models` and `gluons.alert_settings`. Consent may narrow
 them. The default scope set is read, plan and tasks. A scope can never exceed
 the current member's role. Connecting Gmail or an assistant does not authorize
 customer communications or spending: owner-signed automation policies are
@@ -63,6 +63,8 @@ starting an online business and handing off an existing process. See the
 provider handoff, draft, and shadow trial flow.
 
 Call `get_assistant_guide` for the Gluons instructions that match the current goal. Choose `start_business`, `delegate_workflow`, `run_and_combine`, or `monitor_and_recover`. The guide can be read with `gluons.read`. Provider operations keep their existing tools, scopes and approvals.
+
+Owners can grant `gluons.alert_settings` to an assistant for operational alert routing. This scope is optional. Set the recipient role, timezone, quiet hours, and acknowledgement deadline after checking the exact rule in chat. Gluons emails active, verified members using the configured account mail transport.
 
 For an existing order workflow, first look for a confirmed ERPNext account in
 `list_connections`. When the owner needs a new connection, call `connect_service`

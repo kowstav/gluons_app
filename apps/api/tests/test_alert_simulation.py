@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -128,3 +128,58 @@ def test_delivery_failure_falls_back_and_confirmed_recipient_is_not_replayed(wor
     assert _delivered(primary_email, title) == 0
     with tenant_tx(world.tenant_id) as db:
         assert db.get(Notification, notification_id).escalated_at == deadline
+
+
+def test_owner_sets_role_and_quiet_hours_in_chat(mcp_url, world, monkeypatch):
+    reviewer_id, reviewer_email = make_user()
+    reviewer = add_member(world.tenant_id, reviewer_id, "approver")
+    dispatcher_id, dispatcher_email = make_user()
+    add_member(world.tenant_id, dispatcher_id, "operator")
+    staff = replace(world, owner=reviewer, user_id=reviewer_id, email=reviewer_email)
+    unrelated = World.create("Unrelated company with independent alerts")
+    scope = "gluons.read gluons.tasks gluons.alert_settings"
+    _, (first,) = session(mcp_url, world, ("get_alert_settings", {}), scopes=scope)
+    current = payload(first)
+    route = {"recipient_role": "approver", "acknowledge_within_minutes": 20,
+             "quiet_hours": {"start": "22:00", "end": "07:00", "timezone": "Asia/Kolkata"}}
+    request = {"kind": "gmail_attachment_review", "rule": route, "expected_version": current["version"]}
+    write = ("configure_alert_setting", request)
+    _, (no_scope,) = session(mcp_url, world, write, scopes="gluons.read gluons.tasks")
+    assert error_code(no_scope) == "FORBIDDEN"
+    _, (no_role,) = session(mcp_url, staff, write, scopes=scope)
+    assert error_code(no_role) == "FORBIDDEN"
+
+    _, (updated, repeated, stale) = session(
+        mcp_url, world, write, write,
+        ("configure_alert_setting", request | {"rule": route | {"recipient_role": "admin"}}), scopes=scope,
+    )
+    revisions = payload(updated)
+    assert payload(repeated) == revisions
+    assert revisions["rules"] == {"gmail_attachment_review": route}
+    assert error_code(stale) == "CONFLICT_VERSION"
+    _, (other,) = session(mcp_url, unrelated, ("get_alert_settings", {}), scopes=scope)
+    assert payload(other)["rules"] == {}
+
+    clock = datetime(2026, 12, 7, 18, tzinfo=UTC)
+    next_shift = datetime(2026, 12, 8, 1, 30, tzinfo=UTC)
+    monkeypatch.setattr(events, "utcnow", lambda: clock)
+    monkeypatch.setattr(get_settings(), "mail_allowed_recipients", f"{reviewer_email},{dispatcher_email},{world.email}")
+    title = "Fieldstone order file must be checked"
+    with tenant_tx(world.tenant_id) as db:
+        events.notify(db, world.tenant_id, kind="gmail_attachment_review", severity="action", title=title,
+                      recipient_role=Role.OPERATOR, escalate_after=clock + timedelta(minutes=20))
+        db.flush()
+        row = db.scalar(select(Notification).where(Notification.title == title))
+        assert row.recipient_role == "approver" and row.deliver_after == next_shift
+        assert row.escalate_after == next_shift + timedelta(minutes=20)
+        alert_id = row.id
+    events.deliver_urgent()
+    assert _delivered(reviewer_email, title) == _delivered(dispatcher_email, title) == 0
+    clock = next_shift
+    events.deliver_urgent()
+    assert _delivered(reviewer_email, title) == 1 and _delivered(dispatcher_email, title) == 0
+    _, (acknowledged,) = session(mcp_url, staff, ("acknowledge_alert", {"notification_id": alert_id}), scopes=scope)
+    assert payload(acknowledged)["id"] == alert_id
+    clock += timedelta(minutes=25)
+    events.deliver_urgent()
+    assert _delivered(world.email, title) == 0

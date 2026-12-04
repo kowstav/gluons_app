@@ -1,5 +1,11 @@
 # Architecture decisions
 
+## ADR-042 Owner rules for operational email alerts
+
+Expose versioned routing for supported operational email events to owners with the separately granted alert settings scope. Each rule chooses an active member role, optional quiet hours in a named timezone, and an acknowledgement deadline with owner fallback. Apply the rule when a new alert is created so a later preference change preserves the routing of alerts already emitted. Existing mandatory safety and security alerts retain their defaults.
+
+The rules contain roles and timing. They are exported with the business and cleared on purge. Team webhook delivery requires a separate channel and provider proof.
+
 ## ADR-041 Select an existing ERPNext account within order setup
 
 An authenticated owner can select a confirmed ERPNext connection already held by the same business. Bind it to the linked order-intake draft in the setup transaction and check both versions before changing the configuration. The draft must be ready and unsigned. The setup view resolves the current status of the selected connection, including revocation. Account reuse leaves order writing under its separate policy and approval.
