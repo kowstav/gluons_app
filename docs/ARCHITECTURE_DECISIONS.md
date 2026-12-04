@@ -1,5 +1,11 @@
 # Architecture decisions
 
+## ADR-039 Reusable chat guidance and an order-to-shipping trial
+
+Serve versioned instructions for common assistant tasks through a read-only MCP tool. The guides explain the existing tool sequence and authority boundaries. The setup state and each action's policy remain authoritative.
+
+An authenticated operator can link a multichannel order trial to an outbound shipping trial in the same business and mode. A clean order trial forwards its source run ID, item references, quantities, currency and requested delivery date. The transfer uses the existing transactional handoff and deduplication. A review exception stays with the source. The destination prepares its shipping draft and keeps carrier and warehouse evidence pending.
+
 ## ADR-038 Device passkeys for sign-in and email-code recovery
 
 Discoverable passkeys open a standard Gluons browser session. Verify the credential for its registered account, the configured relying party and origin, user verification, and a single-use challenge bound to the requesting browser. Existing two-step verification and workspace selection still apply. Signing a spending allowance requires its own session- and policy-bound challenge. [WebAuthn authentication procedure](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion)

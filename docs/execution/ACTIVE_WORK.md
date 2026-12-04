@@ -41,6 +41,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-11 · Fictional independent website CMS · `codex/ex11-cms-publication` | Claim the versioned CMS fixture, focused simulator workflow and evidence notes. Verify draft preview, exact revision approval, separate authors and publisher scope, independent public readback, and recovery after a lost response. |
 
+| Codex | EX-07 · Chat guidance and trial composition · `codex/ex07-assistant-guides` | Claim Gluons assistant guides, MCP guide tool, typed trial handoffs, focused MCP cases and current chat documentation. Verify guide scope, valid tool references and one linked draft-only shipping review per eligible order trial. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.

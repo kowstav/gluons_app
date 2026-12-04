@@ -95,6 +95,8 @@ The [Fieldstone service case](../../apps/api/tests/test_service_business_simulat
 - **Exercise.** Run clean image boot, migration, skill sync, immutable build, scoped roles, backup and isolated restore on GitHub. Interrupt workers before dispatch, after provider acceptance and before receipt persistence. Restore a queue with outstanding approvals and uncertain effects, fence dispatch, reconcile, and test rollback and incident recovery. Exercise retries, dead letters, version skew, unattended spending limits and duplicate handoffs. Use scenario scripts as a deterministic assistant baseline and separately score model decisions on held-out cases when a permitted evaluation is available.
 - **Pass.** Each handoff can explain where its data came from, which permission applies and why it paused. Independent readback, correct human escalation and exception visibility are measurable. New skill graphs run their domain cases and shared failure matrix before being considered for promotion. Fixture token/cost numbers are labelled estimates and real GitHub timing is measured separately. [Release gates](06_VERIFICATION_AND_RELEASE.md) · [Skill expansion map](03_EXECUTION_PLAN.md#skill-expansion-map)
 
+The [assistant guide and handoff cases](../../apps/api/tests/test_assistant_guidance.py) check instructions and actual tool calls in an authenticated chat session. They verify a clean order can create one linked shipping review draft. An ambiguous order or paused destination leaves an explicit reason in the source run.
+
 ## Build order and checkpoints
 
 | Order | What to deliver | Checkpoint |
