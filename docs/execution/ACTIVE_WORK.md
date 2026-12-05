@@ -61,7 +61,7 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-02 · Staging Gmail OAuth configured · `codex/ex02-staging-gmail-client` | Verified the exact caller and redirect at Google and the scoped configuration on the API, MCP and worker. Cloud SQL stayed stopped and the schedule stayed paused during configuration. Mailbox owner consent is the next step. [Evidence](../DEPLOYMENT_STATUS.md#staging-gmail-oauth-client-configured-on-december-5-2026) |
 
-| Codex | EX-02 · Bounded Gmail consent window · `codex/ex02-gmail-consent` | Run the owner-authorized, read-only Gmail connection check on the staged OAuth configuration. Keep the recurring worker paused and stop the database at the end of the window. |
+| Codex | EX-02 · Gmail callback deployed · `codex/ex02-gmail-consent-evidence` | Hosted smoke verified the encrypted return through the web origin and rejection without a signed-in owner. Cloud SQL is stopped and the recurring worker is paused. Owner mailbox consent and exact-label intake acceptance remain open. [PR #68](https://github.com/kowstav/gluons_app/pull/68) · [Evidence](../DEPLOYMENT_STATUS.md#gmail-callback-session-fix-on-december-5-2026) |
 
 ## Working together
 

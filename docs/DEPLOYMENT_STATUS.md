@@ -1,5 +1,13 @@
 # Deployment status
 
+## Gmail callback session fix on December 5, 2026
+
+The consent-window preflight found that the Google callback on the API origin returned HTTP 401. The staging browser session belongs to the web origin, where the same-origin API proxy signs the owner in. The database was stopped early, and the worker schedule stayed paused. No test mailbox consent was completed in this window.
+
+The fix keeps the registered Google callback and passes a short-lived encrypted return to the existing web proxy. Completion uses the same signed-in browser session, one-time OAuth state and PKCE. GitHub verified the two-host route, wrong-browser rejection, tampering, expiry and replay with a provider double. Actual Google mailbox consent and exact-label intake verification remain open. [Callback fix](https://github.com/kowstav/gluons_app/pull/68) · [Main CI](https://github.com/kowstav/gluons_app/actions/runs/47450596292)
+
+GitHub built and scanned the `484cfea` API image. Staging promoted the four API-backed Cloud Run services to the verified image and retained the existing web proxy. A synthetic hosted callback returned HTTP 303 to the web proxy with an encrypted ticket, and the proxy returned HTTP 401 without an owner session. Cloud SQL was stopped and the recurring worker stayed paused through this smoke test. [Image build and scan](https://github.com/kowstav/gluons_app/actions/runs/47451046451)
+
 ## Staging Gmail OAuth client configured on December 5, 2026
 
 The owner registered the Web OAuth client. Google directed the exact staging redirect URI to its account sign-in screen with the read-only Gmail scope. The API, MCP and worker now serve revisions with the client ID and the pinned Secret Manager reference. Cloud Run verified the revisions, and the API health and MCP OAuth discovery routes returned HTTP 200. The worker schedule remained paused and Cloud SQL remained stopped during configuration. The next verification is the owner's Google consent and callback with a dedicated test mailbox, followed by separate review of the exact intake labels. [Gmail connections](ACCOUNT_CONNECTIONS.md#gmail)
