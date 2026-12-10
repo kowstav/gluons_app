@@ -161,6 +161,10 @@ def complete_structured(*, tenant_id: str, purpose: str, schema: type[BaseModel]
                              "code": exc.code if isinstance(exc, GluonsError) else "TRANSPORT_ERROR"})
             total_cost += estimate
             continue
+        except Exception:
+            with tenant_tx(tenant_id) as session:
+                billing.release_hold(session, hold_id)
+            raise
         latency = int((time.monotonic() - started) * 1000)
         invalid_usage = False
         try:

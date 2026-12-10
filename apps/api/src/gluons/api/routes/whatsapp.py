@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import PrincipalDep
 from gluons.core import GluonsError
@@ -52,7 +53,7 @@ async def webhook(request: Request) -> dict:
         body.extend(chunk)
         if len(body) > service.MAX_WEBHOOK_BYTES:
             raise GluonsError("PAYLOAD_TOO_LARGE", "Webhook body exceeds the limit.", status=413)
-    return service.receive_webhook(bytes(body), request.headers.get("X-Hub-Signature-256", ""))
+    return await run_in_threadpool(service.receive_webhook, bytes(body), request.headers.get("X-Hub-Signature-256", ""))
 
 
 @router.get("/v1/whatsapp/connections/{connection_id}/media/{media_id}")

@@ -63,7 +63,13 @@ class GmailSendConnector:
                 raise ProviderError("ambiguous" if method == "POST" else "retryable", "Gmail response could not be confirmed.") from exc
             if response.status_code >= 400:
                 raise classify_http(response.status_code)
-            return response.json()
+            try:
+                result = response.json()
+            except ValueError as exc:
+                raise ProviderError("ambiguous" if method == "POST" else "retryable", "Gmail returned an unreadable response.") from exc
+            if not isinstance(result, dict):
+                raise ProviderError("ambiguous" if method == "POST" else "retryable", "Gmail returned an invalid response.")
+            return result
         finally:
             client.close()
 

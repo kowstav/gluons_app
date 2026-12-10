@@ -6,6 +6,7 @@ from dataclasses import asdict
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
+from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import IdempotencyKey, PrincipalDep, current_principal, current_session, idempotent
 from gluons.commerce import install, service
@@ -200,9 +201,15 @@ async def webhook(connection_id: str, request: Request) -> dict:
         raw.extend(chunk)
         if len(raw) > 512 * 1024:
             raise validation_failed("Webhook exceeds the size limit.")
-    return service.webhook(connection_id, bytes(raw), request.headers.get("x-shopify-hmac-sha256", ""),
-                           request.headers.get("x-shopify-webhook-id", ""), request.headers.get("x-shopify-topic", ""),
-                           request.headers.get("x-shopify-shop-domain", ""))
+    return await run_in_threadpool(
+        service.webhook,
+        connection_id,
+        bytes(raw),
+        request.headers.get("x-shopify-hmac-sha256", ""),
+        request.headers.get("x-shopify-webhook-id", ""),
+        request.headers.get("x-shopify-topic", ""),
+        request.headers.get("x-shopify-shop-domain", ""),
+    )
 
 
 @router.post("/shopify/webhooks")
@@ -213,6 +220,11 @@ async def app_webhook(request: Request) -> dict:
         raw.extend(chunk)
         if len(raw) > 512 * 1024:
             raise validation_failed("Webhook exceeds the size limit.")
-    return service.app_webhook(bytes(raw), request.headers.get("x-shopify-hmac-sha256", ""),
-                               request.headers.get("x-shopify-webhook-id", ""), request.headers.get("x-shopify-topic", ""),
-                               request.headers.get("x-shopify-shop-domain", ""))
+    return await run_in_threadpool(
+        service.app_webhook,
+        bytes(raw),
+        request.headers.get("x-shopify-hmac-sha256", ""),
+        request.headers.get("x-shopify-webhook-id", ""),
+        request.headers.get("x-shopify-topic", ""),
+        request.headers.get("x-shopify-shop-domain", ""),
+    )

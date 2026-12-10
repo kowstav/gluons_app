@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -138,6 +138,15 @@ def release_hold(session: Session, hold_id: str) -> None:
     hold = session.get(BudgetHold, hold_id)
     if hold is not None:
         session.delete(hold)
+
+
+def purge_expired_holds() -> int:
+    """Remove expired budget holds so long-running deployments do not accumulate stale rows."""
+    from gluons.db.session import system_tx
+
+    with system_tx() as session:
+        result = session.execute(delete(BudgetHold).where(BudgetHold.expires_at <= utcnow()))
+        return int(result.rowcount or 0)
 
 
 def spending_summary(session: Session, tenant_id: str) -> dict[str, Any]:

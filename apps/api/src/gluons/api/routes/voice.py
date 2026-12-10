@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import PrincipalDep
 from gluons.core import GluonsError
@@ -67,7 +68,7 @@ async def post_call(request: Request, elevenlabs_signature: str = Header(default
         data.extend(chunk)
         if len(data) > 256_000:
             raise GluonsError("PAYLOAD_TOO_LARGE", "Voice event exceeds permitted size.", status=413)
-    return gateway.post_call(bytes(data), elevenlabs_signature)
+    return await run_in_threadpool(gateway.post_call, bytes(data), elevenlabs_signature)
 
 
 @router.post("/voice/{route_id}/order-intent")

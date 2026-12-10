@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from gluons import audit, events
 from gluons.actions import ProviderError
-from gluons.connections import google
+from gluons.connections import erpnext, google
 from gluons.connections.service import get_credential
 from gluons.core import GluonsError, utcnow
 from gluons.db.models import Connection
@@ -63,6 +63,13 @@ def check(tenant_id: str, connection_id: str, provider: str) -> str:
                     _notify_once(session, row, "token_expiring", "Your WhatsApp connection expires soon",
                                  f"Meta's access for {row.account_display} ends on {row.token_expires_at:%d %b %Y}. Reconnect before then so messages keep flowing.")
                     return "warned"
+            elif provider == "erpnext":
+                expected_site = (row.metadata_json.get("base_url"), row.environment)
+                if row.environment == "simulator" or erpnext.target() != expected_site or not expected_site[0]:
+                    return "skipped"
+                credential = get_credential(session, tenant_id, row)
+                if erpnext.identity(expected_site[0], credential) != row.account_display:
+                    raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The authorized ERPNext account changed. Reconnect in Gluons.", status=409)
             else:
                 return "skipped"
         except GluonsError as exc:
