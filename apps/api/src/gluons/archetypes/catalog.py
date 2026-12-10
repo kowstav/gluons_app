@@ -304,6 +304,8 @@ def check_references(archetype: Archetype, *, skill_ids: set[str]) -> list[str]:
     for trigger in archetype.automation_triggers:
         if trigger.provider is not None and providers.get(trigger.provider) is None:
             problems.append(f"trigger {trigger.id} names unknown provider {trigger.provider}")
+        elif trigger.provider is not None and not providers.get(trigger.provider).webhooks:
+            problems.append(f"trigger {trigger.id} needs webhooks that {trigger.provider} does not send")
     for _, _, phase in archetype.thirty_day_roadmap.phases():
         problems.extend(f"milestone {m.id} names skill {m.skill} outside the bundle"
                         for m in phase if m.skill is not None and m.skill not in archetype.skill_bundle)

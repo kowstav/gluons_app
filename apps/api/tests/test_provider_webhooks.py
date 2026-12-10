@@ -7,6 +7,7 @@ dispatch and retention, not that a real provider sent anything.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from dataclasses import replace
@@ -14,7 +15,8 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, insert, select, text, update
+from sqlalchemy.exc import IntegrityError
 
 from gluons import provider_webhooks
 from gluons.api.app import create_app
@@ -168,6 +170,19 @@ def test_disabled_endpoints_and_disconnected_accounts_stop_accepting(owner, worl
     with pytest.raises(GluonsError) as caught:
         provider_webhooks.receive("stripe", second_id, raw, headers)
     assert caught.value.status == 410
+
+
+@pytest.mark.parametrize("status", ["needs_reauth", "expired", "needs_review"])
+def test_a_connection_that_needs_attention_stops_accepting_events(owner, world, status):
+    """Expired or revoked access means Gluons can no longer read back what an event claims."""
+    endpoint_id, secret = simulator_endpoint(owner)
+    with tenant_tx(world.tenant_id) as session:
+        session.execute(update(Connection).where(Connection.provider == "stripe").values(status=status))
+    raw, headers = stripe_delivery(secret)
+    with pytest.raises(GluonsError) as caught:
+        provider_webhooks.receive("stripe", endpoint_id, raw, headers)
+    assert caught.value.status == 410
+    assert events(world.tenant_id) == []
 
 
 def test_events_for_another_provider_account_are_refused(owner, world):
@@ -359,6 +374,32 @@ def test_system_role_can_route_but_not_write(owner, world):
         session.execute(update(ProviderWebhookEndpoint).where(ProviderWebhookEndpoint.id == endpoint_id).values(status="active"))
 
 
+def test_secrets_and_customer_details_stay_out_of_logs_errors_and_views(owner, world, caplog):
+    caplog.set_level(logging.DEBUG)
+    subscribed_automation(world)
+    endpoint_id, secret = simulator_endpoint(owner)
+    raw, headers = stripe_delivery(secret)
+    provider_webhooks.receive("stripe", endpoint_id, raw, headers)
+    forged_raw, forged = stripe_delivery("not-the-secret", event_id="evt_forged")
+    with pytest.raises(GluonsError):
+        provider_webhooks.receive("stripe", endpoint_id, forged_raw, forged)
+    drain()
+    # A database error carries no bound values, so a failed insert cannot copy a payload into a traceback.
+    with pytest.raises(IntegrityError) as caught, tenant_tx(world.tenant_id) as session:
+        session.execute(insert(ProviderWebhookEvent).values(
+            id=new_id("pwv"), tenant_id=world.tenant_id, endpoint_id="pwe_missing", provider="stripe", connection_id="con_x",
+            environment="simulator", external_event_id="evt_x", event_type="x", payload_hash="h", signature_scheme="stripe",
+            payload={"customer_email": "jane@example.com"}))
+    assert "jane@example.com" not in str(caught.value) and "parameters hidden" in str(caught.value)
+    logged = "\n".join(record.getMessage() + (logging.Formatter().formatException(record.exc_info) if record.exc_info else "")
+                       for record in caplog.records)
+    views = json.dumps([provider_webhooks.list_events(owner), provider_webhooks.list_endpoints(owner)])
+    with tenant_tx(world.tenant_id) as session:
+        run_inputs = json.dumps(session.execute(text("select input from runs")).scalars().all())
+    for leaked in (secret, "jane@example.com"):
+        assert leaked not in logged and leaked not in views and leaked not in run_inputs
+
+
 # --- HTTP ingress ------------------------------------------------------------------------------
 
 def test_http_ingress_verifies_raw_bytes_and_caps_the_body(owner, world):
@@ -379,8 +420,13 @@ def test_http_ingress_verifies_raw_bytes_and_caps_the_body(owner, world):
 
 def test_provider_event_triggers_are_validated(world):
     for trigger in ({"kind": "provider_event", "provider": "nowhere", "event_types": ["x"]},
+                    {"kind": "provider_event", "provider": "amazon_sp_api", "event_types": ["x"]},
                     {"kind": "provider_event", "provider": "stripe", "event_types": []},
                     {"kind": "provider_event", "provider": "stripe", "event_types": "x"}):
         with pytest.raises(GluonsError) as caught:
             lifecycle.create(world.owner, skill_id="property_maintenance", trigger=trigger)
         assert caught.value.code == "VALIDATION_FAILED"
+    # Blueprints subscribe to Shopify checkouts, which arrive on the existing Shopify route; owners may do the same.
+    created = lifecycle.create(world.owner, skill_id="property_maintenance",
+                               trigger={"kind": "provider_event", "provider": "shopify", "event_types": ["checkouts/update"]})
+    assert created["trigger"]["provider"] == "shopify"

@@ -104,10 +104,13 @@ def create(
             if type(seconds) is not int or seconds < 1:
                 raise validation_failed("Interval trigger seconds must be a positive integer.")
         if trigger.get("kind") == "provider_event":
-            from gluons.providers import webhooks
+            # Same rule as archetype blueprints: the provider must send webhooks at all. Whether Gluons can
+            # verify them yet is shown per provider (`webhook_ingress`); until then the trigger stays quiet.
+            from gluons.providers import catalog as providers
             events = trigger.get("event_types")
-            if webhooks.get(str(trigger.get("provider"))) is None:
-                raise validation_failed("Provider event triggers need a provider that sends verified webhooks.")
+            info = providers.get(str(trigger.get("provider")))
+            if info is None or not info.webhooks:
+                raise validation_failed("Provider event triggers need a provider that sends webhooks.")
             if (not isinstance(events, list) or not 1 <= len(events) <= 50
                     or not all(isinstance(e, str) and 1 <= len(e) <= 120 for e in events)):
                 raise validation_failed("Provider event triggers need a list of event types.")
