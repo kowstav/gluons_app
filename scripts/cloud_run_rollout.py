@@ -114,17 +114,32 @@ def roll_out(gcloud: Gcloud, prefix: str, suffix: str, images: dict[str, str], p
 
 
 def smoke_public_routes(api_url: str, web_url: str) -> None:
-    urls = (f"{api_url.rstrip('/')}/ready", f"{web_url.rstrip('/')}/")
+    api = api_url.rstrip("/")
+    web = web_url.rstrip("/")
+    checks = {
+        f"{api}/ready": "200",
+        f"{api}/v1/auth/session": "401",
+        f"{web}/": "200",
+        f"{web}/live": "200",
+        f"{web}/insights": "200",
+    }
+    # The build enables the same-origin API proxy on default Cloud Run web origins.
+    if web_url.lower().endswith(".run.app"):
+        checks[f"{web}/api/v1/auth/session"] = "401"
     for attempt in range(10):
-        statuses = [subprocess.run(
-            ["curl", "--silent", "--max-time", "10", "--output", os.devnull, "--write-out", "%{http_code}", url],
-            capture_output=True, text=True, check=False,
-        ) for url in urls]
-        if all(status.returncode == 0 and status.stdout == "200" for status in statuses):
+        for url, expected in checks.items():
+            result = subprocess.run(
+                ["curl", "--silent", "--max-time", "10", "--output", os.devnull, "--write-out", "%{http_code}", url],
+                capture_output=True, text=True, check=False,
+            )
+            if result.returncode != 0 or result.stdout != expected:
+                failure = f"{url} (expected HTTP {expected}, got {result.stdout or 'no response'})"
+                break
+        else:
             return
         if attempt < 9:
             time.sleep(15)
-    raise RuntimeError("Public API readiness and web smoke checks did not both return HTTP 200.")
+    raise RuntimeError(f"Release smoke check failed: {failure}")
 
 
 def main() -> None:
