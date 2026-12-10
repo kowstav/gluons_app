@@ -144,9 +144,6 @@ def smoke_public_routes(api_url: str, web_url: str) -> None:
 
 def main() -> None:
     environment = os.environ["DEPLOY_ENVIRONMENT"]
-    percent = int(os.environ["CANARY_PERCENT"])
-    if (environment, percent) not in {("staging", 100), ("production", 10)}:
-        raise ValueError("Unexpected environment or traffic percentage.")
     project = os.environ["PROJECT_ID"]
     region = os.environ["REGION"]
     api_url = os.environ["PUBLIC_API_URL"]
@@ -158,6 +155,10 @@ def main() -> None:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print(f"target={json.dumps(target)}", file=output)
         return
+
+    percent = int(os.environ["CANARY_PERCENT"])
+    if (environment, percent) not in {("staging", 100), ("production", 10)}:
+        raise ValueError("Unexpected environment or traffic percentage.")
 
     def gcloud(*args: str) -> dict[str, Any]:
         result = subprocess.run(
