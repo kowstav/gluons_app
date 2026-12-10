@@ -67,6 +67,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Isolate the production target · `codex/ex09-production-target-guard` | Configured a main-only GitHub production environment with the repository owner as required reviewer. Protect the deployment workflow, rollout script and related tests from a shared cloud project or public hostname. Production cloud provisioning still needs a separate approved target. |
 
+| Codex | EX-07 / EX-05 · Feed-first workspace and first requests · `codex/ex07-feed-and-assistant` | Own the web shell, Feed, Live, Insights, notification history, reporting projection and first-request MCP guidance. Verify grouping, owner controls, recorded metrics and scoped chat actions in GitHub CI. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.

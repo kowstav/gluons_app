@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Console from "@/components/console";
 import "./globals.css";
+import "./workspace.css";
 
 export const metadata: Metadata = {
   title: "Gluons — Your business, in motion",

@@ -7,7 +7,7 @@ from gluons.authz import Principal
 from gluons.config import REPO_ROOT
 from gluons.core import fingerprint, not_found
 
-GuideId = Literal["start_business", "delegate_workflow", "run_and_combine", "monitor_and_recover"]
+GuideId = Literal["first_request", "start_business", "delegate_workflow", "run_and_combine", "monitor_and_recover"]
 
 
 def read(principal: Principal, guide_id: GuideId) -> dict[str, str]:

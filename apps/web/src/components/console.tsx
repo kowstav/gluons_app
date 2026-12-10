@@ -10,10 +10,12 @@ import Icon, { Brand } from "./icon";
 import SetupRoom from "./setup-room";
 import GmailIntakeReview from "./gmail-intake-review";
 import GmailSetup from "./gmail-setup";
+import { Feed, Insights, Live } from "./workspace";
 import { AnomalyPanel, AssistedSetup, BusinessLaunch, ChannelOperations, ChannelRecords, ConnectionNotice, DataRights, NativeAssistant, ProviderConnect, ShopifyClaim, TrialEvidence } from "./operations";
 
-const nav = [
-  ["/", "Business Pulse", "pulse"], ["/automations", "Automations", "layers"], ["/explore", "Explore skills", "grid"],
+const primaryNav = [["/", "Feed", "bell"], ["/live", "Live", "pulse"], ["/insights", "Insights", "chart"]] as const;
+const advancedNav = [
+  ["/automations", "Automations", "layers"], ["/explore", "Explore skills", "grid"],
   ["/approvals", "Approval inbox", "shield"], ["/activity", "Activity", "clock"], ["/connections", "Connections", "link"],
   ["/knowledge", "Business knowledge", "box"], ["/costs", "Costs & insights", "chart"], ["/security", "Team & security", "team"],
   ["/business-launch", "Business launch", "box"], ["/business-setup", "Business setup", "link"], ["/channels", "Business channels", "link"], ["/assistant", "Gluons assistant", "spark"], ["/assisted-setup", "Assisted setup", "team"], ["/data", "Your data", "shield"],
@@ -40,8 +42,7 @@ function JsonView({ value }: { value: unknown }) { return <pre className="json-v
 export default function Console() {
   const pathname = usePathname(); const router = useRouter();
   const [session, setSession] = useState<Session | null>(null); const [org, setOrg] = useState<Organization | null>(null);
-  const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [mobile, setMobile] = useState(false);
-  const [notifications, setNotifications] = useState<Row[] | null>(null);
+  const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null);
   const loadSession = useCallback(async () => {
     setError(null);
     try { const value = await api<Session>("/v1/auth/session"); setSession(value); if (value.active_organization_id && !value.mfa_pending) setOrg(await api<Organization>("/v1/organizations/current")); else setOrg(null); }
@@ -49,7 +50,6 @@ export default function Console() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void loadSession(); }, [loadSession]);
-  useEffect(() => { setMobile(false); }, [pathname]);
   const authPage = ["/login", "/register", "/verify-email", "/reset-password", "/forgot-password"].includes(pathname);
   if (loading) return <main className="startup"><Brand /><Loading /></main>;
   if (!session || authPage || session.mfa_pending) return <Auth path={session?.mfa_pending ? "/mfa" : pathname} initialError={error} onSignedIn={async () => { await loadSession(); if (authPage || pathname === "/mfa") router.push("/"); }} />;
@@ -64,21 +64,42 @@ export default function Console() {
   if (gmailSetup) return <GmailIntakeReview key={`${gmailSetup}:${session.active_organization_id}`} id={gmailSetup}
     organizationId={session.active_organization_id} organizationName={org?.name || ""}
     canAuthorize={org?.role === "owner" && !!org.permissions?.includes("connections:manage")} />;
-  const active = nav.find(([path]) => path === "/" ? pathname === "/" : pathname.startsWith(path));
   const can = (permission: string) => org?.permissions?.includes(permission) || false;
-  return <div className="app-shell"><a href="#main-content" className="skip-link">Skip to main content</a>
-    {mobile && <button className="sidebar-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
-    <aside className={`sidebar ${mobile ? "is-open" : ""}`}><Link href="/" aria-label="Gluons home"><Brand /></Link>
-      <button className="workspace-selector" onClick={() => router.push("/org/select")}><span className="workspace-avatar">{org?.name?.[0] || "G"}</span><span><strong>{org?.name || "My business"}</strong><small>{human(org?.role)} workspace</small></span><Icon name="down" size={16} /></button>
-      <div className="nav-label">WORKSPACE</div><nav aria-label="Main navigation">{nav.map(([path, label, icon]) => <Link key={path} href={path} aria-label={label} className={`nav-item ${active?.[0] === path ? "active" : ""}`} aria-current={active?.[0] === path ? "page" : undefined}><Icon name={icon} /><span>{label}</span>{path === "/explore" && <small className="nav-new">DISCOVER</small>}</Link>)}</nav>
-      <div className="sidebar-bottom"><div className="trust-card"><Icon name="shield" size={20} /><strong>Your business. Your rules.</strong><p>Every action follows your permissions and spending limits.</p><Link href="/security">Review your controls <Icon name="arrow" size={14} /></Link></div><div className="sidebar-user"><span className="user-avatar">{session.user.display_name?.[0]}</span><span><strong>{session.user.display_name}</strong><small>{session.user.email}</small></span><button className="icon-button" aria-label="Sign out" onClick={async () => { await api("/v1/auth/logout", { method: "POST" }); setSession(null); router.push("/login"); }}><Icon name="logout" size={17} /></button></div></div>
-    </aside>
-    <div className="workspace"><header className="topbar"><div className="breadcrumbs"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobile(true)}><Icon name="menu" /></button><span>{org?.name}</span><span className="slash">/</span><strong>{active?.[1] || "Workspace"}</strong></div><div className="top-actions"><Badge status="connected">{human(session.environment)} environment</Badge><span className="top-divider" /><button className="icon-button" aria-label="Notifications" onClick={async () => { if (notifications) setNotifications(null); else { try { const r = await api<{ notifications: Row[] }>("/v1/notifications"); setNotifications(r.notifications); } catch (e) { setError((e as Error).message); } } }}><Icon name="bell" /></button><span className="user-avatar small">{session.user.display_name?.[0]}</span></div></header>
-      {notifications && <div className="notification-popover"><h3>Notifications</h3>{notifications.length ? notifications.map(n => <div className="notification" key={String(n.id)}><strong>{String(n.title)}</strong><p>{String(n.body)}</p>{!n.read && <button className="text-button" onClick={async () => { await api(`/v1/notifications/${n.id}/read`, { method: "POST" }); setNotifications(notifications.map(item => item.id === n.id ? { ...item, read: true } : item)); }}>Mark read</button>}</div>) : <p>You’re all caught up.</p>}</div>}
-      <main id="main-content"><ErrorBox error={error} />{org?.emergency_stop_at && <div className="emergency-banner"><Icon name="stop" /><span><strong>Emergency stop is on.</strong> New external actions are blocked for this business.</span>{can("emergency:stop") && <button onClick={async () => { await api("/v1/organizations/current/emergency-stop", { method: "POST", body: { active: false } }); await loadSession(); }}>Release stop</button>}</div>}
-        {pathname.startsWith("/connect/shopify/") ? <ShopifyClaim id={pathname.split("/")[3]} organization={String(org?.name ?? "")} /> : pathname === "/business-launch" ? <BusinessLaunch can={can} /> : pathname === "/business-setup" ? <SetupRoom key={org?.id || "none"} organizationId={String(org?.id || "")} organizationName={String(org?.name || "")} isOwner={org?.role === "owner" && can("org:manage")} onOrganizationUpdated={loadSession} /> : pathname === "/channels" ? <><ChannelOperations can={can} /><ChannelRecords /></> : pathname === "/data" ? <DataRights can={can} organization={String(org?.name ?? "")} /> : pathname === "/assistant" ? <NativeAssistant /> : pathname === "/assisted-setup" ? <AssistedSetup can={can} /> : pathname === "/" ? <Home session={session} org={org} /> : pathname === "/explore" ? <Explore /> : pathname.startsWith("/explore/") ? <SkillDetail id={pathname.split("/")[2]} /> : pathname === "/automations" ? <Automations /> : (pathname.startsWith("/automations/") || pathname.startsWith("/tasks/")) ? <TaskDetail id={pathname.split("/")[2]} can={can} /> : pathname.startsWith("/runs/") ? <RunDetail id={pathname.split("/")[2]} /> : pathname === "/approvals" ? <Approvals can={can} /> : pathname === "/activity" || pathname === "/audit" ? <Activity /> : pathname === "/connections" || pathname.startsWith("/setup/") ? <Connections path={pathname} can={can} /> : pathname === "/knowledge" ? <Knowledge can={can} /> : pathname === "/costs" ? <><Costs org={org} can={can} onUpdate={loadSession} /><AnomalyPanel /></> : pathname === "/security" || pathname.startsWith("/security/") ? <Security session={session} org={org} can={can} onUpdate={loadSession} /> : pathname === "/assistant-consent" ? <AssistantConsent /> : pathname === "/invite" ? <AcceptInvite onDone={loadSession} /> : <Empty title="This page is unavailable" action={<Link className="button primary" href="/">Back to Business Pulse</Link>}>Choose a page from your workspace navigation.</Empty>}
-      </main><footer className="app-footer"><span><span className="status-dot" /> Connected to your Gluons workspace</span><span>Automation with accountability.</span></footer>
-    </div>
+  const primaryPage = primaryNav.some(([path]) => path === pathname);
+  async function signOut() {
+    try { await api("/v1/auth/logout", { method: "POST" }); setSession(null); router.push("/login"); }
+    catch (err) { setError((err as Error).message); }
+  }
+
+  return <div className="social-shell">
+    <a href="#main-content" className="skip-link">Skip to content</a>
+    <header className="social-header">
+      <div className="social-top">
+        <Link href="/" aria-label="Gluons home"><Brand /></Link>
+        <button className="social-account" onClick={() => router.push("/org/select")} aria-label="Switch business">
+          <span>{org?.name || "Your business"}</span><Icon name="down" size={15} />
+        </button>
+      </div>
+      <nav className="social-nav" aria-label="Main navigation">
+        {primaryNav.map(([path, label, icon]) => <Link key={path} href={path}
+          aria-current={path === pathname ? "page" : undefined}><Icon name={icon} size={18} /><span>{label}</span></Link>)}
+        <details className="advanced-menu" key={pathname} onKeyDown={event => {
+          if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+        }}>
+          <summary><Icon name="menu" size={18} /><span>Advanced</span></summary>
+          <div className="advanced-options">
+            {advancedNav.map(([path, label, icon]) => <Link key={path} href={path}
+              aria-current={pathname === path || pathname.startsWith(path + "/") ? "page" : undefined}>
+              <Icon name={icon} size={17} />{label}
+            </Link>)}
+            <button onClick={() => void signOut()}><Icon name="logout" size={17} />Sign out</button>
+          </div>
+        </details>
+      </nav>
+    </header>
+      <main id="main-content" className={primaryPage ? "stream-main" : "advanced-main"}><ErrorBox error={error} />{org?.emergency_stop_at && <div className="emergency-banner"><Icon name="stop" /><span><strong>Emergency stop is on.</strong> New external actions are blocked for this business.</span>{can("emergency:stop") && <button onClick={async () => { await api("/v1/organizations/current/emergency-stop", { method: "POST", body: { active: false } }); await loadSession(); }}>Release stop</button>}</div>}
+        {pathname.startsWith("/connect/shopify/") ? <ShopifyClaim id={pathname.split("/")[3]} organization={String(org?.name ?? "")} /> : pathname === "/business-launch" ? <BusinessLaunch can={can} /> : pathname === "/business-setup" ? <SetupRoom key={org?.id || "none"} organizationId={String(org?.id || "")} organizationName={String(org?.name || "")} isOwner={org?.role === "owner" && can("org:manage")} onOrganizationUpdated={loadSession} /> : pathname === "/channels" ? <><ChannelOperations can={can} /><ChannelRecords /></> : pathname === "/data" ? <DataRights can={can} organization={String(org?.name ?? "")} /> : pathname === "/assistant" ? <NativeAssistant /> : pathname === "/assisted-setup" ? <AssistedSetup can={can} /> : pathname === "/" ? <Feed key={session.active_organization_id} organizationId={session.active_organization_id} timeZone={org?.timezone} canAcknowledge={can("alerts:acknowledge")} /> : pathname === "/live" ? <Live key={session.active_organization_id} organizationId={session.active_organization_id} permissions={org?.permissions} /> : pathname === "/insights" ? (can("reports:read") ? <Insights key={session.active_organization_id} organizationId={session.active_organization_id} /> : <Empty title="Insights access is restricted">Ask your business owner for reports access.</Empty>) : pathname === "/explore" ? <Explore /> : pathname.startsWith("/explore/") ? <SkillDetail id={pathname.split("/")[2]} /> : pathname === "/automations" ? <Automations /> : (pathname.startsWith("/automations/") || pathname.startsWith("/tasks/")) ? <TaskDetail id={pathname.split("/")[2]} can={can} /> : pathname.startsWith("/runs/") ? <RunDetail id={pathname.split("/")[2]} /> : pathname === "/approvals" ? <Approvals can={can} /> : pathname === "/activity" || pathname === "/audit" ? <Activity /> : pathname === "/connections" || pathname.startsWith("/setup/") ? <Connections path={pathname} can={can} /> : pathname === "/knowledge" ? <Knowledge can={can} /> : pathname === "/costs" ? <><Costs org={org} can={can} onUpdate={loadSession} /><AnomalyPanel /></> : pathname === "/security" || pathname.startsWith("/security/") ? <Security session={session} org={org} can={can} onUpdate={loadSession} /> : pathname === "/assistant-consent" ? <AssistantConsent /> : pathname === "/invite" ? <AcceptInvite onDone={loadSession} /> : <Empty title="This page is unavailable" action={<Link className="button primary" href="/">Back to Feed</Link>}>Choose a page from your workspace navigation.</Empty>}
+      </main>
   </div>;
 }
 
@@ -226,18 +247,7 @@ function ErpnextHandoff({ id, organizationId, organizationName, canAuthorize }: 
   </div></main>;
 }
 
-function Home({ session, org }: { session: Session; org: Organization | null }) {
-  const tasks = useResource<{ automations: Automation[] }>("/v1/automations"); const approvals = useResource<{ approvals: Approval[] }>("/v1/approvals"); const spending = useResource<Spending>("/v1/billing/usage"); const activity = useResource<{ events: AuditEvent[] }>("/v1/audit/events?limit=5");
-  const rows = tasks.data?.automations || []; const running = rows.filter(a => a.status === "active").length; const trials = rows.filter(a => a.status.startsWith("trial_")).length;
-  return <><PageTitle eyebrow="BUSINESS PULSE" title={`A clearer view. A calmer day.`} description={`Welcome back, ${session.user.display_name.split(" ")[0]}. Here’s what’s happening at ${org?.name}.`} action={<Link className="button primary" href="/explore"><Icon name="plus" size={17} /> New automation</Link>} /><ErrorBox error={tasks.error} retry={tasks.load} />
-    <div className="stat-grid"><Stat label="Active automations" value={tasks.loading ? "—" : String(running)} icon="layers" note={`${rows.length} total in your workspace`} /><Stat label="Needs your approval" value={approvals.loading || approvals.error ? "—" : String(approvals.data?.approvals.length || 0)} icon="shield" note="Your decisions keep work moving" accent /><Stat label="Trial automations" value={tasks.loading ? "—" : String(trials)} icon="spark" note="Learning before taking action" /><Stat label="Usage this month" value={spending.data ? money(spending.data.total_usd) : "—"} icon="money" note={spending.data?.monthly_budget_usd ? `${money(spending.data.monthly_budget_usd)} monthly budget` : "Recorded usage, before provider reconciliation"} /></div>
-    {!rows.length && !tasks.loading ? <section className="welcome-hero"><div><span className="hero-tag"><Icon name="spark" size={14} /> A LITTLE LESS ON YOUR PLATE</span><h2>Give the routine<br />a better rhythm.</h2><p>From incoming orders to everyday follow-ups, find an automation that fits your business. Start in shadow mode and see the work before it acts.</p><Link className="button primary" href="/explore">Find your first automation<Icon name="arrow" size={17} /></Link><span className="hero-note"><Icon name="shield" size={14} /> You choose what runs. You stay in control.</span></div><div className="workflow-art" aria-hidden="true"><div className="art-dot-grid" /><div className="art-card card-in"><span className="art-icon"><Icon name="mail" /></span><span><strong>Incoming request</strong><small>Email · message · call</small></span></div><div className="art-connector" /><div className="art-card card-core"><span className="art-icon"><Icon name="spark" /></span><span><strong>Gluons workflow</strong><small>Your rules, applied</small></span><Icon name="check" size={16} /></div><div className="art-connector short" /><div className="art-card card-out"><span className="art-icon"><Icon name="shield" /></span><span><strong>Ready for your review</strong><small>Evidence at every step</small></span></div><span className="art-pill"><span className="status-dot" /> Built around your business</span></div></section> : <Panel title="Your automations" meta={<Link href="/automations" className="text-button">View all<Icon name="arrow" size={15} /></Link>}>{tasks.loading ? <Loading /> : <AutomationList rows={rows.slice(0, 5)} />}</Panel>}
-    <div className="home-bottom"><Panel title="Your next steps" meta={<span className="subtle">Make it yours</span>}><div className="setup-list"><SetupStep number="01" title="Your business, connected" text="Authorize your tools through their secure provider sign-in." href="/connections" icon="link" /><SetupStep number="02" title="Find the right workflow" text="Explore the catalog and inspect each skill’s prerequisites." href="/explore" icon="grid" /><SetupStep number="03" title="See the proof first" text="Run a shadow trial before approving any external action." href="/automations" icon="shield" /></div></Panel><Panel title="Recent activity" meta={<Link className="text-button" href="/activity">View history<Icon name="arrow" size={15} /></Link>}>{activity.data?.events.length ? <div className="activity-list">{activity.data.events.map(e => <div className="activity-item" key={e.seq}><span className="activity-symbol"><Icon name={e.category === "permission" ? "shield" : "layers"} size={16} /></span><div><strong>{human(e.event_type)}</strong><small>{date(e.created_at)}</small></div></div>)}</div> : <Empty icon="clock" title="Your story starts here">Workspace events and decisions will appear here as you work.</Empty>}</Panel></div>
-  </>;
-}
 function Stat({ label, value, icon, note, accent }: { label: string; value: string; icon: string; note: string; accent?: boolean }) { return <div className={`stat ${accent ? "stat-accent" : ""}`}><div className="stat-top"><span>{label}</span><Icon name={icon} size={18} /></div><strong>{value}</strong><small>{note}</small></div>; }
-function SetupStep({ number, title, text, href, icon }: { number: string; title: string; text: string; href: string; icon: string }) { return <Link className="setup-step" href={href}><span className="step-number">{number}</span><div><strong>{title}</strong><p>{text}</p></div><Icon name={icon} size={18} /></Link>; }
-
 function Automations() {
   const { data, error, loading, load } = useResource<{ automations: Automation[] }>("/v1/automations"); const [filter, setFilter] = useState("all"); const rows = (data?.automations || []).filter(a => filter === "all" || a.status === filter || (filter === "trial" && a.status.startsWith("trial_")));
   return <><PageTitle title="Work that keeps moving." description="Persistent workflows, clear controls and a record of every action." action={<Link href="/explore" className="button primary"><Icon name="plus" size={17} />New automation</Link>} /><div className="tabs" role="group" aria-label="Filter automations">{["all", "active", "trial", "paused", "cancelled"].map(s => <button className={filter === s ? "selected" : ""} key={s} onClick={() => setFilter(s)}>{s === "all" ? "All automations" : human(s)}</button>)}</div><ErrorBox error={error} retry={load} /><Panel>{loading ? <Loading /> : rows.length ? <AutomationList rows={rows} /> : <Empty title="No automations here yet" action={<Link href="/explore" className="button primary">Explore skills<Icon name="arrow" size={16} /></Link>}>Find the right skill, review what it needs and start a bounded trial.</Empty>}</Panel></>;

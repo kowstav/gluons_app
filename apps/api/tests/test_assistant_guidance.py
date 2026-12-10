@@ -14,6 +14,7 @@ from test_mcp_tools_contract import mcp_url as mcp_url
 
 def test_assistants_can_read_guides_with_existing_tools_and_no_business_mutation(mcp_url, world):
     expected_tools = {
+        "first_request": ("discover_automations", "inspect_automation", "create_automation", "start_trial", "get_task_evidence"),
         "start_business": ("start_workflow_setup", "answer_workflow_setup", "link_workflow_draft"),
         "delegate_workflow": ("prepare_workflow_gmail", "prepare_workflow_gmail_intake", "inspect_automation", "submit_service_dispatch_trial_case"),
         "run_and_combine": ("start_trial", "configure_trial_handoff", "policy_request_activation"),

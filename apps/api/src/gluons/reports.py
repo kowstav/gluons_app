@@ -35,7 +35,15 @@ def operational(principal: Principal, *, period_days: int = 30) -> dict[str, Any
     period_days = max(1, min(period_days, 366))
     since = utcnow() - timedelta(days=period_days)
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        statuses = dict(session.execute(select(Run.status, func.count()).where(Run.created_at >= since).group_by(Run.status)).all())
+        day = func.date_trunc("day", func.timezone("UTC", Run.created_at))
+        runs = session.execute(select(day, Run.status, func.count()).where(
+            Run.created_at >= since).group_by(day, Run.status).order_by(day)).all()
+        statuses: dict[str, int] = {}
+        days: dict[str, int] = {}
+        for timestamp, status, count in runs:
+            date = timestamp.date().isoformat()
+            days[date] = days.get(date, 0) + count
+            statuses[status] = statuses.get(status, 0) + count
         environments = dict(session.execute(select(ActionReceipt.environment, func.count()).where(
             ActionReceipt.created_at >= since, ActionReceipt.verified.is_(True)).group_by(ActionReceipt.environment)).all())
         cost = session.execute(select(UsageEvent.cost_basis, func.sum(UsageEvent.cost_usd)).where(
@@ -43,7 +51,7 @@ def operational(principal: Principal, *, period_days: int = 30) -> dict[str, Any
         total = sum(statuses.values())
         failed = statuses.get("failed", 0) + statuses.get("reconciliation_required", 0)
         return {"period_days": period_days, "period_start": since.isoformat(), "basis": "measured_database_records",
-                "run_counts": statuses, "verified_actions_by_environment": environments,
+                "run_counts": statuses, "daily_runs_utc": days, "verified_actions_by_environment": environments,
                 "denominators": {"runs": total, "verified_actions": sum(environments.values())},
                 "failure_rate": {"failed_runs": failed, "of_runs": total, "rate": round(failed / total, 6) if total else None},
                 "costs_usd_by_basis": {basis: str(amount) for basis, amount in cost},
