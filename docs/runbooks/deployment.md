@@ -40,13 +40,77 @@ In Iowa at published list prices, `db-f1-micro` with 10 GiB of SSD comes to abou
 
 Keep the fictional ERPNext site disposable on GitHub. A later live pilot can connect the business's own ERPNext or use a separately budgeted persistent ERPNext deployment. Retain backups, use owner approval for every ERPNext draft, and verify readback before marking an action complete.
 
+### Bootstrap the separate production pilot from Cloud Shell
+
+Open Google Cloud Shell as the Google account that can create the project and link the credited billing account. An organization-managed account needs Project Creator at the chosen parent if it does not already have project creation permission. Choose a globally unique project ID. These commands assume a project outside a Google Cloud organization. For an organization-owned project, add the approved `--folder` or `--organization` to `gcloud projects create`. The person linking billing needs Project Owner or Project Billing Manager on this project and Billing Account User or Billing Account Administrator on the selected billing account. The account running the budget command also needs Billing Account Costs Manager or Billing Account Administrator on that billing account. [Project creation](https://docs.cloud.google.com/sdk/gcloud/reference/projects/create) · [Billing permissions](https://docs.cloud.google.com/billing/docs/how-to/modify-project)
+
+Confirm the active account and choose the billing account with the available credits. Run the bootstrap block once using the same shell. It creates the separate project and its private Terraform state bucket, and sets a production-only ₹700 alert on an INR billing account. The alert counts usage before credits and can arrive after charges accrue. Check combined staging and production usage against the ₹900 total ceiling before advanced provisioning. [Budget CLI](https://docs.cloud.google.com/sdk/gcloud/reference/billing/budgets/create) · [Budget behavior](https://docs.cloud.google.com/billing/docs/how-to/budgets) · [Terraform GCS backend](https://developer.hashicorp.com/terraform/language/backend/gcs)
+
+```bash
+gcloud auth list --filter='status:ACTIVE' --format='value(account)'
+gcloud billing accounts list --filter='open=true' --format='table(name,displayName)'
+
+read -rp 'New production project ID (gluons-prod-...): ' PROD_PROJECT
+read -rp 'Credited billing account ID (without billingAccounts/): ' PROD_BILLING
+PROD_REGION=us-central1
+PROD_STATE="${PROD_PROJECT}-tfstate"
+
+(
+  set -euo pipefail
+  [[ "$PROD_PROJECT" =~ ^gluons-prod-[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#PROD_PROJECT} -le 30 ]]
+  [[ "$PROD_BILLING" =~ ^[A-Za-z0-9]{6}(-[A-Za-z0-9]{6}){2}$ ]]
+
+  gcloud projects create "$PROD_PROJECT" --name='Gluons Production' --labels=app=gluons,environment=production
+  gcloud billing projects link "$PROD_PROJECT" --billing-account="$PROD_BILLING"
+  gcloud services enable cloudresourcemanager.googleapis.com billingbudgets.googleapis.com \
+    --project="$PROD_PROJECT"
+  PROD_NUMBER=$(gcloud projects describe "$PROD_PROJECT" --format='value(projectNumber)')
+
+  gcloud billing budgets create --project="$PROD_PROJECT" --billing-account="$PROD_BILLING" \
+    --display-name='Gluons production pilot' --filter-projects="projects/$PROD_NUMBER" \
+    --budget-amount=700INR --credit-types-treatment=exclude-all-credits \
+    --threshold-rule=percent=0.50 --threshold-rule=percent=0.85 --threshold-rule=percent=1.00
+
+  gcloud storage buckets create "gs://$PROD_STATE" --project="$PROD_PROJECT" --location="$PROD_REGION" \
+    --uniform-bucket-level-access --public-access-prevention
+  gcloud storage buckets update "gs://$PROD_STATE" --project="$PROD_PROJECT" --versioning
+
+  gcloud billing projects describe "$PROD_PROJECT" --format='value(billingEnabled)'
+  printf 'Project ID: %s\nProject number: %s\nRegion: %s\nState bucket: gs://%s\n' \
+    "$PROD_PROJECT" "$PROD_NUMBER" "$PROD_REGION" "$PROD_STATE"
+)
+```
+
+If a command fails after project creation, correct the error and resume at the failed command using the same project ID. Check the billing account currency if Google rejects `700INR`. Review any replacement alert amount against the ₹900 total ceiling. Share the printed project ID, project number, region and bucket with the release operator. The billing account ID and any credentials can stay in Cloud Shell.
+
+Use the owner’s Cloud Shell credentials for Terraform. Install Terraform 1.9 or later in the 1.x series if `terraform version` fails. In a fresh clone, prepare a plan for the private pilot with services, database activation and worker wake disabled. Stop for cost and resource review after the plan. The foundation apply creates billable resources even with these settings. [Cloud Shell changes](https://docs.cloud.google.com/shell/docs/release-notes) · [Terraform installation](https://developer.hashicorp.com/terraform/install) · [Cloud Shell Terraform authentication](https://docs.cloud.google.com/docs/terraform/authentication)
+
+```bash
+(
+  set -euo pipefail
+  : "${PROD_PROJECT:?Run the bootstrap block first}"
+  git clone --single-branch --branch main https://github.com/kowstav/gluons_app.git gluons-production-plan
+  cd gluons-production-plan
+  git rev-parse HEAD
+  terraform -chdir=infra/terraform/environments/prod init -backend-config="bucket=$PROD_STATE"
+  terraform -chdir=infra/terraform/environments/prod plan -out=foundation.tfplan \
+    -var="project_id=$PROD_PROJECT" -var="region=$PROD_REGION" \
+    -var='private_pilot=true' -var='deploy_services=false' -var='pilot_database_running=false' \
+    -var='worker_wake_enabled=false' -var='github_repository=kowstav/gluons_app'
+)
+```
+
+The approved Terraform apply creates `gluons-deployer` and the GitHub OIDC pool. It binds the deployer to `kowstav/gluons_app`, `main`, the `production` environment and the manual release workflow. The deployer receives repository-scoped Artifact Registry write access, named Cloud Run deployment permissions and permission to act as the named workload accounts. Keep human project and billing access with the owner. Use separate production Secret Manager versions for database credentials, the signing key, SMTP and the Gmail OAuth client. Provide GitHub only the non-secret production environment variables from the `gluons` output and the configured project and region. [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) · [GitHub deployment variables](../../.github/workflows/deploy-environment.yml)
+
+The first service rollout needs scanned production-specific API and web image digests. The current images-only input targets staging. Prepare a reviewed GitHub production image publication step before the first service apply, then fill the `production` environment variables from the foundation outputs and check the actual HTTPS origins. Use the protected canary workflow after staging acceptance.
+
 ### Production promotion
 
 Dispatch `Deploy` from `main` after its exact commit passes push CI. Both application images are scanned before migrations. Keep migrations compatible with the current release, especially while the canary sends traffic to old and new code. Set up at least one required reviewer in the GitHub `production` environment before requesting a promotion. The workflow checks that this rule exists before staging starts for that promotion. GitHub enforces the review when the production job starts.
 
 Set the production project and public origins on the protected GitHub environment. The production job compares these with the staging target from the same release run before authenticating to Google Cloud. It requires a distinct project and distinct API and web hosts. Migrations, skill synchronization and rollout use the checked project explicitly.
 
-The rollout checks each exact candidate revision's `Ready` and `ContainerReady` conditions before shifting traffic. A revision with no traffic can be reported as `Retired` while the service still points to the previous serving revision. Staging then shifts all traffic to the candidates and checks the API and web public routes. Verify assistant OAuth, owner sign-in mail, worker wake and recovery, and restore separately in staging. On explicit production confirmation and environment approval, the workflow shifts 10% to the named candidate revisions. Public smoke checks on a mixed traffic split can confirm that the public routes still answer. Candidate-specific telemetry and workflow evidence are required before authorizing a further traffic change.
+The rollout checks each exact candidate revision's `Ready` and `ContainerReady` conditions before shifting traffic. A revision with no traffic can be reported as `Retired` while the service still points to the previous serving revision. Staging then shifts all traffic to the candidates. The public smoke check requires healthy API readiness and HTTP 200 on Feed, Live and Insights. The signed-out session endpoint must return HTTP 401 on the API and also through the web proxy when it is enabled. Verify assistant OAuth, owner sign-in mail, worker wake and recovery, and restore separately in staging. On explicit production confirmation and environment approval, the workflow shifts 10% to the named candidate revisions. Public smoke checks on a mixed traffic split can confirm that the public routes still answer. Candidate-specific telemetry and workflow evidence are required before authorizing a further traffic change.
 
 After a successful canary, use the revision names in the workflow log for an explicitly authorized promotion. Confirm that they are still the intended revisions and check their error, latency, worker, and receipt metrics. For each service, promote by exact name with `gcloud run services update-traffic SERVICE --project PROJECT --region REGION --to-revisions REVISION=100`. Keep the previous splits from the workflow log for recovery.
 

@@ -476,3 +476,79 @@ def test_connectors_and_commerce_error_attribution_and_mcp_schema(world: World, 
     with public_tx():
         assert oauth_service.resource() is not None
     assert connection_health.REAUTH_CODES
+
+
+def test_gmail_concurrent_refresh_reuses_refreshed_token(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    with tenant_tx(world.tenant_id, world.user_id) as session:
+        cred_ref = vault.store(
+            session,
+            world.tenant_id,
+            "gmail",
+            {"access_token": "expired-token", "refresh_token": "refresh-tok", "expires_in": 3600},
+        )
+        conn = Connection(
+            id=new_id("con"),
+            tenant_id=world.tenant_id,
+            provider="gmail",
+            external_account_id="sub-concurrent-1",
+            account_display="owner@example.com",
+            status="connected",
+            granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"],
+            credential_ref=cred_ref,
+            token_expires_at=utcnow() - timedelta(minutes=5),
+            created_by=world.user_id,
+        )
+        session.add(conn)
+        conn_id = conn.id
+
+    refresh_entered = threading.Event()
+    allow_refresh_finish = threading.Event()
+    refresh_calls: list[str] = []
+
+    def fake_refresh(credential: dict) -> dict:
+        refresh_calls.append(credential["access_token"])
+        refresh_entered.set()
+        assert allow_refresh_finish.wait(timeout=5)
+        return {"access_token": "fresh-token", "refresh_token": "refresh-tok", "expires_in": 3600}
+
+    monkeypatch.setattr(google, "refresh", fake_refresh)
+
+    results: dict[str, dict] = {}
+    errors: list[BaseException] = []
+
+    def worker_one() -> None:
+        try:
+            with tenant_tx(world.tenant_id, world.user_id) as session:
+                row = session.get(Connection, conn_id)
+                results["t1"] = connection_service.get_credential(session, world.tenant_id, row)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def worker_two() -> None:
+        try:
+            with tenant_tx(world.tenant_id, world.user_id) as session:
+                # Stale pre-refresh ORM snapshot before acquiring the FOR UPDATE row lock.
+                row = session.get(Connection, conn_id)
+                assert refresh_entered.wait(timeout=5)
+                t2_waiting_timer = threading.Timer(0.15, allow_refresh_finish.set)
+                t2_waiting_timer.start()
+                try:
+                    results["t2"] = connection_service.get_credential(session, world.tenant_id, row)
+                finally:
+                    t2_waiting_timer.cancel()
+        except BaseException as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker_one)
+    t2 = threading.Thread(target=worker_two)
+    t1.start()
+    t2.start()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+
+    assert not errors
+    assert refresh_calls == ["expired-token"]
+    assert results["t1"]["access_token"] == "fresh-token"
+    assert results["t2"]["access_token"] == "fresh-token"

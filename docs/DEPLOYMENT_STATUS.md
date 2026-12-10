@@ -1,5 +1,21 @@
 # Deployment status
 
+## Redesigned workspace staging preview on December 10, 2026
+
+The owner approved a bounded preview within the ₹900 staging cap. The window began at 17:05 IST with a shutdown request scheduled for 17:45 and a 17:50 deadline. GitHub built and scanned `4c1b226`. Staging promoted the exact API and web image digests on all five Cloud Run services and kept the prior traffic splits for rollback. The release reused the existing schema and skill records. [Exact main CI](https://github.com/kowstav/gluons_app/actions/runs/48532728904) · [Image publication and scans](https://github.com/kowstav/gluons_app/actions/runs/48536889042)
+
+The hosted API health route and Feed, Live and Insights returned HTTP 200. The published web stylesheet contained the new workspace, notification cards, reporting layout and Advanced controls. The synthetic Gmail return reached the authenticated web proxy. The recurring worker schedule stayed paused.
+
+Staging became ready at 17:14:34 IST. The authenticated ChatGPT connection returned the seven-day operational report with daily run counts, created a fictional inventory draft, saved its $0 ceiling and started a shadow trial. A separate task read confirmed the saved limit and trial state. Chat also persisted seven fictional Gmail intake answers and returned the focused read-only owner link without granting operating authority. The owner received both preview paths. GitHub separately verified one approved fictional draft against disposable upstream ERPNext with independent readback and rejection after revoking the writer. [ERPNext sandbox](https://github.com/kowstav/gluons_app/actions/runs/48538494079)
+
+A separate $0 inventory shadow trial used explicit fictional reorder rules and a synthetic stock snapshot. Gluons recorded one queued run and the authenticated daily report included it. The sample automation was paused with zero actions in flight. The recurring worker remained paused, so the sample gives Insights a recorded run without provider execution.
+
+The Live preview fixture was paused at the end of the window. Gluons reported zero actions in flight and a separate task read confirmed the paused state. Authenticated browser acceptance remains pending. The last chat readback showed the Gmail setup still waiting for the owner to connect a test mailbox. Exact-label approval and intake verification remain open.
+
+The watchdog completed database shutdown at 17:45:59 IST. A separate Google Cloud inspection confirmed Cloud SQL activation policy `NEVER` and the recurring worker schedule `PAUSED`. The tagged redesign revisions remain deployed for the next approved window. This rehearsal did not verify the final billed amount.
+
+The standard release smoke test now checks Feed, Live, Insights and the signed-out session boundary, including the same-origin web proxy. Existing rollback handles a failed check. GitHub passed the merged release guard on main. [Release smoke checks](https://github.com/kowstav/gluons_app/pull/75) · [Main CI](https://github.com/kowstav/gluons_app/actions/runs/48542647102)
+
 ## Protected production environment on December 10, 2026
 
 GitHub has a `production` deployment environment with `kowstav`, the repository owner, as its required reviewer. A branch rule restricts deployment to `main`. The environment has no cloud target variables yet. The deployment workflow checks that production uses a different Google Cloud project and different public hosts from the staging job in the same release before it authenticates to Google Cloud. Provisioning and a supervised production canary still require an approved project and resource plan.
