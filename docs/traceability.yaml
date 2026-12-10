@@ -16,6 +16,7 @@
   - apps/api/src/gluons/authz.py
   tests:
   - apps/api/tests/test_core_identity.py
+  - apps/api/tests/test_platform_hardening.py
 - id: ID-03
   source: doc13
   requirement: Email verification
@@ -41,6 +42,7 @@
   tests:
   - apps/api/tests/test_core_identity.py
   - apps/api/tests/test_security_hardening.py
+  - apps/api/tests/test_platform_hardening.py
 - id: ID-05
   source: doc14
   requirement: Session listing and revocation
