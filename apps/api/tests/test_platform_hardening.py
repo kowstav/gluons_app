@@ -1,6 +1,8 @@
 """Regressions found in the December 10 production-readiness audit."""
 from __future__ import annotations
 
+import base64
+import secrets
 from datetime import timedelta
 
 import pyotp
@@ -226,7 +228,7 @@ def test_hosted_environments_refuse_file_mail():
     from gluons.config import Settings, validate_for_environment
 
     hosted = {"env": "production", "kms_key_name": "k", "public_api_url": "https://api.x", "public_web_url": "https://x",
-              "signing_key_b64": "c2lnbmluZy1rZXktMzItYnl0ZXMtbG9uZy14eHh4eHg="}
+              "signing_key_b64": base64.b64encode(secrets.token_bytes(32)).decode()}
     with pytest.raises(RuntimeError, match="GLUONS_MAIL_TRANSPORT must be smtp"):
         validate_for_environment(Settings(_env_file=None, mail_transport="file", **hosted))
     validate_for_environment(Settings(_env_file=None, mail_transport="smtp", **hosted))

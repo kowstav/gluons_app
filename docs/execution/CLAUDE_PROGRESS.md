@@ -23,6 +23,7 @@ Backend and platform production-readiness: audit the API, worker, policy, gatewa
 |---|---|---|
 | `docs/execution/CLAUDE_PROGRESS.md` | This log | Done |
 | `docs/TEST_RESULTS.md` | Dated entry for this round | Done |
+| `apps/api/tests/conftest.py`, `.gitleaksignore` | PR #77 CI fixes: keep rate limits off after a settings reload; reviewed ignore for the synthetic key in commit `605009e` | Done |
 | `apps/api/src/gluons/db/session.py` | Pin every database session to UTC | Done, tested |
 | `apps/api/src/gluons/identity.py` | Member management: tenant-bound ids, role validation, owner-only approval authority | Done, tested |
 | `apps/api/src/gluons/api/routes/organizations.py` | Validate timezone and country on create/update | Done, tested |
@@ -59,6 +60,7 @@ Backend and platform production-readiness: audit the API, worker, policy, gatewa
 | Dec 10 | Invitation management | Pending invitations could not be listed or cancelled (valid for 7 days). Added `GET /v1/organizations/current/invitations` and `DELETE /v1/organizations/current/invitations/{id}`; tenant-bound, audited, and an admin cannot cancel an approver or owner invitation (ADR-043) |
 | Dec 10 | Final full backend suite on the rebased work (`GLUONS_TEST_CLUSTER=claude-readiness`, embedded PostgreSQL as the restricted role) | **939 passed**, 0 failed, 0 skipped. Ruff clean; traceability 86 requirements, 0 problems |
 | Dec 10 | Playwright (desktop Chromium and Pixel 7) against the real API | First start timed out: `.pgdata/web-e2e` was recovering from an unclean November 21 shutdown (finding 9). Rerun: **17 passed, 1 failed**. Desktop `Feed groups updates…` showed an empty Feed after Refresh; it passed 4 of 4 repeats and on mobile (finding 8) |
+| Dec 10 | PR #77 CI | Two checks failed. **Secret scan:** gitleaks flagged the base64 signing-key test phrase in `test_platform_hardening.py` (same synthetic fixture already ignored for `test_core_identity.py`); the test now generates its key, and `.gitleaksignore` lists the reviewed finding in commit `605009e`, which cannot be rewritten without a force-push. **Python tests:** 4 failures (`429 RATE_LIMITED`, missing `csrf_token`). Root cause: `test_model_gateway.py` clears the settings cache, and the rebuilt settings re-enabled rate limits for every later test file; the new file's sign-ins then exceeded the shared test-client limit on CI's faster runner. `conftest.py` now disables limits through `GLUONS_RATE_LIMITS_ENABLED`, so a reload keeps them off. A check fails without the fix and passes with it; the seven affected files pass together locally |
 
 ## Findings for web owners
 
