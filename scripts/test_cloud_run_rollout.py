@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import cloud_run_rollout as rollout
@@ -53,6 +56,41 @@ class CloudRun:
 
 
 class RolloutTest(unittest.TestCase):
+    def test_target_check_requires_no_traffic_percentage_or_cloud_authentication(self) -> None:
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "github-output"
+            staging = {
+                "DEPLOY_ENVIRONMENT": "staging",
+                "PROJECT_ID": "gluons-staging",
+                "REGION": "us-central1",
+                "PREFIX": "gluons-staging",
+                "PUBLIC_API_URL": "https://api-stage.run.app",
+                "PUBLIC_WEB_URL": "https://web-stage.run.app",
+                "GITHUB_OUTPUT": str(output),
+            }
+            with (
+                patch.dict(os.environ, staging, clear=True),
+                patch.object(rollout.sys, "argv", ["cloud_run_rollout.py", "--check-target"]),
+                patch.object(rollout.subprocess, "run") as run,
+            ):
+                rollout.main()
+                stage_target = output.read_text(encoding="utf-8").removeprefix("target=").strip()
+                production = {
+                    "DEPLOY_ENVIRONMENT": "production",
+                    "PROJECT_ID": "gluons-production",
+                    "PREFIX": "gluons-production",
+                    "PUBLIC_API_URL": "https://api-prod.run.app",
+                    "PUBLIC_WEB_URL": "https://web-prod.run.app",
+                    "STAGING_TARGET": stage_target,
+                }
+                with patch.dict(os.environ, production):
+                    rollout.main()
+                run.assert_not_called()
+
+            targets = [json.loads(line.removeprefix("target="))
+                       for line in output.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([target["project"] for target in targets], ["gluons-staging", "gluons-production"])
+
     def test_redesign_smoke_checks_pages_and_the_signed_out_proxy_boundary(self) -> None:
         api = "https://api-prod.run.app"
         web = "https://web-prod.run.app"
