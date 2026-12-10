@@ -13,7 +13,7 @@ from conftest import REPO_ROOT
 
 # The last revision before the business engine. Downgrading to it removes every table it added.
 BEFORE_ENGINE = "0021_alert_routing"
-ENGINE_TABLES = ("discovery_sessions",)
+ENGINE_TABLES = ("discovery_sessions", "provider_webhook_endpoints", "provider_webhook_events")
 
 
 def _alembic(url: str, *args: str) -> None:

@@ -78,8 +78,8 @@ def _connection_health(job: Job, worker_id: str) -> None:
 
 @handler("housekeeping.purge")
 def _housekeeping(job: Job, worker_id: str) -> None:
-    """Rows anyone can create without signing in, and ended sign-ins past their retention."""
-    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, ratelimit
+    """Rows anyone can create without signing in, ended sign-ins and provider webhook data past their retention."""
+    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, provider_webhooks, ratelimit
     from gluons.commerce.install import purge_stale as purge_installs
     from gluons.oauth.service import purge_stale as purge_oauth
     purge_oauth()
@@ -89,6 +89,7 @@ def _housekeeping(job: Job, worker_id: str) -> None:
     passkey_sign_in.purge_expired()
     ratelimit.purge()
     identity.purge_ended()
+    provider_webhooks.purge_expired()
 
 
 @handler("organizations.purge")
@@ -272,6 +273,7 @@ PERIODIC: dict[str, int] = {"approvals.expire": 60, "reconcile.sweep": 300, "out
 
 # Register analytics periodic handlers (`trials.expire`, `reports.anomalies`) on worker startup.
 import gluons.analytics_jobs as _analytics_jobs  # noqa: E402, F401
+import gluons.provider_webhook_jobs as _provider_webhook_jobs  # noqa: E402, F401
 
 
 def scheduler_tick() -> None:

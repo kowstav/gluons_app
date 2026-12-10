@@ -56,6 +56,24 @@ body hash), and on re-reading provider state before acting.
   token and refresh at `https://api.cal.com/v2/auth/oauth2/token`. Access tokens last 60 minutes
   and refresh tokens one year. ([OAuth](https://cal.com/docs/api-reference/v2/oauth))
 
+## Webhook event identity (checked 2026-12-10)
+
+Gluons reads an event's id and type only from the signed body. Headers outside the signature are
+not trusted for identity or routing.
+
+| Provider | Event id | Event type | Notes |
+|---|---|---|---|
+| Stripe | body `id` (`evt_…`) | body `type` | Event objects carry `pending_webhooks`, which can change between deliveries, so a redelivery may differ byte for byte |
+| Paddle | body `event_id` | body `event_type` | |
+| Lemon Squeezy | none: body hash | body `meta.event_name` | `X-Event-Name` repeats the name but is not signed ([webhook requests](https://docs.lemonsqueezy.com/help/webhooks/webhook-requests)) |
+| Razorpay | none used: body hash | body `event` | `x-razorpay-event-id` is unique per event but not signed; at-least-once delivery, retries for 24 hours ([best practices](https://razorpay.com/docs/webhooks/best-practices)) |
+| Cal.com | none: body hash | body `triggerEvent` | |
+| Klaviyo | none: body hash | `data[0].type` | `Klaviyo-Webhook-Id` identifies the webhook subscription, not a delivery, and should match the body's webhook id ([system webhooks](https://developers.klaviyo.com/en/docs/working_with_system_webhooks)) |
+
+Schemes without a signed timestamp (Lemon Squeezy, Razorpay, Cal.com, Klaviyo as implemented) rely
+on the stored event key for replay protection, which lasts as long as the event is retained
+(180 days).
+
 ## Adapter rules implemented
 
 HTTPS base URLs only; relative paths matching a strict pattern with no `..`, `//`, query or

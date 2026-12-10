@@ -103,6 +103,14 @@ def create(
             seconds = trigger.get("seconds", 3600)
             if type(seconds) is not int or seconds < 1:
                 raise validation_failed("Interval trigger seconds must be a positive integer.")
+        if trigger.get("kind") == "provider_event":
+            from gluons.providers import webhooks
+            events = trigger.get("event_types")
+            if webhooks.get(str(trigger.get("provider"))) is None:
+                raise validation_failed("Provider event triggers need a provider that sends verified webhooks.")
+            if (not isinstance(events, list) or not 1 <= len(events) <= 50
+                    or not all(isinstance(e, str) and 1 <= len(e) <= 120 for e in events)):
+                raise validation_failed("Provider event triggers need a list of event types.")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         return serialize(create_in_session(session, principal, skill_id=skill_id, name=name, plan_id=plan_id, config=config,
                                            monthly_budget_usd=monthly_budget_usd, trigger=trigger))

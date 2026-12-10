@@ -1293,6 +1293,66 @@ class SupplierQuote(Base):
 
 # Tables created by the first schema migration. Migrations 0002 and 0007 secure exactly
 # these; a table added later is secured by the migration that creates it.
+
+class ProviderWebhookEndpoint(Base):
+    """A per-business webhook URL for one provider connection. Its id is the URL's routing hint.
+
+    The signing secret lives in the vault. The endpoint never authorizes anything: a delivery
+    must still verify against that secret before it is parsed or recorded.
+    """
+
+    __tablename__ = "provider_webhook_endpoints"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    tenant_id: Mapped[str] = _tenant()
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("connections.id"), nullable=False, index=True)
+    environment: Mapped[str] = mapped_column(String(20), nullable=False)
+    secret_ref: Mapped[str | None] = mapped_column(String(40))
+    secret_source: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="active")
+    created_by: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    disabled_at: Mapped[datetime | None] = _ts()
+    last_event_at: Mapped[datetime | None] = _ts()
+    last_failure_at: Mapped[datetime | None] = _ts()
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+
+
+class ProviderWebhookEvent(Base):
+    """One verified provider delivery. The unique key makes redelivery and concurrent delivery harmless.
+
+    `payload` is kept only until the event reaches a terminal state (or its retention ends), so
+    customer details do not outlive the work that needed them. `summary` holds ids, statuses and
+    amounts only.
+    """
+
+    __tablename__ = "provider_webhook_events"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    tenant_id: Mapped[str] = _tenant()
+    endpoint_id: Mapped[str] = mapped_column(ForeignKey("provider_webhook_endpoints.id"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    connection_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    environment: Mapped[str] = mapped_column(String(20), nullable=False)
+    external_event_id: Mapped[str] = mapped_column(String(300), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    signature_scheme: Mapped[str] = mapped_column(String(40), nullable=False)
+    payload: Mapped[dict | None] = mapped_column(JSONB)
+    summary: Mapped[dict] = _json()
+    status: Mapped[str] = mapped_column(String(30), nullable=False, server_default="received")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(String(200))
+    dispatched: Mapped[list] = _json("[]")
+    readback: Mapped[dict] = _json()
+    received_at: Mapped[datetime] = _created()
+    processed_at: Mapped[datetime | None] = _ts()
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "provider", "external_event_id", name="uq_provider_webhook_event"),
+        Index("ix_provider_webhook_events_status", "tenant_id", "status"),
+    )
+
+
 INITIAL_TENANT_TABLES: tuple[str, ...] = (
     "memberships",
     "invitations",
@@ -1336,4 +1396,5 @@ INITIAL_TENANT_TABLES: tuple[str, ...] = (
     "supplier_quotes",
 )
 # Every table that row level security must cover. A test asserts this list is complete.
-TENANT_TABLES: tuple[str, ...] = (*INITIAL_TENANT_TABLES, "discovery_sessions")
+TENANT_TABLES: tuple[str, ...] = (*INITIAL_TENANT_TABLES, "discovery_sessions", "provider_webhook_endpoints",
+                                  "provider_webhook_events")

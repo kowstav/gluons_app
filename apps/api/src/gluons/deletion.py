@@ -165,7 +165,7 @@ def request_deletion(principal: Principal, *, confirm_name: str, export_acknowle
 # Leaf business content, deleted children first. Nothing kept points at these rows.
 PURGED = ("channel_messages", "channel_threads", "calls", "orders", "customers", "catalog_items", "knowledge_documents", "artifacts",
           "supplier_quotes", "suppliers", "launch_evidence", "discovery_sessions", "launch_plans", "trial_measurements", "trials", "step_runs",
-          "notifications", "incidents", "budget_holds", "api_idempotency", "provider_event_subscriptions", "connection_sessions",
+          "notifications", "incidents", "budget_holds", "api_idempotency", "provider_event_subscriptions", "provider_webhook_events", "provider_webhook_endpoints", "connection_sessions",
           "phone_routes", "connections", "oauth_tokens", "agent_bindings", "vault_secrets", "invitations", "assist_sessions")
 # Kept history points at these rows, so they stay with their content cleared.
 SCRUBBED = {"runs": ("input", "state", "outcome", "error"),

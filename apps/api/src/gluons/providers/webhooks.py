@@ -267,6 +267,8 @@ class WebhookSpec:
     instructions: str = ""
     platform_secret_setting: str | None = None
     notes: tuple[str, ...] = field(default_factory=tuple)
+    # Builds a provider-shaped delivery (payload, extra headers) for the offline simulator.
+    sample: Callable[[str, dict[str, Any]], tuple[dict[str, Any], dict[str, str]]] | None = None
 
 
 WEBHOOK_SPECS: dict[str, WebhookSpec] = {}
@@ -281,6 +283,7 @@ def register(spec: WebhookSpec) -> WebhookSpec:
 
 def get(provider: str) -> WebhookSpec | None:
     from gluons.connectors import load_all
+    from gluons.providers import webhook_specs  # noqa: F401  (registers the built-in specs)
 
     load_all()
     return WEBHOOK_SPECS.get(provider)
