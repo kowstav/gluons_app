@@ -37,7 +37,7 @@ recommended_providers:
   receive_payments: {primary: stripe, alternatives: [razorpay], why: "Deposits of 20-50% cut no-shows."}
 required_setup_areas: [bookings_and_scheduling, email_and_messages, receive_payments]
 question_chain_id: local_home_service
-skill_bundle: [home_service_dispatch, field_service_opportunity_detection, field_inspection_reports]
+skill_bundle: [home_service_dispatch, field_service_opportunity_detection, field_inspection_reports, local_service_dispatch_and_quote]
 automation_triggers:
   - id: daily_dispatch_plan
     skill: home_service_dispatch

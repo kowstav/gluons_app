@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, Field, model_validator
@@ -265,3 +265,183 @@ def allocate_box_bom_stock(case: BoxCycleCase, guardrails: Guardrails, now: date
     skipped = sum(s.state in ("skipped", "paused") for s in case.subscribers)
     return verdict.result(cycle_ref=case.cycle_ref, boxes=boxes, components_required=required, allocated=allocated,
                           shortages=shortages, skipped_or_paused=skipped, conserved=conserved)
+
+
+def _round(value: Decimal) -> int:
+    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _deposit_range(verdict: Verdict, guardrails: Guardrails, deposit_pct: int, label: str) -> None:
+    low, high = guardrails.deposit_pct_min, guardrails.deposit_pct_max
+    if (low is not None and deposit_pct < low) or (high is not None and deposit_pct > high):
+        verdict.block("deposit_out_of_range", f"{label}: a {deposit_pct}% deposit is outside the {low or 0}–{high or 100}% range.")
+
+
+class BookingReadback(Strict):
+    booking_ref: Ref
+    status: Literal["pending", "accepted", "cancelled", "rescheduled", "no_show"]
+    event_ref: Ref
+    start_at: AwareDatetime
+    source: Source
+
+
+class DepositReadback(Strict):
+    payment_ref: Ref
+    status: Literal["open", "paid", "expired", "failed", "refunded"]
+    amount_minor: Minor
+    currency: Currency
+    booking_ref: Ref | None = None
+    source: Source
+
+
+class BookingCase(Strict):
+    service: Label
+    currency: Currency
+    price_minor: Annotated[int, Field(strict=True, ge=1, le=10**12)]
+    deposit_pct: Annotated[int, Field(strict=True, ge=0, le=100)]
+    booking: BookingReadback
+    deposit: DepositReadback | None = None
+    scope_ref: Ref | None = None
+    scope_accepted: bool = False
+
+
+@rule("growth.reconcile_booking_deposit", BookingCase)
+def reconcile_booking_deposit(case: BookingCase, guardrails: Guardrails, now: datetime) -> dict:
+    """A booking counts as confirmed only when its own deposit is paid in full and read back from the provider."""
+    verdict = Verdict()
+    check_source(verdict, case.booking.source, max_age=timedelta(hours=1), now=now, readback=True)
+    verdict.checks += ["deposit_range", "deposit_link", "deposit_amount", "scope"]
+    _deposit_range(verdict, guardrails, case.deposit_pct, case.service)
+    expected = case.price_minor * case.deposit_pct // 100
+    deposit, booking = case.deposit, case.booking
+    if deposit is not None:
+        check_source(verdict, deposit.source, max_age=timedelta(hours=1), now=now, readback=True)
+    paid = deposit is not None and deposit.status == "paid"
+    if deposit is not None and deposit.booking_ref not in (None, booking.booking_ref):
+        verdict.block("deposit_booking_mismatch", "This deposit was paid for a different booking.")
+    if paid and (deposit.currency != case.currency or deposit.amount_minor != expected):
+        verdict.block("deposit_amount_mismatch", f"The deposit paid does not match the {expected} {case.currency} due.")
+    decision = "awaiting_deposit"
+    if booking.status in ("cancelled", "no_show"):
+        decision = "closed"
+        if paid:
+            verdict.flag("refund_decision_required", "A paid deposit on a cancelled booking needs a decision under your "
+                         "cancellation policy.")
+    elif expected == 0 or paid:
+        decision = "confirmed" if booking.status in ("accepted", "rescheduled") else "awaiting_acceptance"
+        if decision == "confirmed" and not case.scope_accepted:
+            verdict.flag("scope_not_confirmed", "The client has not accepted a written scope yet.")
+    elif booking.status in ("accepted", "rescheduled"):
+        decision = "hold"
+        verdict.block("booking_without_deposit", "This booking is accepted but its deposit is unpaid. Hold the slot "
+                      "or cancel it under your policy.")
+    return verdict.result(service=case.service, decision=decision, expected_deposit_minor=expected,
+                          balance_minor=case.price_minor - expected, currency=case.currency, payments_taken=0)
+
+
+class QuoteLine(Strict):
+    kind: Literal["labour", "materials", "callout", "other"]
+    description: Label
+    quantity: Annotated[Decimal, Field(gt=0, le=10_000)]
+    unit_minor: Minor
+
+
+class QuoteCase(Strict):
+    quote_ref: Ref
+    currency: Currency
+    lines: list[QuoteLine] = Field(min_length=1, max_length=50)
+    tax_pct: Annotated[Decimal, Field(ge=0, le=50)] = Decimal(0)
+    quoted_total_minor: Minor
+    deposit_pct: Annotated[int, Field(strict=True, ge=0, le=100)]
+    valid_until: AwareDatetime
+    job_status: Literal["quoted", "accepted", "completed"] = "quoted"
+    site_evidence_refs: list[Ref] = Field(default_factory=list, max_length=20)
+    completion_evidence_refs: list[Ref] = Field(default_factory=list, max_length=20)
+
+
+@rule("growth.check_service_quote_and_deposit", QuoteCase)
+def check_service_quote_and_deposit(case: QuoteCase, guardrails: Guardrails, now: datetime) -> dict:
+    """Recompute the quote from its lines, keep the deposit in range and invoice completed work only with evidence."""
+    verdict = Verdict()
+    verdict.checks += ["quote_arithmetic", "deposit_range", "quote_validity", "field_evidence"]
+    lines = [{"kind": x.kind, "description": x.description, "amount_minor": _round(x.quantity * x.unit_minor)} for x in case.lines]
+    subtotal = sum(x["amount_minor"] for x in lines)
+    tax = _round(Decimal(subtotal) * case.tax_pct / 100)
+    total = subtotal + tax
+    if total != case.quoted_total_minor:
+        verdict.block("quote_total_mismatch", f"The quote says {case.quoted_total_minor} but its lines add up to {total} "
+                      f"{case.currency}.")
+    _deposit_range(verdict, guardrails, case.deposit_pct, case.quote_ref)
+    if case.job_status == "quoted" and case.valid_until < now:
+        verdict.flag("quote_expired", "This quote has expired. Re-issue it before the customer accepts.")
+    if not case.site_evidence_refs:
+        verdict.flag("site_evidence_missing", "Attach site photos or notes that support this quote.")
+    if case.job_status == "completed" and not case.completion_evidence_refs:
+        verdict.block("completion_evidence_missing", "Attach completion photos or a signed job sheet before the final invoice.")
+    deposit = total * case.deposit_pct // 100
+    return verdict.result(quote_ref=case.quote_ref, lines=lines, subtotal_minor=subtotal, tax_minor=tax, total_minor=total,
+                          deposit_minor=deposit, balance_minor=total - deposit, currency=case.currency)
+
+
+class CycleSubscriber(Strict):
+    subscriber_ref: Ref
+    state: Literal["active", "skipped", "paused", "cancelled"]
+    payment_status: Literal["paid", "pending", "failed", "refunded", "not_charged"]
+    fulfilment_status: Literal["unfulfilled", "shipped", "delivered", "returned"]
+    consecutive_skips: Count = 0
+
+
+class CycleCase(Strict):
+    cycle_ref: Ref
+    ship_by: AwareDatetime
+    subscribers: list[CycleSubscriber] = Field(min_length=1, max_length=5000)
+    payment_source: Source
+    fulfilment_source: Source
+
+    @model_validator(mode="after")
+    def _unique(self) -> CycleCase:
+        if len({s.subscriber_ref for s in self.subscribers}) != len(self.subscribers):
+            raise ValueError("List each subscriber once.")
+        return self
+
+
+CHURN_SKIPS = 2
+LISTED = 50
+
+
+@rule("growth.reconcile_box_cycle", CycleCase)
+def reconcile_box_cycle(case: CycleCase, guardrails: Guardrails, now: datetime) -> dict:
+    """Match each box to its payment and shipment. Nothing ships unpaid and nobody pays for a skipped box."""
+    verdict = Verdict()
+    check_source(verdict, case.payment_source, max_age=timedelta(hours=24), now=now, readback=True)
+    check_source(verdict, case.fulfilment_source, max_age=timedelta(hours=24), now=now, readback=True)
+    verdict.checks += ["paid_before_ship", "skip_credit", "late_fulfilment", "churn_watch"]
+    groups: dict[str, list[str]] = {k: [] for k in ("ship", "hold_payment", "shipped_unpaid", "credit_due", "late", "churn_watch")}
+    for sub in case.subscribers:
+        shipped = sub.fulfilment_status in ("shipped", "delivered")
+        if shipped and sub.payment_status != "paid":
+            groups["shipped_unpaid"].append(sub.subscriber_ref)
+        if sub.state != "active" and sub.payment_status == "paid":
+            groups["credit_due"].append(sub.subscriber_ref)
+        if sub.state == "active" and not shipped and sub.fulfilment_status == "unfulfilled":
+            if sub.payment_status == "paid":
+                groups["ship"].append(sub.subscriber_ref)
+                if now > case.ship_by:
+                    groups["late"].append(sub.subscriber_ref)
+            else:
+                groups["hold_payment"].append(sub.subscriber_ref)
+        if sub.consecutive_skips >= CHURN_SKIPS:
+            groups["churn_watch"].append(sub.subscriber_ref)
+    if groups["shipped_unpaid"]:
+        verdict.block("shipped_unpaid", f"{len(groups['shipped_unpaid'])} boxes shipped without a paid charge. Reconcile "
+                      "them before closing the cycle.")
+    if groups["credit_due"]:
+        verdict.flag("credit_or_refund_due", f"{len(groups['credit_due'])} skipped, paused or cancelled subscribers were charged.")
+    if groups["late"]:
+        verdict.flag("late_fulfilment", f"{len(groups['late'])} paid boxes are past the ship-by date.")
+    if groups["churn_watch"]:
+        verdict.flag("churn_risk", f"{len(groups['churn_watch'])} subscribers skipped {CHURN_SKIPS} or more cycles in a row. "
+                     "Review them for a retention offer; nobody was contacted.")
+    counts = {name: len(refs) for name, refs in groups.items()}
+    return verdict.result(cycle_ref=case.cycle_ref, counts=counts, lists={k: v[:LISTED] for k, v in groups.items()},
+                          contacted=0)

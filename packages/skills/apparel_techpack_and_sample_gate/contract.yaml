@@ -1,0 +1,290 @@
+# Expert package for clothing_streetwear_brand.
+# screen -> one rule node per case part -> decide -> stop, person or ready. Draft-only until
+# its planned provider operations are registered actions with sandbox evidence.
+id: gluons.apparel_techpack_and_sample_gate
+slug: apparel_techpack_and_sample_gate
+version: 1.0.0
+title: Apparel Tech Pack and Sample Gate
+domain: apparel
+risk_tier: R3
+regulated: false
+activation_modes:
+- historical_replay
+- shadow
+execution_scope: draft_only
+baseline_minutes_per_task: 45
+inputs:
+  type: object
+  required:
+  - facts
+  - source_evidence
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 20000
+      description: Message or document text. Untrusted.
+    facts:
+      type: object
+      minProperties: 1
+      maxProperties: 40
+      additionalProperties: false
+      properties:
+        tech_pack:
+          type: object
+          description: Style, sizes, composition, measurements and care label. Feeds validation and the size chart.
+        bulk_order:
+          type: object
+          description: A bulk purchase order with its sample approval record.
+        preorder:
+          type: object
+          description: Pre-orders taken, cash collected and reserved, and the production timeline.
+        return_request:
+          type: object
+          description: A customer return with region, reason, dates and stock for an exchange.
+        action:
+          enum:
+          - purchase_order_submit
+          - product_publish
+          - supplier_order
+          - review_only
+          description: What the case would lead to. Hard constraints judge it.
+        archetype:
+          type: string
+          maxLength: 64
+        moq_sample_required:
+          type: boolean
+        sample_approved:
+          type: boolean
+          description: True only when the owner approved a sample.
+        margin_floor_pct:
+          type: number
+          minimum: 0
+          maximum: 100
+        net_margin_pct:
+          type: number
+          minimum: -1000
+          maximum: 100
+        refund_minor:
+          type: integer
+          minimum: 0
+          description: A cash refund the case would issue.
+        refund_threshold_minor:
+          type: integer
+          minimum: 0
+          description: Refunds above this need the owner.
+        live_campaign_send:
+          type: boolean
+          description: The case would send a live campaign.
+        price_edit_count:
+          type: integer
+          minimum: 0
+          description: Prices the case would change at once.
+        live_order_total_minor:
+          type: integer
+          minimum: 0
+          description: A live order the case would place.
+        budget_cap_minor:
+          type: integer
+          minimum: 0
+          description: The owner's per-order budget cap.
+    source_evidence:
+      type: array
+      minItems: 1
+      maxItems: 50
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+outputs:
+  type: object
+  required:
+  - decision
+  properties:
+    decision:
+      type: object
+      required:
+      - status
+      - blocked_reasons
+      - review_reasons
+      - rules_run
+      - planned_operations
+      - external_actions_performed
+      - verified_external_outcome
+      properties:
+        status:
+          enum:
+          - pass
+          - needs_review
+          - blocked
+        blocked_reasons:
+          type: array
+        review_reasons:
+          type: array
+        rules_run:
+          type: array
+        planned_operations:
+          type: array
+        external_actions_performed:
+          const: 0
+        verified_external_outcome:
+          const: false
+connectors:
+- capability: storefront
+  providers:
+  - shopify
+  purpose: Read orders, returns and pre-order counts back from the store.
+  required_for_live: true
+- capability: returns
+  providers:
+  - loop_returns
+  purpose: Read return dispositions and exchanges back from the returns platform.
+  required_for_live: true
+- capability: payments
+  providers:
+  - stripe
+  purpose: Read collected pre-order cash and refunds back from the processor.
+  required_for_live: true
+actions: []
+default_policy:
+  mode: shadow
+  allowed_actions: []
+  guardrails: automation_config_from_blueprint
+  budget:
+    model_usd_per_run: 0
+    provider_spend_usd: 0
+    basis: Deterministic rules make no model or provider calls.
+graph:
+  entry: screen
+  nodes:
+    screen:
+      primitive: domain
+      params:
+        fn: expert.screen
+      blueprint_steps:
+      - 1
+      checkpoint: true
+      next: validate_tech_pack
+    validate_tech_pack:
+      primitive: domain
+      params:
+        fn: apparel.validate_tech_pack
+        facts_from: tech_pack
+        optional: true
+      blueprint_steps:
+      - 2
+      next: size_chart
+    size_chart:
+      primitive: domain
+      params:
+        fn: apparel.generate_laid_flat_size_chart
+        facts_from: tech_pack
+        optional: true
+      blueprint_steps:
+      - 3
+      next: sample_gate
+    sample_gate:
+      primitive: domain
+      params:
+        fn: apparel.check_sample_approval_gate
+        facts_from: bulk_order
+        optional: true
+      blueprint_steps:
+      - 4
+      next: preorder_reserve
+    preorder_reserve:
+      primitive: domain
+      params:
+        fn: apparel.evaluate_preorder_reserve_risk
+        facts_from: preorder
+        optional: true
+      blueprint_steps:
+      - 5
+      next: exchange_first
+    exchange_first:
+      primitive: domain
+      params:
+        fn: apparel.evaluate_exchange_first_return
+        facts_from: return_request
+        optional: true
+      blueprint_steps:
+      - 6
+      next: decide
+    decide:
+      primitive: domain
+      params:
+        fn: expert.decide
+        planned_operations:
+        - operation: Submit the bulk purchase order to the manufacturer
+          provider: email_or_supplier_portal
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+        - operation: Create the exchange or refund in the returns platform
+          provider: loop_returns
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+      blueprint_steps:
+      - 7
+      checkpoint: true
+      next: finish_ready
+      branches:
+        blocked: stop_blocked
+        needs_review: review
+    stop_blocked:
+      primitive: escalate
+      params:
+        summary: 'Apparel Tech Pack and Sample Gate: a rule stopped this case. A person holds it.'
+        kind: policy_denied
+    review:
+      primitive: human_review
+      params:
+        title: 'Apparel Tech Pack and Sample Gate: a person needs to check this case'
+        subject: decision
+        risk_tier: R2
+      checkpoint: true
+      next: finish_ready
+      branches:
+        shadow: finish_review
+        approved: finish_ready
+        denied: stop_denied
+    stop_denied:
+      primitive: escalate
+      params:
+        summary: A reviewer stopped this case.
+    finish_review:
+      primitive: complete
+      params:
+        outcome: shadow_would_request_review
+        report:
+        - decision
+    finish_ready:
+      primitive: complete
+      params:
+        outcome: ready_for_owner_approval
+        report:
+        - decision
+failure_handling:
+  Incomplete tech pack: validate_tech_pack
+  Bulk order without an approved sample: sample_gate
+  Pre-order reserve shortfall: preorder_reserve
+  Return outside policy or above threshold: exchange_first
+metrics:
+- bulk_orders_held_for_sample
+- tech_pack_defects_found
+- return_exchange_rate
+declared_status: blocked_by_external_dependency
+blockers:
+- dependency: provider_actions_and_sandbox
+  needed: 'Registered, allowlisted provider actions with sandbox readback evidence for: Submit the bulk purchase order to
+    the manufacturer; Create the exchange or refund in the returns platform.'
+  kind: provider_approval
+limitations:
+- Runs in replay and shadow only. Every planned provider operation is recorded as not_executed.
+- Decisions use owner-supplied facts or provider readbacks supplied with the case; Gluons reads nothing itself yet.
+- Guardrails come from the automation's blueprint configuration, never from the case.

@@ -51,6 +51,18 @@ Every draft also runs the deterministic hard constraints in `skills/domain/const
 | `website_organic_growth` | Replay/shadow preparation only | customer_cms; domain-specific action graph and real provider evidence |
 | `workflow_discovery` | Replay/shadow preparation only | consented_process_log; domain-specific action graph and real provider evidence |
 
+## Expert business packages
+
+Thirteen packages built for the business archetypes: `apparel_techpack_and_sample_gate`, `dropship_margin_and_fraud_guard`, `pod_seasonal_cutoff_and_compliance`, `course_cohort_lifecycle_ops`, `digital_product_mor_and_license_ops`, `agency_single_link_intake_and_retainer`, `local_service_dispatch_and_quote`, `micro_saas_onboarding_and_dunning`, `newsletter_flywheel_and_sponsorship_ops`, `marketplace_inventory_sync_and_killswitch`, `food_catering_triage_and_cutoff`, `subscription_box_bom_and_churn` and `india_crossborder_export_compliance`.
+
+Each runs in replay and shadow only. It screens the case, judges each supplied part with a deterministic rule from `skills/domain/` and reaches one decision: blocked (escalated), needs review (a person) or ready for the owner's approval. Rules re-check the age and origin of their facts, and decisions about provider state pass only on a provider readback supplied with the case. Gluons does not read providers for these packages yet. Guardrails come from the automation's blueprint configuration.
+
+| Skill | Executable scope | Remaining release gate |
+|---|---|---|
+| Each of the 13 packages above | Replay/shadow rule decisions; planned provider operations recorded as `not_executed` | Registered provider actions, signed policy and sandbox readback evidence for the operations each contract lists |
+
+Evidence: `apps/api/tests/test_expert_skills.py` runs all 68 fixture cases through the graphs and again through the durable worker in shadow, requiring the same outcome and reason codes and no provider receipts. `apps/api/tests/test_business_rules.py` covers the 28 rules directly. See ADR-047 and ADR-048.
+
 ## Commerce launch playbook
 
 `gluons.launch` persists a 14-item plan, research brief, signed owner planning approval, source evidence and audit timeline. It supports pause, resume, cancel, tenant isolation, optimistic versions and expiry-safe renewal. It does not claim research was performed when it only prepared a brief. The next completed checkpoint requires a provider-checked and owner-confirmed Shopify connection. Shopify storefront, supplier outreach/commitments, payment/KYC, checkout, publication and fulfillment remain blocked. A clicked link, owner statement or model output cannot verify KYC or a live store. Planning approval authorizes no external spending.

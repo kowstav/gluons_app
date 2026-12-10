@@ -38,7 +38,7 @@ recommended_providers:
   receive_payments: {primary: stripe, alternatives: [razorpay], why: "Storefront payments; marketplace sales settle through the marketplace."}
 required_setup_areas: [shipping_and_fulfillment, web_and_storefront, receive_payments]
 question_chain_id: print_on_demand_merch
-skill_bundle: [ecommerce_returns, social_media_operations, outbound_shipping_management]
+skill_bundle: [ecommerce_returns, social_media_operations, outbound_shipping_management, pod_seasonal_cutoff_and_compliance]
 automation_triggers:
   - id: weekly_social_drafts
     skill: social_media_operations

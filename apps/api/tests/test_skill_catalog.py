@@ -24,6 +24,7 @@ from gluons.skills.domain.documents import ExtractionLimits, extract_bytes, extr
 from gluons.skills.domain.drafts import compare_quotes, inventory, prepare, reconcile
 from gluons.skills.evaluations import preparation_suite
 from gluons.skills.registry import SkillValidationError, get_registry, validate
+from test_expert_skills import EXPERT_SLUGS
 
 BLUEPRINT_CATALOG = Path(__file__).resolve().parents[3] / "gluons_blueprint" / "skills" / "catalog.json"
 BLUEPRINT_SLUGS = {entry["id"] for entry in json.loads(BLUEPRINT_CATALOG.read_text(encoding="utf-8"))}
@@ -33,7 +34,7 @@ SLUGS = sorted(BLUEPRINT_SLUGS - {"multichannel_order_entry"})
 def test_all_31_blueprint_skills_registered_and_typed():
     registry = get_registry()
     assert len(BLUEPRINT_SLUGS) == 31
-    assert set(registry.ids()) == BLUEPRINT_SLUGS | {"inventory_reorder"}
+    assert set(registry.ids()) == BLUEPRINT_SLUGS | {"inventory_reorder"} | EXPERT_SLUGS
     assert len(SLUGS) == 30
     for skill in registry.all():
         Draft202012Validator.check_schema(skill.contract.inputs)

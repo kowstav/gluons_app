@@ -1,0 +1,36 @@
+id: gluons.marketplace_inventory_sync_and_killswitch
+version: 1.0.0
+title: Marketplace Inventory Sync and Kill Switch
+industry: Multichannel marketplace sellers
+domain: inventory
+description: Sync channel quantities from a fresh count with a buffer and quantity-only changes, pause every channel at a
+  stock-out, and resume paused listings only on stock above the buffer, with the owner releasing any kill switch.
+trigger: A stock count changes, a listing sells out, or the owner asks to resume a paused listing.
+owner_outcome: Quantity-only updates, pauses and resumes ready for the owner's policy, or held with reasons.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Compute channel-safe quantities from a fresh count and refuse anything but quantity changes.
+- step: 3
+  instruction: Pause every channel listing whose sellable stock reached zero.
+- step: 4
+  instruction: Resume a paused listing only on fresh stock above the buffer; the owner releases a kill switch.
+- step: 5
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Stale or missing count
+- Change beyond quantity
+- Stock-out
+- Resume without stock or authority
+metrics:
+- oversells_prevented
+- listings_paused
+- listings_resumed
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

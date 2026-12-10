@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## ADR-048 Expert skill packages as draft-only rule graphs
+
+The thirteen expert packages under `packages/skills/` share one graph so each can be reviewed the same way. `expert.screen` runs the shared draft checks (input schema, source evidence, the untrusted-text scan and the skill's hard constraints from ADR-047). One rule node per case part follows. A node reads only its part of `facts` (`facts_from`) and is skipped when the part is absent, so one skill can judge a tech pack, a bulk order or a return. `expert.decide` merges every finding: any block ends at an `escalate` stop, any review at `human_review`, and otherwise the case is ready for the owner's approval. Allergen and owner-approval stops go to a person rather than stopping the case.
+
+The packages stay `draft_only` in replay and shadow. The action allowlist has no Stripe, Paddle, Lemon Squeezy, Teachable, Circle, beehiiv, Etsy, Printful or CJdropshipping actions yet, and declaring an unregistered action would be refused at registration. Each decision therefore lists its planned provider operations with `action_registered: false` and status `not_executed`. Each contract names the connectors a later authorised graph needs, its blocker, a zero model and provider budget, and the guardrails source. Promoting a package needs registered actions, a signed policy and sandbox readback evidence (towards_prod P2).
+
+Evaluations run through `evaluations.rule_suite`, which follows the graph without a database or provider and branches as the engine does. Fixture times are relative (`@now-5m`) so freshness rules stay testable. A parity test runs every fixture through the durable runtime in shadow and requires the same outcome and reason codes. Each archetype's bundle carries its expert package, so a materialized blueprint creates it with the merged guardrails. The India package applies across archetypes and is added by the owner.
+
+Seven rules were added for acceptance items the first 21 did not cover: payment-risk and tracking review, listing release after a pause, course access grant from the payment readback, sponsored issue release, booking-deposit reconciliation, service quote arithmetic with field evidence, and box-cycle payment and fulfilment reconciliation. Local service packages reuse the verified OR-Tools dispatcher through the draft calculator.
+
 ## ADR-047 Deterministic business rules and server-held guardrails
 
 The business engine's domain logic lives in five modules under `skills/domain/`: `apparel`, `creator_ops`, `marketplaces`, `compliance_regions` and `growth_retention`. Each of their 21 rules takes strict structured facts (unknown fields are refused) and returns one verdict, `pass`, `needs_review` or `blocked`, with reasons and the checks it ran. The rule also registers as a `domain` graph step that branches on that verdict. Rules perform no external action and propose what the gateway may be asked to do next: a quantity-only stock update, a revocation, a dunning restriction.

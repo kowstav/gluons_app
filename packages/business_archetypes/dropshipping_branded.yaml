@@ -43,7 +43,7 @@ recommended_providers:
   email_and_messages: {primary: klaviyo, alternatives: [resend], why: "Cart recovery and proactive shipping-delay notices reduce disputes."}
 required_setup_areas: [web_and_storefront, receive_payments, shipping_and_fulfillment, email_and_messages]
 question_chain_id: dropshipping_branded
-skill_bundle: [abandoned_cart_retention, ecommerce_returns, outbound_shipping_management, paid_ad_campaign_operations]
+skill_bundle: [abandoned_cart_retention, ecommerce_returns, outbound_shipping_management, paid_ad_campaign_operations, dropship_margin_and_fraud_guard]
 automation_triggers:
   - id: cart_recovery_on_checkout
     skill: abandoned_cart_retention

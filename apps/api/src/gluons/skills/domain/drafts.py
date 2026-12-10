@@ -185,6 +185,7 @@ CALCULATORS = {
     "restaurant_inventory_planning": inventory,
     "hardware_procurement": compare_quotes,
     "home_service_dispatch": dispatch,
+    "local_service_dispatch_and_quote": dispatch,
     "field_service_opportunity_detection": constraints.field_opportunities,
 }
 

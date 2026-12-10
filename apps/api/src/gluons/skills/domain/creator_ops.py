@@ -232,3 +232,131 @@ def build_newsletter_flywheel_plan(case: NewsletterCase, guardrails: Guardrails,
     return verdict.result(issues_per_week=case.issues_per_week, expected_opens_per_issue=opens,
                           click_rate_pct=pct(case.click_rate_pct), sponsorship=sponsor, referral_milestones=milestones,
                           basis="owner_supplied_metrics", measured=False)
+
+
+class PaymentReadback(Strict):
+    payment_ref: Ref
+    order_ref: Ref
+    status: Literal["pending", "succeeded", "failed", "refunded", "partially_refunded", "disputed"]
+    amount_minor: Minor
+    currency: Currency
+    source: Source
+
+
+class EnrolmentReadback(Strict):
+    status: Literal["none", "pending", "active", "revoked"]
+    enrolment_ref: Ref | None = None
+    order_ref: Ref | None = None
+    cohort_ref: Ref | None = None
+    source: Source
+
+
+class Cohort(Strict):
+    cohort_ref: Ref
+    starts_at: AwareDatetime
+    capacity: Annotated[int, Field(strict=True, ge=1, le=1_000_000)]
+    enrolled: Count
+
+
+class GrantCase(Strict):
+    order_ref: Ref
+    price_minor: Minor
+    currency: Currency
+    payment: PaymentReadback
+    enrolment: EnrolmentReadback
+    cohort: Cohort | None = None
+
+
+@rule("creator.verify_course_access_grant", GrantCase)
+def verify_course_access_grant(case: GrantCase, guardrails: Guardrails, now: datetime) -> dict:
+    """Course access follows the payment provider's current record, whatever order the events arrived in."""
+    verdict = Verdict()
+    check_source(verdict, case.payment.source, max_age=READBACK_MAX_AGE, now=now, readback=True)
+    check_source(verdict, case.enrolment.source, max_age=READBACK_MAX_AGE, now=now, readback=True)
+    verdict.checks += ["payment_link", "access_matches_payment", "cohort_capacity"]
+    payment, enrolment = case.payment, case.enrolment
+    if payment.order_ref != case.order_ref:
+        verdict.block("payment_mismatch", "This payment belongs to a different order.")
+    if enrolment.order_ref is not None and enrolment.order_ref != case.order_ref:
+        verdict.block("enrolment_mismatch", "This enrolment was created for a different order.")
+    action = "none"
+    if payment.status == "succeeded":
+        if payment.currency != case.currency or payment.amount_minor < case.price_minor:
+            verdict.block("underpaid", "The payment is less than the course price. Reconcile it before granting access.")
+        elif enrolment.status in ("none", "pending"):
+            action = "grant_access"
+            cohort = case.cohort
+            if cohort is not None and cohort.enrolled >= cohort.capacity:
+                verdict.flag("cohort_full", f"Cohort {cohort.cohort_ref} is full. Offer the next cohort or a refund.")
+            elif cohort is not None and cohort.starts_at < now:
+                verdict.flag("cohort_started", "This cohort has started. Confirm a late joiner gets the recordings.")
+        elif enrolment.status == "revoked":
+            verdict.flag("revoked_while_paid", "Access was revoked although the payment stands. Check why before restoring it.")
+    elif payment.status == "pending":
+        if enrolment.status == "active":
+            verdict.flag("access_before_payment", "Access is active while the payment is still pending.")
+    elif payment.status == "failed":
+        if enrolment.status == "active":
+            action = "revoke_access"
+            verdict.block("access_without_payment", "The payment failed but access is active.")
+    elif payment.status == "refunded":
+        if enrolment.status in ("active", "pending"):
+            action = "revoke_access"
+            verdict.block("access_after_refund", "The payment was refunded but access remains. Revoke it, then read it back.")
+    elif payment.status == "partially_refunded":
+        verdict.flag("partial_refund", "A partial refund normally keeps access. Confirm what was agreed.")
+    else:
+        verdict.flag("dispute_open", "The payment is disputed. Keep evidence of access and use for the response.")
+    return verdict.result(order_ref=case.order_ref, next_action=action, payment_status=payment.status,
+                          access=enrolment.status, decided_from="provider_readback")
+
+
+class SponsorInvoice(Strict):
+    invoice_ref: Ref
+    status: Literal["draft", "open", "paid", "void", "uncollectible"]
+    amount_minor: Minor
+    currency: Currency
+    source: Source
+
+
+class IssueCase(Strict):
+    issue_ref: Ref
+    scheduled_for: AwareDatetime
+    content_review: Literal["approved", "pending", "changes_requested"]
+    consent_basis: Literal["double_opt_in", "single_opt_in", "imported_unknown", "purchased"]
+    audience_count: Count
+    audience_source: Source
+    sponsored: bool = False
+    sponsor_ref: Ref | None = None
+    disclosure_label: Label | None = None
+    sponsor_copy_approved: bool = False
+    sponsor_invoice: SponsorInvoice | None = None
+    prepayment_required: bool = True
+
+
+@rule("creator.check_sponsored_issue_release", IssueCase)
+def check_sponsored_issue_release(case: IssueCase, guardrails: Guardrails, now: datetime) -> dict:
+    """An issue goes out only with approved content, an opted-in list and every sponsorship labelled and agreed."""
+    verdict = Verdict()
+    check_source(verdict, case.audience_source, max_age=timedelta(hours=24), now=now, readback=True)
+    verdict.checks += ["content_approval", "consent_basis", "sponsor_disclosure", "sponsor_payment"]
+    if case.content_review != "approved":
+        verdict.block("content_not_approved", "The owner has not approved this issue's content.")
+    if case.consent_basis in ("imported_unknown", "purchased"):
+        verdict.block("consent_unproven", "Send only to subscribers who opted in.")
+    if case.sponsored:
+        if not case.disclosure_label:
+            verdict.block("sponsorship_undisclosed", "Label the sponsored placement before sending.")
+        if case.sponsor_ref is None:
+            verdict.flag("sponsor_unknown", "Name the sponsor this placement is for.")
+        if not case.sponsor_copy_approved:
+            verdict.flag("sponsor_copy_unapproved", "The sponsor has not approved the placement copy.")
+        invoice = case.sponsor_invoice
+        if invoice is not None:
+            check_source(verdict, invoice.source, max_age=timedelta(hours=24), now=now, readback=True)
+        if case.prepayment_required and (invoice is None or invoice.status != "paid"):
+            verdict.flag("sponsor_unpaid", "The sponsor invoice is not paid and your terms ask for prepayment.")
+    if case.scheduled_for < now:
+        verdict.flag("schedule_in_past", "The scheduled send time has passed. Pick a new one.")
+    return verdict.result(issue_ref=case.issue_ref, audience_count=case.audience_count,
+                          next_action="schedule_send" if not verdict.blocked else "hold", send_requires_owner_approval=True)

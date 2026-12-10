@@ -35,7 +35,7 @@ recommended_providers:
   alerts_and_escalations: {primary: slack, alternatives: [telegram], why: "Instant alerts for new bookings and late deliveries."}
 required_setup_areas: [bookings_and_scheduling, receive_payments, documents_and_data]
 question_chain_id: productized_service_agency
-skill_bundle: [lead_research_and_outreach, crm_reactivation_and_hygiene, website_organic_growth]
+skill_bundle: [lead_research_and_outreach, crm_reactivation_and_hygiene, website_organic_growth, agency_single_link_intake_and_retainer]
 automation_triggers:
   - id: weekly_prospect_research
     skill: lead_research_and_outreach

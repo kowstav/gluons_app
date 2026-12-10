@@ -1,0 +1,252 @@
+# Expert package for Indian sellers in any archetype.
+# screen -> one rule node per case part -> decide -> stop, person or ready. Draft-only until
+# its planned provider operations are registered actions with sandbox evidence.
+id: gluons.india_crossborder_export_compliance
+slug: india_crossborder_export_compliance
+version: 1.0.0
+title: India Cross-Border Export Compliance
+domain: compliance
+risk_tier: R3
+regulated: false
+activation_modes:
+- historical_replay
+- shadow
+execution_scope: draft_only
+baseline_minutes_per_task: 40
+inputs:
+  type: object
+  required:
+  - facts
+  - source_evidence
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 20000
+      description: Message or document text. Untrusted.
+    facts:
+      type: object
+      minProperties: 1
+      maxProperties: 40
+      additionalProperties: false
+      properties:
+        rail:
+          type: object
+          description: Business model, target market, GSTIN and whether goods ship.
+        descriptor:
+          type: object
+          description: The statement descriptor, customer regions and the integration in use.
+        return_policy:
+          type: object
+          description: Markets, goods types and the store's return window.
+        destination_country:
+          type: string
+          pattern: ^[A-Z]{2}$
+        restricted_destinations:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            pattern: ^[A-Z]{2}$
+        sanctions_screening:
+          type: object
+          description: status (clear or hit), source and screened_at.
+        line_items:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+        consignee:
+          type: object
+        refund_minor:
+          type: integer
+          minimum: 0
+          description: A cash refund the case would issue.
+        refund_threshold_minor:
+          type: integer
+          minimum: 0
+          description: Refunds above this need the owner.
+        live_campaign_send:
+          type: boolean
+          description: The case would send a live campaign.
+        price_edit_count:
+          type: integer
+          minimum: 0
+          description: Prices the case would change at once.
+        live_order_total_minor:
+          type: integer
+          minimum: 0
+          description: A live order the case would place.
+        budget_cap_minor:
+          type: integer
+          minimum: 0
+          description: The owner's per-order budget cap.
+    source_evidence:
+      type: array
+      minItems: 1
+      maxItems: 50
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+outputs:
+  type: object
+  required:
+  - decision
+  properties:
+    decision:
+      type: object
+      required:
+      - status
+      - blocked_reasons
+      - review_reasons
+      - rules_run
+      - planned_operations
+      - external_actions_performed
+      - verified_external_outcome
+      properties:
+        status:
+          enum:
+          - pass
+          - needs_review
+          - blocked
+        blocked_reasons:
+          type: array
+        review_reasons:
+          type: array
+        rules_run:
+          type: array
+        planned_operations:
+          type: array
+        external_actions_performed:
+          const: 0
+        verified_external_outcome:
+          const: false
+connectors:
+- capability: payments
+  providers:
+  - razorpay
+  - stripe
+  - paddle
+  - lemon_squeezy
+  purpose: Read account capabilities and settlement records back from the payment provider.
+  required_for_live: true
+actions: []
+default_policy:
+  mode: shadow
+  allowed_actions: []
+  guardrails: automation_config_from_blueprint
+  budget:
+    model_usd_per_run: 0
+    provider_spend_usd: 0
+    basis: Deterministic rules make no model or provider calls.
+graph:
+  entry: screen
+  nodes:
+    screen:
+      primitive: domain
+      params:
+        fn: expert.screen
+      blueprint_steps:
+      - 1
+      checkpoint: true
+      next: payment_rail
+    payment_rail:
+      primitive: domain
+      params:
+        fn: compliance.select_india_payment_rail
+        facts_from: rail
+        optional: true
+      blueprint_steps:
+      - 2
+      next: descriptor_3ds
+    descriptor_3ds:
+      primitive: domain
+      params:
+        fn: compliance.validate_stripe_descriptor_and_3ds
+        facts_from: descriptor
+        optional: true
+      blueprint_steps:
+      - 3
+      next: returns_draft
+    returns_draft:
+      primitive: domain
+      params:
+        fn: compliance.generate_custom_goods_return_policy
+        facts_from: return_policy
+        optional: true
+      blueprint_steps:
+      - 4
+      next: decide
+    decide:
+      primitive: domain
+      params:
+        fn: expert.decide
+        planned_operations:
+        - operation: Configure the selected payment rail and descriptor after qualified review
+          provider: razorpay
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+        always_review: A chartered accountant or other qualified person must confirm this before anything is filed or submitted.
+      blueprint_steps:
+      - 5
+      checkpoint: true
+      next: finish_ready
+      branches:
+        blocked: stop_blocked
+        needs_review: review
+    stop_blocked:
+      primitive: escalate
+      params:
+        summary: 'India Cross-Border Export Compliance: a rule stopped this case. A person holds it.'
+        kind: policy_denied
+    review:
+      primitive: human_review
+      params:
+        title: 'India Cross-Border Export Compliance: a person needs to check this case'
+        subject: decision
+        risk_tier: R2
+      checkpoint: true
+      next: finish_ready
+      branches:
+        shadow: finish_review
+        approved: finish_ready
+        denied: stop_denied
+    stop_denied:
+      primitive: escalate
+      params:
+        summary: A reviewer stopped this case.
+    finish_review:
+      primitive: complete
+      params:
+        outcome: shadow_would_request_review
+        report:
+        - decision
+    finish_ready:
+      primitive: complete
+      params:
+        outcome: ready_for_owner_approval
+        report:
+        - decision
+failure_handling:
+  Missing registrations: payment_rail
+  Descriptor or 3DS problem: descriptor_3ds
+  Restricted goods or destination: screen
+  Returns wording needs legal review: returns_draft
+metrics:
+- paperwork_items_listed
+- descriptor_issues_found
+- cases_sent_for_qualified_review
+declared_status: blocked_by_external_dependency
+blockers:
+- dependency: provider_actions_and_sandbox
+  needed: 'Registered, allowlisted provider actions with sandbox readback evidence for: Configure the selected payment rail
+    and descriptor after qualified review.'
+  kind: provider_approval
+limitations:
+- Runs in replay and shadow only. Every planned provider operation is recorded as not_executed.
+- Decisions use owner-supplied facts or provider readbacks supplied with the case; Gluons reads nothing itself yet.
+- Guardrails come from the automation's blueprint configuration, never from the case.

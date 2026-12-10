@@ -34,7 +34,7 @@ recommended_providers:
   receive_payments: {primary: stripe, alternatives: [paddle, razorpay], why: "Paid tiers and sponsor invoices."}
 required_setup_areas: [email_and_messages, receive_payments]
 question_chain_id: paid_newsletter_media
-skill_bundle: [website_organic_growth, social_media_operations, lead_research_and_outreach]
+skill_bundle: [website_organic_growth, social_media_operations, lead_research_and_outreach, newsletter_flywheel_and_sponsorship_ops]
 automation_triggers:
   - id: weekly_sponsor_prospecting
     skill: lead_research_and_outreach

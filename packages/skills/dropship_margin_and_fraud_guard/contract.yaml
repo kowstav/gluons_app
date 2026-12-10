@@ -1,0 +1,267 @@
+# Expert package for dropshipping_branded.
+# screen -> one rule node per case part -> decide -> stop, person or ready. Draft-only until
+# its planned provider operations are registered actions with sandbox evidence.
+id: gluons.dropship_margin_and_fraud_guard
+slug: dropship_margin_and_fraud_guard
+version: 1.0.0
+title: Dropship Margin and Fraud Guard
+domain: ecommerce
+risk_tier: R3
+regulated: false
+activation_modes:
+- historical_replay
+- shadow
+execution_scope: draft_only
+baseline_minutes_per_task: 20
+inputs:
+  type: object
+  required:
+  - facts
+  - source_evidence
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 20000
+      description: Message or document text. Untrusted.
+    facts:
+      type: object
+      minProperties: 1
+      maxProperties: 40
+      additionalProperties: false
+      properties:
+        margin:
+          type: object
+          description: Price, supplier cost (baseline and current), shipping, duties, fees and ad cost per order.
+        inventory:
+          type: object
+          description: Supplier stock counts and storefront listings with their quantities.
+        order_risk:
+          type: object
+          description: An order with the processor's risk readback, card checks and tracking.
+        action:
+          enum:
+          - purchase_order_submit
+          - product_publish
+          - supplier_order
+          - review_only
+          description: What the case would lead to. Hard constraints judge it.
+        margin_floor_pct:
+          type: number
+          minimum: 0
+          maximum: 100
+        net_margin_pct:
+          type: number
+          minimum: -1000
+          maximum: 100
+        inventory_updates:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+          description: Rows of sku, channel, quantity, available and buffer.
+        refund_minor:
+          type: integer
+          minimum: 0
+          description: A cash refund the case would issue.
+        refund_threshold_minor:
+          type: integer
+          minimum: 0
+          description: Refunds above this need the owner.
+        live_campaign_send:
+          type: boolean
+          description: The case would send a live campaign.
+        price_edit_count:
+          type: integer
+          minimum: 0
+          description: Prices the case would change at once.
+        live_order_total_minor:
+          type: integer
+          minimum: 0
+          description: A live order the case would place.
+        budget_cap_minor:
+          type: integer
+          minimum: 0
+          description: The owner's per-order budget cap.
+    source_evidence:
+      type: array
+      minItems: 1
+      maxItems: 50
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+outputs:
+  type: object
+  required:
+  - decision
+  properties:
+    decision:
+      type: object
+      required:
+      - status
+      - blocked_reasons
+      - review_reasons
+      - rules_run
+      - planned_operations
+      - external_actions_performed
+      - verified_external_outcome
+      properties:
+        status:
+          enum:
+          - pass
+          - needs_review
+          - blocked
+        blocked_reasons:
+          type: array
+        review_reasons:
+          type: array
+        rules_run:
+          type: array
+        planned_operations:
+          type: array
+        external_actions_performed:
+          const: 0
+        verified_external_outcome:
+          const: false
+connectors:
+- capability: storefront
+  providers:
+  - shopify
+  purpose: Read orders and listings back from the store.
+  required_for_live: true
+- capability: payments
+  providers:
+  - stripe
+  purpose: Read payment risk and refunds back from the processor.
+  required_for_live: true
+- capability: fulfilment
+  providers:
+  - cjdropshipping
+  purpose: Read supplier stock, quotes and tracking back from the supplier.
+  required_for_live: true
+actions: []
+default_policy:
+  mode: shadow
+  allowed_actions: []
+  guardrails: automation_config_from_blueprint
+  budget:
+    model_usd_per_run: 0
+    provider_spend_usd: 0
+    basis: Deterministic rules make no model or provider calls.
+graph:
+  entry: screen
+  nodes:
+    screen:
+      primitive: domain
+      params:
+        fn: expert.screen
+      blueprint_steps:
+      - 1
+      checkpoint: true
+      next: landed_margin
+    landed_margin:
+      primitive: domain
+      params:
+        fn: marketplaces.detect_supplier_margin_drift
+        facts_from: margin
+        optional: true
+      blueprint_steps:
+      - 2
+      next: supplier_stock
+    supplier_stock:
+      primitive: domain
+      params:
+        fn: marketplaces.compute_channel_safe_quantities
+        facts_from: inventory
+        optional: true
+      blueprint_steps:
+      - 3
+      next: fraud_and_tracking
+    fraud_and_tracking:
+      primitive: domain
+      params:
+        fn: marketplaces.review_order_fraud_and_tracking
+        facts_from: order_risk
+        optional: true
+      blueprint_steps:
+      - 4
+      next: decide
+    decide:
+      primitive: domain
+      params:
+        fn: expert.decide
+        planned_operations:
+        - operation: Place the supplier order
+          provider: cjdropshipping
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+        - operation: Publish the product or update listing quantities
+          provider: shopify
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+      blueprint_steps:
+      - 5
+      checkpoint: true
+      next: finish_ready
+      branches:
+        blocked: stop_blocked
+        needs_review: review
+    stop_blocked:
+      primitive: escalate
+      params:
+        summary: 'Dropship Margin and Fraud Guard: a rule stopped this case. A person holds it.'
+        kind: policy_denied
+    review:
+      primitive: human_review
+      params:
+        title: 'Dropship Margin and Fraud Guard: a person needs to check this case'
+        subject: decision
+        risk_tier: R2
+      checkpoint: true
+      next: finish_ready
+      branches:
+        shadow: finish_review
+        approved: finish_ready
+        denied: stop_denied
+    stop_denied:
+      primitive: escalate
+      params:
+        summary: A reviewer stopped this case.
+    finish_review:
+      primitive: complete
+      params:
+        outcome: shadow_would_request_review
+        report:
+        - decision
+    finish_ready:
+      primitive: complete
+      params:
+        outcome: ready_for_owner_approval
+        report:
+        - decision
+failure_handling:
+  Margin below floor: landed_margin
+  Stale supplier stock: supplier_stock
+  High fraud risk: fraud_and_tracking
+  Tracking stalled or missing: fraud_and_tracking
+metrics:
+- orders_held_for_risk
+- listings_blocked_below_margin
+- stalled_shipments
+declared_status: blocked_by_external_dependency
+blockers:
+- dependency: provider_actions_and_sandbox
+  needed: 'Registered, allowlisted provider actions with sandbox readback evidence for: Place the supplier order; Publish
+    the product or update listing quantities.'
+  kind: provider_approval
+limitations:
+- Runs in replay and shadow only. Every planned provider operation is recorded as not_executed.
+- Decisions use owner-supplied facts or provider readbacks supplied with the case; Gluons reads nothing itself yet.
+- Guardrails come from the automation's blueprint configuration, never from the case.

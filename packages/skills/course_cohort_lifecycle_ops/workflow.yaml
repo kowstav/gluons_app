@@ -1,0 +1,35 @@
+id: gluons.course_cohort_lifecycle_ops
+version: 1.0.0
+title: Course Cohort Lifecycle Operations
+industry: Online courses and communities
+domain: courses
+description: Link each payment to its course access, grant access only on a paid readback, revoke it after a refund and confirm
+  the revocation, and catch webhook drift so delayed events cannot strand a case.
+trigger: A purchase, refund or access change arrives, or the webhook subscriptions are checked.
+owner_outcome: Access that matches the payment provider's current record, with every change confirmed by readback.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Grant access only when the provider's payment readback is paid in full for this order.
+- step: 3
+  instruction: Confirm a refunded student's access is revoked, from both readbacks.
+- step: 4
+  instruction: Find missing, disabled or quiet subscriptions that would delay payment or access events.
+- step: 5
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Payment and access disagree
+- Access remains after refund
+- Webhook subscription missing or quiet
+metrics:
+- access_mismatches_found
+- revocations_confirmed
+- webhook_drift_incidents
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

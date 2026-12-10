@@ -1,0 +1,34 @@
+id: gluons.newsletter_flywheel_and_sponsorship_ops
+version: 1.0.0
+title: Newsletter Flywheel and Sponsorship Operations
+industry: Paid newsletters and media
+domain: media
+description: Plan growth with labelled sponsor estimates, and release an issue only with approved content, an opted-in list,
+  labelled sponsorships, approved sponsor copy and a paid sponsor invoice.
+trigger: The owner plans the month or schedules an issue.
+owner_outcome: A growth plan and an issue that is ready for the owner to approve, held, or stopped.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Plan growth and sponsor income, labelled as estimates, after consent and disclosure checks.
+- step: 3
+  instruction: Release an issue only with approved content, consent, disclosure and the sponsor's agreement.
+- step: 4
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Consent not proven
+- Sponsorship not disclosed
+- Sponsor unpaid or copy unapproved
+- Growth plan without consent
+metrics:
+- issues_released
+- issues_held
+- sponsor_disclosure_rate
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

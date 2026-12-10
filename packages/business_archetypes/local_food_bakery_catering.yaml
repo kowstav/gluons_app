@@ -40,7 +40,7 @@ recommended_providers:
   business_records: {primary: erpnext, alternatives: [notion], why: "Daily batch capacity and ingredient planning."}
 required_setup_areas: [email_and_messages, receive_payments, shipping_and_fulfillment]
 question_chain_id: local_food_bakery_catering
-skill_bundle: [restaurant_inventory_planning, multichannel_order_entry, restaurant_voice_ordering]
+skill_bundle: [restaurant_inventory_planning, multichannel_order_entry, restaurant_voice_ordering, food_catering_triage_and_cutoff]
 automation_triggers:
   - id: daily_ingredient_plan
     skill: restaurant_inventory_planning

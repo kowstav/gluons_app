@@ -37,7 +37,7 @@ recommended_providers:
   email_and_messages: {primary: klaviyo, alternatives: [beehiiv, resend], why: "Launch sequences and onboarding emails to an owned list."}
 required_setup_areas: [courses_and_community, receive_payments, email_and_messages]
 question_chain_id: online_courses_community
-skill_bundle: [lead_research_and_outreach, social_media_operations, website_organic_growth]
+skill_bundle: [lead_research_and_outreach, social_media_operations, website_organic_growth, course_cohort_lifecycle_ops]
 automation_triggers:
   - id: weekly_content_drafts
     skill: social_media_operations

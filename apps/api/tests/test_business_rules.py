@@ -32,21 +32,23 @@ def codes(result, kind="blocked"):
     return [r["code"] for r in result[f"{kind}_reasons"]]
 
 
-def test_all_twenty_one_rules_register_as_graph_steps():
+def test_all_rules_register_as_graph_steps():
     load_domain()
     expected = {
         "apparel": {"validate_tech_pack", "generate_laid_flat_size_chart", "check_sample_approval_gate",
                     "evaluate_preorder_reserve_risk", "evaluate_exchange_first_return"},
         "creator": {"verify_course_refund_revocation", "mint_and_verify_license_key", "check_zap_or_webhook_drift",
-                    "build_newsletter_flywheel_plan"},
+                    "build_newsletter_flywheel_plan", "verify_course_access_grant", "check_sponsored_issue_release"},
         "marketplaces": {"compute_channel_safe_quantities", "trigger_cross_channel_stockout_pause",
-                         "detect_supplier_margin_drift", "check_seasonal_pod_cutoff"},
+                         "detect_supplier_margin_drift", "check_seasonal_pod_cutoff", "review_order_fraud_and_tracking",
+                         "check_listing_release"},
         "compliance": {"select_india_payment_rail", "generate_custom_goods_return_policy", "validate_stripe_descriptor_and_3ds"},
         "growth": {"build_single_link_agency_intake", "check_saas_ttv_and_dunning_state", "score_retainer_health_and_roi",
-                   "triage_food_or_catering_intent", "allocate_box_bom_stock"},
+                   "triage_food_or_catering_intent", "allocate_box_bom_stock", "reconcile_booking_deposit",
+                   "check_service_quote_and_deposit", "reconcile_box_cycle"},
     }
     names = {f"{module}.{fn}" for module, fns in expected.items() for fn in fns}
-    assert names == set(RULES) and names <= set(DOMAIN_FUNCTIONS)
+    assert names == set(RULES) and names <= set(DOMAIN_FUNCTIONS) and len(names) == 28
 
 
 # --- Apparel -----------------------------------------------------------------------------------
@@ -302,6 +304,7 @@ def test_india_rails_match_the_recommender_and_list_export_paperwork():
     digital = run("compliance.select_india_payment_rail", india())
     assert digital["rail"] == payment_rail("IN", "digital_knowledge", "international", "no_preference")["rail"] == "merchant_of_record"
     assert [f["id"] for f in digital["paperwork"]] == ["e_fira"] and digital["review"] == "qualified_review_required"
+    assert digital["status"] == "needs_review" and codes(digital, "review") == ["qualified_review_required"]
     goods = run("compliance.select_india_payment_rail", india(business_model="physical_goods", ships_physical_goods=True))
     assert {f["id"] for f in goods["paperwork"]} == {"e_fira", "gst_registration", "lut", "iec"}
     assert {"gst_registration_missing", "lut_missing", "iec_missing"} <= set(codes(goods, "review"))
@@ -419,6 +422,146 @@ def test_box_allocation_honours_skips_swaps_and_conserves_components():
     assert result["conserved"] is True and result["skipped_or_paused"] == 2
     shared = run("growth.allocate_box_bom_stock", box(retail_skus=["MUG-C"], component_stock={"BEAN-250": 3, "MUG-C": 1}))
     assert codes(shared) == ["bom_not_separated"]
+
+
+# --- Rules added for the expert packages ------------------------------------------------------
+
+def order_risk(**overrides):
+    case = {"order_ref": "ord_1", "currency": "USD", "total_minor": 4000, "placed_at": (NOW - timedelta(hours=1)).isoformat(),
+            "payment_risk": "normal", "billing_country": "US", "shipping_country": "US", "first_order": False,
+            "payment_source": src()}
+    return {**case, **overrides}
+
+
+def test_risky_payments_hold_the_supplier_order_and_stalled_tracking_is_reviewed():
+    assert run("marketplaces.review_order_fraud_and_tracking", order_risk())["fulfilment_decision"] == "proceed"
+    held = run("marketplaces.review_order_fraud_and_tracking", order_risk(payment_risk="highest"))
+    assert codes(held) == ["fraud_risk_highest"] and held["fulfilment_decision"] == "hold"
+    odd = run("marketplaces.review_order_fraud_and_tracking", order_risk(first_order=True, shipping_country="GB", cvc_check="fail"))
+    assert set(codes(odd, "review")) == {"cvc_check_failed", "first_order_country_mismatch"}
+    late = order_risk(placed_at=(NOW - timedelta(days=9)).isoformat(), promised_delivery_by=(NOW - timedelta(days=1)).isoformat(),
+                      supplier_order_placed=True)
+    assert set(codes(run("marketplaces.review_order_fraud_and_tracking", late), "review")) == {"tracking_missing", "past_promised_date"}
+    stalled = {**late, "promised_delivery_by": None,
+               "tracking": {"status": "in_transit", "last_scan_at": (NOW - timedelta(days=6)).isoformat(), "source": src()}}
+    assert codes(run("marketplaces.review_order_fraud_and_tracking", stalled), "review") == ["tracking_stalled"]
+    by_hand = run("marketplaces.review_order_fraud_and_tracking", order_risk(payment_source=src(basis="owner_supplied")))
+    assert codes(by_hand, "review") == ["readback_required"]
+
+
+def release_case(reason="stocked_out", on_hand=12, age=timedelta(minutes=5)):
+    return {"stock": [{"sku": "MUG-1", "on_hand": on_hand, "committed": 2}],
+            "listings": [{"channel": "etsy", "sku": "MUG-1", "state": "paused", "paused_reason": reason},
+                         {"channel": "shopify", "sku": "MUG-1", "state": "active"}],
+            "release": [{"channel": "etsy", "sku": "MUG-1"}], "source": src(age)}
+
+
+def test_paused_listings_resume_only_on_stock_and_the_owner_releases_kill_switches():
+    result = run("marketplaces.check_listing_release", release_case(), inventory_safety_buffer=2)
+    assert result["status"] == "pass" and result["resumes"] == [{"sku": "MUG-1", "channel": "etsy", "quantity": 4}]
+    assert codes(run("marketplaces.check_listing_release", release_case("kill_switch")), "review") == ["owner_release_required"]
+    assert codes(run("marketplaces.check_listing_release", release_case(on_hand=3), inventory_safety_buffer=2)) == [
+        "release_without_stock"]
+    assert codes(run("marketplaces.check_listing_release", release_case(age=timedelta(hours=1)))) == ["stale_input"]
+
+
+def grant_case(pay="succeeded", access="none", amount=9900, **extra):
+    enrolment = {"status": access, "source": src()}
+    if access != "none":
+        enrolment.update(enrolment_ref="enr_1", order_ref="ord_7")
+    return {"order_ref": "ord_7", "price_minor": 9900, "currency": "USD",
+            "payment": {"payment_ref": "pi_1", "order_ref": "ord_7", "status": pay, "amount_minor": amount, "currency": "USD",
+                        "source": src()}, "enrolment": enrolment, **extra}
+
+
+def test_course_access_follows_the_payment_readback_in_any_event_order():
+    assert run("creator.verify_course_access_grant", grant_case())["next_action"] == "grant_access"
+    assert run("creator.verify_course_access_grant", grant_case("refunded"))["next_action"] == "none"
+    refunded = run("creator.verify_course_access_grant", grant_case("refunded", "active"))
+    assert codes(refunded) == ["access_after_refund"] and refunded["next_action"] == "revoke_access"
+    assert codes(run("creator.verify_course_access_grant", grant_case(amount=5000))) == ["underpaid"]
+    full = grant_case(cohort={"cohort_ref": "c1", "starts_at": (NOW + timedelta(days=3)).isoformat(), "capacity": 20, "enrolled": 20})
+    assert codes(run("creator.verify_course_access_grant", full), "review") == ["cohort_full"]
+    other = grant_case()
+    other["payment"]["order_ref"] = "ord_other"
+    assert codes(run("creator.verify_course_access_grant", other)) == ["payment_mismatch"]
+
+
+def issue_case(**overrides):
+    case = {"issue_ref": "iss_1", "scheduled_for": (NOW + timedelta(days=1)).isoformat(), "content_review": "approved",
+            "consent_basis": "double_opt_in", "audience_count": 5000, "audience_source": src(), "sponsored": True,
+            "sponsor_ref": "sp_1", "disclosure_label": "Sponsored by Acme", "sponsor_copy_approved": True,
+            "sponsor_invoice": {"invoice_ref": "in_1", "status": "paid", "amount_minor": 20_000, "currency": "USD",
+                                "source": src()}}
+    return {**case, **overrides}
+
+
+def test_issues_release_only_with_approval_consent_disclosure_and_sponsor_terms():
+    result = run("creator.check_sponsored_issue_release", issue_case())
+    assert result["status"] == "pass" and result["send_requires_owner_approval"] is True
+    held = run("creator.check_sponsored_issue_release", issue_case(content_review="pending", disclosure_label=None))
+    assert set(codes(held)) == {"content_not_approved", "sponsorship_undisclosed"} and held["next_action"] == "hold"
+    unpaid = run("creator.check_sponsored_issue_release", issue_case(sponsor_invoice=None, sponsor_copy_approved=False))
+    assert set(codes(unpaid, "review")) == {"sponsor_unpaid", "sponsor_copy_unapproved"}
+    assert run("creator.check_sponsored_issue_release", issue_case(sponsored=False, sponsor_invoice=None))["status"] == "pass"
+
+
+def booking_case(deposit_status="paid", amount=100_000, booking_ref="bk_1", booking_status="accepted", scope=True):
+    return {"service": "Audit", "currency": "USD", "price_minor": 200_000, "deposit_pct": 50, "scope_accepted": scope,
+            "booking": {"booking_ref": "bk_1", "status": booking_status, "event_ref": "cal:audit",
+                        "start_at": (NOW + timedelta(days=3)).isoformat(), "source": src()},
+            "deposit": {"payment_ref": "cs_1", "status": deposit_status, "amount_minor": amount, "currency": "USD",
+                        "booking_ref": booking_ref, "source": src()}}
+
+
+def test_a_booking_is_confirmed_only_by_its_own_paid_deposit():
+    confirmed = run("growth.reconcile_booking_deposit", booking_case())
+    assert confirmed["decision"] == "confirmed" and confirmed["status"] == "pass" and confirmed["payments_taken"] == 0
+    assert codes(run("growth.reconcile_booking_deposit", booking_case("open"))) == ["booking_without_deposit"]
+    assert codes(run("growth.reconcile_booking_deposit", booking_case(amount=50_000))) == ["deposit_amount_mismatch"]
+    assert codes(run("growth.reconcile_booking_deposit", booking_case(booking_ref="bk_9"))) == ["deposit_booking_mismatch"]
+    cancelled = run("growth.reconcile_booking_deposit", booking_case(booking_status="cancelled"))
+    assert cancelled["decision"] == "closed" and codes(cancelled, "review") == ["refund_decision_required"]
+    assert codes(run("growth.reconcile_booking_deposit", booking_case(scope=False)), "review") == ["scope_not_confirmed"]
+    assert codes(run("growth.reconcile_booking_deposit", booking_case(), deposit_pct_max=40)) == ["deposit_out_of_range"]
+
+
+def quote_case(**overrides):
+    case = {"quote_ref": "q_1", "currency": "USD", "tax_pct": "7.5", "quoted_total_minor": 10_696, "deposit_pct": 25,
+            "valid_until": (NOW + timedelta(days=7)).isoformat(), "site_evidence_refs": ["photo:1"],
+            "lines": [{"kind": "labour", "description": "Fit", "quantity": "1.5", "unit_minor": 5333},
+                      {"kind": "materials", "description": "Valve", "quantity": 1, "unit_minor": 2000}]}
+    return {**case, **overrides}
+
+
+def test_quotes_are_recomputed_from_their_lines_and_final_invoices_need_evidence():
+    wrong = run("growth.check_service_quote_and_deposit", quote_case())
+    # 1.5 h at 53.33 rounds half up to 80.00; tax at 7.5% on 100.00 is 7.50.
+    assert wrong["lines"][0]["amount_minor"] == 8000 and wrong["subtotal_minor"] == 10_000
+    assert wrong["tax_minor"] == 750 and wrong["total_minor"] == 10_750 and codes(wrong) == ["quote_total_mismatch"]
+    exact = run("growth.check_service_quote_and_deposit", quote_case(quoted_total_minor=10_750))
+    assert exact["status"] == "pass" and exact["deposit_minor"] == 2687 and exact["balance_minor"] == 8063
+    done = run("growth.check_service_quote_and_deposit", quote_case(quoted_total_minor=10_750, job_status="completed"))
+    assert codes(done) == ["completion_evidence_missing"]
+    expired = quote_case(quoted_total_minor=10_750, valid_until=(NOW - timedelta(days=1)).isoformat(), site_evidence_refs=[])
+    assert set(codes(run("growth.check_service_quote_and_deposit", expired), "review")) == {"quote_expired", "site_evidence_missing"}
+
+
+def test_box_cycles_never_ship_unpaid_and_list_credits_and_churn_for_review():
+    def member(ref, state="active", pay="paid", ship="unfulfilled", skips=0):
+        return {"subscriber_ref": ref, "state": state, "payment_status": pay, "fulfilment_status": ship, "consecutive_skips": skips}
+
+    case = {"cycle_ref": "2026-12", "ship_by": (NOW - timedelta(days=1)).isoformat(), "payment_source": src(),
+            "fulfilment_source": src(),
+            "subscribers": [member("a"), member("b", pay="failed"), member("c", ship="shipped", pay="failed"),
+                            member("d", state="skipped", skips=3), member("e", ship="delivered")]}
+    result = run("growth.reconcile_box_cycle", case)
+    assert result["lists"]["ship"] == ["a"] and result["lists"]["hold_payment"] == ["b"]
+    assert result["lists"]["shipped_unpaid"] == ["c"] and result["lists"]["credit_due"] == ["d"]
+    assert codes(result) == ["shipped_unpaid"] and result["contacted"] == 0
+    assert set(codes(result, "review")) == {"credit_or_refund_due", "late_fulfilment", "churn_risk"}
+    with pytest.raises(ValidationError):
+        run("growth.reconcile_box_cycle", {**case, "subscribers": [member("a"), member("a")]})
 
 
 # --- Shared source checks and the graph step ---------------------------------------------------

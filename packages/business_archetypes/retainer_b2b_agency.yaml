@@ -38,7 +38,7 @@ recommended_providers:
   alerts_and_escalations: {primary: slack, alternatives: [telegram], why: "Workflow health alerts reach you before the client notices."}
 required_setup_areas: [bookings_and_scheduling, receive_payments, business_records, alerts_and_escalations]
 question_chain_id: retainer_b2b_agency
-skill_bundle: [lead_research_and_outreach, crm_reactivation_and_hygiene, workflow_discovery]
+skill_bundle: [lead_research_and_outreach, crm_reactivation_and_hygiene, workflow_discovery, agency_single_link_intake_and_retainer]
 automation_triggers:
   - id: weekly_prospect_research
     skill: lead_research_and_outreach

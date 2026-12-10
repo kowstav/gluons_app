@@ -1,0 +1,198 @@
+{
+  "skill_id": "digital_product_mor_and_license_ops",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {},
+  "cases": [
+    {
+      "id": "paid-order-with-verified-licence",
+      "input": {
+        "facts": {
+          "licence": {
+            "order_ref": "ord_9",
+            "product_ref": "prod_1",
+            "order_status": "paid",
+            "order_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "expected_activation_limit": 3,
+            "licence": {
+              "status": "active",
+              "order_ref": "ord_9",
+              "product_ref": "prod_1",
+              "activation_limit": 3,
+              "key_last4": "AB12",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:paid-order-with-verified-licence"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "creator.mint_and_verify_license_key"
+        ]
+      }
+    },
+    {
+      "id": "paid-order-needs-a-licence",
+      "input": {
+        "facts": {
+          "licence": {
+            "order_ref": "ord_9",
+            "product_ref": "prod_1",
+            "order_status": "paid",
+            "order_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "expected_activation_limit": 3,
+            "licence": null
+          }
+        },
+        "source_evidence": [
+          "fixture:paid-order-needs-a-licence"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass"
+      }
+    },
+    {
+      "id": "refunded-licence-still-active",
+      "input": {
+        "facts": {
+          "licence": {
+            "order_ref": "ord_9",
+            "product_ref": "prod_1",
+            "order_status": "refunded",
+            "order_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "expected_activation_limit": 3,
+            "licence": {
+              "status": "active",
+              "order_ref": "ord_9",
+              "product_ref": "prod_1",
+              "activation_limit": 3,
+              "key_last4": "AB12",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:refunded-licence-still-active"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "licence_active_after_refund"
+        ]
+      }
+    },
+    {
+      "id": "licence-for-another-order",
+      "input": {
+        "facts": {
+          "licence": {
+            "order_ref": "ord_9",
+            "product_ref": "prod_1",
+            "order_status": "paid",
+            "order_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "expected_activation_limit": 3,
+            "licence": {
+              "status": "active",
+              "order_ref": "ord_other",
+              "product_ref": "prod_1",
+              "activation_limit": 3,
+              "key_last4": "AB12",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:licence-for-another-order"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "licence_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "india-seller-rail-for-review",
+      "input": {
+        "facts": {
+          "payment_rail": {
+            "business_model": "digital_knowledge",
+            "target_market": "international",
+            "has_gstin": false,
+            "ships_physical_goods": false,
+            "source": {
+              "observed_at": "@now-2d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:india-seller-rail-for-review"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "qualified_review_required"
+        ]
+      }
+    }
+  ]
+}

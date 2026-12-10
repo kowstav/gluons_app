@@ -40,7 +40,7 @@ recommended_providers:
   shipping_and_fulfillment: {primary: shippo, alternatives: [shiprocket], why: "Batch labels for the monthly ship date."}
 required_setup_areas: [web_and_storefront, receive_payments, business_records, shipping_and_fulfillment]
 question_chain_id: subscription_box_curated
-skill_bundle: [inventory_reorder, crm_reactivation_and_hygiene, outbound_shipping_management]
+skill_bundle: [inventory_reorder, crm_reactivation_and_hygiene, outbound_shipping_management, subscription_box_bom_and_churn]
 automation_triggers:
   - id: monthly_component_review
     skill: inventory_reorder

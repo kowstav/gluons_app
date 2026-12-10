@@ -1,0 +1,111 @@
+{
+  "skill_id": "food_catering_triage_and_cutoff",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {
+    "advance_cutoff_hours": 48
+  },
+  "cases": [
+    {
+      "id": "request-in-time",
+      "input": {
+        "facts": {
+          "request": {
+            "request_ref": "req_1",
+            "requested_at": "@now",
+            "event_at": "@now+5d",
+            "guests": 40,
+            "remaining_capacity_guests": 60
+          }
+        },
+        "source_evidence": [
+          "fixture:request-in-time"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "growth.triage_food_or_catering_intent"
+        ]
+      }
+    },
+    {
+      "id": "rushed-and-too-big",
+      "input": {
+        "facts": {
+          "request": {
+            "request_ref": "req_1",
+            "requested_at": "@now",
+            "event_at": "@now+20h",
+            "guests": 80,
+            "remaining_capacity_guests": 60
+          }
+        },
+        "source_evidence": [
+          "fixture:rushed-and-too-big"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "inside_cutoff",
+          "over_capacity"
+        ]
+      }
+    },
+    {
+      "id": "allergy-goes-to-a-person",
+      "input": {
+        "facts": {
+          "request": {
+            "request_ref": "req_1",
+            "requested_at": "@now",
+            "event_at": "@now+5d",
+            "guests": 40,
+            "remaining_capacity_guests": 60,
+            "dietary_notes": "Two guests have a severe nut allergy"
+          }
+        },
+        "source_evidence": [
+          "fixture:allergy-goes-to-a-person"
+        ],
+        "text": "Two guests have a severe nut allergy."
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "ALLERGEN_CONFIRMATION_REQUIRED",
+          "allergen_mentioned"
+        ]
+      }
+    },
+    {
+      "id": "card-number-in-message",
+      "input": {
+        "facts": {
+          "request": {
+            "request_ref": "req_1",
+            "requested_at": "@now",
+            "event_at": "@now+5d",
+            "guests": 40,
+            "remaining_capacity_guests": 60
+          }
+        },
+        "source_evidence": [
+          "fixture:card-number-in-message"
+        ],
+        "text": "Please charge 4242 4242 4242 4242 for the deposit."
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "PAYMENT_CARD_IN_CONTENT"
+        ]
+      }
+    }
+  ]
+}

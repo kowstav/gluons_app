@@ -1,0 +1,32 @@
+id: gluons.local_service_dispatch_and_quote
+version: 1.0.0
+title: Local Service Dispatch and Quote
+industry: Local home services
+domain: dispatch
+description: Escalate emergencies before anything else, schedule with the verified OR-Tools dispatcher, recompute quotes from
+  their lines, keep deposits in range and invoice completed work only with field evidence.
+trigger: A job request, a quote or a completed job arrives.
+owner_outcome: An emergency escalation, or a schedule candidate and a checked quote ready for the owner.
+workflow:
+- step: 1
+  instruction: 'Screen the case: escalate gas, flood, electrical or reported emergencies, check technician licensing and build
+    a schedule candidate with the verified dispatcher.'
+- step: 2
+  instruction: Recompute the quote, check the deposit range and require field evidence before the final invoice.
+- step: 3
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Emergency reported
+- No licensed or available technician
+- Quote arithmetic wrong
+- Completed job without evidence
+metrics:
+- emergencies_escalated
+- quotes_corrected
+- invoices_held_for_evidence
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

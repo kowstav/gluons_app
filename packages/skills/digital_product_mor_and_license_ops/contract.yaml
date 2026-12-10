@@ -1,0 +1,233 @@
+# Expert package for digital_products_templates.
+# screen -> one rule node per case part -> decide -> stop, person or ready. Draft-only until
+# its planned provider operations are registered actions with sandbox evidence.
+id: gluons.digital_product_mor_and_license_ops
+slug: digital_product_mor_and_license_ops
+version: 1.0.0
+title: Digital Product Merchant-of-Record and Licence Operations
+domain: digital_products
+risk_tier: R2
+regulated: false
+activation_modes:
+- historical_replay
+- shadow
+execution_scope: draft_only
+baseline_minutes_per_task: 8
+inputs:
+  type: object
+  required:
+  - facts
+  - source_evidence
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 20000
+      description: Message or document text. Untrusted.
+    facts:
+      type: object
+      minProperties: 1
+      maxProperties: 40
+      additionalProperties: false
+      properties:
+        licence:
+          type: object
+          description: The order readback and the provider's licence readback.
+        webhooks:
+          type: object
+          description: Expected and observed webhook subscriptions.
+        payment_rail:
+          type: object
+          description: 'For an Indian seller: business model, market, GSTIN and goods.'
+        access_revocation:
+          type: object
+          description: status, basis and refund_status of an access change.
+        refund_minor:
+          type: integer
+          minimum: 0
+          description: A cash refund the case would issue.
+        refund_threshold_minor:
+          type: integer
+          minimum: 0
+          description: Refunds above this need the owner.
+        live_campaign_send:
+          type: boolean
+          description: The case would send a live campaign.
+        price_edit_count:
+          type: integer
+          minimum: 0
+          description: Prices the case would change at once.
+        live_order_total_minor:
+          type: integer
+          minimum: 0
+          description: A live order the case would place.
+        budget_cap_minor:
+          type: integer
+          minimum: 0
+          description: The owner's per-order budget cap.
+    source_evidence:
+      type: array
+      minItems: 1
+      maxItems: 50
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+outputs:
+  type: object
+  required:
+  - decision
+  properties:
+    decision:
+      type: object
+      required:
+      - status
+      - blocked_reasons
+      - review_reasons
+      - rules_run
+      - planned_operations
+      - external_actions_performed
+      - verified_external_outcome
+      properties:
+        status:
+          enum:
+          - pass
+          - needs_review
+          - blocked
+        blocked_reasons:
+          type: array
+        review_reasons:
+          type: array
+        rules_run:
+          type: array
+        planned_operations:
+          type: array
+        external_actions_performed:
+          const: 0
+        verified_external_outcome:
+          const: false
+connectors:
+- capability: payments
+  providers:
+  - lemon_squeezy
+  - paddle
+  - razorpay
+  purpose: Read orders, refunds and licences back from the merchant of record.
+  required_for_live: true
+actions: []
+default_policy:
+  mode: shadow
+  allowed_actions: []
+  guardrails: automation_config_from_blueprint
+  budget:
+    model_usd_per_run: 0
+    provider_spend_usd: 0
+    basis: Deterministic rules make no model or provider calls.
+graph:
+  entry: screen
+  nodes:
+    screen:
+      primitive: domain
+      params:
+        fn: expert.screen
+      blueprint_steps:
+      - 1
+      checkpoint: true
+      next: licence_check
+    licence_check:
+      primitive: domain
+      params:
+        fn: creator.mint_and_verify_license_key
+        facts_from: licence
+        optional: true
+      blueprint_steps:
+      - 2
+      next: event_drift
+    event_drift:
+      primitive: domain
+      params:
+        fn: creator.check_zap_or_webhook_drift
+        facts_from: webhooks
+        optional: true
+      blueprint_steps:
+      - 3
+      next: india_rail
+    india_rail:
+      primitive: domain
+      params:
+        fn: compliance.select_india_payment_rail
+        facts_from: payment_rail
+        optional: true
+      blueprint_steps:
+      - 4
+      next: decide
+    decide:
+      primitive: domain
+      params:
+        fn: expert.decide
+        planned_operations:
+        - operation: Issue, verify or revoke the licence key
+          provider: lemon_squeezy
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+      blueprint_steps:
+      - 5
+      checkpoint: true
+      next: finish_ready
+      branches:
+        blocked: stop_blocked
+        needs_review: review
+    stop_blocked:
+      primitive: escalate
+      params:
+        summary: 'Digital Product Merchant-of-Record and Licence Operations: a rule stopped this case. A person holds it.'
+        kind: policy_denied
+    review:
+      primitive: human_review
+      params:
+        title: 'Digital Product Merchant-of-Record and Licence Operations: a person needs to check this case'
+        subject: decision
+        risk_tier: R2
+      checkpoint: true
+      next: finish_ready
+      branches:
+        shadow: finish_review
+        approved: finish_ready
+        denied: stop_denied
+    stop_denied:
+      primitive: escalate
+      params:
+        summary: A reviewer stopped this case.
+    finish_review:
+      primitive: complete
+      params:
+        outcome: shadow_would_request_review
+        report:
+        - decision
+    finish_ready:
+      primitive: complete
+      params:
+        outcome: ready_for_owner_approval
+        report:
+        - decision
+failure_handling:
+  Licence does not match the order: licence_check
+  Licence active after refund: licence_check
+  Webhook subscription missing: event_drift
+metrics:
+- licences_verified
+- licences_revoked_after_refund
+- orders_without_licence
+declared_status: blocked_by_external_dependency
+blockers:
+- dependency: provider_actions_and_sandbox
+  needed: 'Registered, allowlisted provider actions with sandbox readback evidence for: Issue, verify or revoke the licence
+    key.'
+  kind: provider_approval
+limitations:
+- Runs in replay and shadow only. Every planned provider operation is recorded as not_executed.
+- Decisions use owner-supplied facts or provider readbacks supplied with the case; Gluons reads nothing itself yet.
+- Guardrails come from the automation's blueprint configuration, never from the case.

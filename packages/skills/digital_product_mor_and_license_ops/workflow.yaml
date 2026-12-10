@@ -1,0 +1,35 @@
+id: gluons.digital_product_mor_and_license_ops
+version: 1.0.0
+title: Digital Product Merchant-of-Record and Licence Operations
+industry: Digital products and templates
+domain: digital_products
+description: Reconcile each paid order with its provider-issued licence, revoke licences on refunded orders and confirm by
+  readback, check webhook drift, and for Indian sellers choose the payment rail and its export paperwork.
+trigger: An order, refund or licence event arrives, or the owner reviews the payment set-up.
+owner_outcome: Licences that match paid orders, revocations confirmed by readback, and a rail decision for review.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Issue a licence for a paid order through the provider, verify the readback and revoke it after a refund.
+- step: 3
+  instruction: Find missing, disabled or quiet order and refund subscriptions.
+- step: 4
+  instruction: Choose merchant of record or a domestic gateway and list the export paperwork for review.
+- step: 5
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Licence does not match the order
+- Licence active after refund
+- Webhook subscription missing
+metrics:
+- licences_verified
+- licences_revoked_after_refund
+- orders_without_licence
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

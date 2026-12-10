@@ -216,3 +216,140 @@ def check_seasonal_pod_cutoff(case: PodCutoffCase, guardrails: Guardrails, now: 
     if not case.policy_signed_off:
         verdict.block("policy_not_signed_off", "Sign off the shipping and returns policy for this product first.")
     return verdict.result(product_ref=case.product_ref, latest_arrival=latest.isoformat(), slack_days=slack)
+
+
+Country = Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
+TRACKING_GRACE = timedelta(days=3)
+SCAN_STALL = timedelta(days=5)
+
+
+class Tracking(Strict):
+    status: Literal["none", "label_created", "in_transit", "delivered", "exception", "returned"]
+    carrier: Label | None = None
+    number_ref: Ref | None = None
+    last_scan_at: AwareDatetime | None = None
+    source: Source
+
+
+class OrderRiskCase(Strict):
+    order_ref: Ref
+    currency: Currency
+    total_minor: Minor
+    placed_at: AwareDatetime
+    promised_delivery_by: AwareDatetime | None = None
+    payment_risk: Literal["normal", "elevated", "highest", "unknown"]
+    cvc_check: Literal["pass", "fail", "unavailable"] = "unavailable"
+    address_check: Literal["pass", "fail", "unavailable"] = "unavailable"
+    billing_country: Country
+    shipping_country: Country
+    first_order: bool
+    payment_source: Source
+    supplier_order_placed: bool = False
+    tracking: Tracking | None = None
+
+
+@rule("marketplaces.review_order_fraud_and_tracking", OrderRiskCase)
+def review_order_fraud_and_tracking(case: OrderRiskCase, guardrails: Guardrails, now: datetime) -> dict:
+    """Hold the supplier order on the processor's highest risk level, and review orders whose tracking stalls.
+
+    A dropshipped order spends money with the supplier the moment it is placed, so a risky payment holds
+    fulfilment until a person decides. The payment risk comes from the processor's readback, never from
+    the storefront or a customer message.
+    """
+    verdict = Verdict()
+    check_source(verdict, case.payment_source, max_age=timedelta(hours=1), now=now, readback=True)
+    verdict.checks += ["payment_risk", "card_checks", "tracking"]
+    if case.payment_risk == "highest":
+        verdict.block("fraud_risk_highest", "The payment processor rates this order at its highest risk. Hold the supplier "
+                      "order and review or refund it with the processor.")
+    elif case.payment_risk == "elevated":
+        verdict.flag("fraud_risk_elevated", "The payment processor rates this order at elevated risk. Check it before fulfilling.")
+    elif case.payment_risk == "unknown":
+        verdict.flag("fraud_risk_unknown", "No risk evaluation came back from the processor for this payment.")
+    for name, value in (("cvc", case.cvc_check), ("address", case.address_check)):
+        if value == "fail":
+            verdict.flag(f"{name}_check_failed", f"The card {name} check failed.")
+    if case.first_order and case.billing_country != case.shipping_country:
+        verdict.flag("first_order_country_mismatch", f"A first order billed in {case.billing_country} ships to "
+                     f"{case.shipping_country}.")
+    tracking_state = "not_shipped"
+    if case.supplier_order_placed:
+        tracking = case.tracking
+        if tracking is not None:
+            check_source(verdict, tracking.source, max_age=timedelta(hours=24), now=now, readback=True)
+        if tracking is None or tracking.status == "none":
+            tracking_state = "missing"
+            if now - case.placed_at > TRACKING_GRACE:
+                verdict.flag("tracking_missing", "No tracking number three days after the supplier order. Ask the supplier.")
+        else:
+            tracking_state = tracking.status
+            if tracking.status == "exception":
+                verdict.flag("tracking_exception", "The carrier reports a delivery exception.")
+            stalled = tracking.last_scan_at is not None and now - tracking.last_scan_at > SCAN_STALL
+            if tracking.status in ("label_created", "in_transit") and stalled:
+                verdict.flag("tracking_stalled", "No carrier scan for five days. Contact the supplier before the customer does.")
+        if case.promised_delivery_by is not None and now > case.promised_delivery_by and tracking_state != "delivered":
+            verdict.flag("past_promised_date", "The promised delivery date has passed. Tell the customer what happens next.")
+    decision = "hold" if verdict.blocked else "review" if verdict.review else "proceed"
+    return verdict.result(order_ref=case.order_ref, fulfilment_decision=decision, tracking_state=tracking_state,
+                          risk_source="payment_processor_readback")
+
+
+class PausedListing(Strict):
+    channel: Label
+    sku: Sku
+    state: Literal["paused", "active"]
+    paused_reason: Literal["stocked_out", "no_count", "kill_switch", "owner"] | None = None
+
+
+class ReleaseRequest(Strict):
+    channel: Label
+    sku: Sku
+
+
+class ReleaseCase(Strict):
+    stock: list[StockLine] = Field(min_length=1, max_length=500)
+    listings: list[PausedListing] = Field(min_length=1, max_length=2000)
+    release: list[ReleaseRequest] = Field(min_length=1, max_length=500)
+    source: Source
+
+
+@rule("marketplaces.check_listing_release", ReleaseCase)
+def check_listing_release(case: ReleaseCase, guardrails: Guardrails, now: datetime) -> dict:
+    """A paused listing resumes only on a fresh count above the buffer. A kill-switch pause needs the owner.
+
+    The payload cannot claim the owner released a kill switch: that release is always a review, which
+    in live mode is an owner approval recorded by Gluons.
+    """
+    verdict = Verdict()
+    check_source(verdict, case.source, max_age=_sync_lag(guardrails), now=now, readback=True, stale_blocks=True)
+    verdict.checks += ["release_stock", "release_authority"]
+    buffer = guardrails.inventory_safety_buffer if guardrails.inventory_safety_buffer is not None else 2
+    stock = {line.sku: line for line in case.stock}
+    listings = {(x.channel, x.sku): x for x in case.listings}
+    resumes = []
+    for request in case.release:
+        listing = listings.get((request.channel, request.sku))
+        where = f"{request.sku} on {request.channel}"
+        if listing is None:
+            verdict.block("listing_unknown", f"{where} is not a known listing.", sku=request.sku, channel=request.channel)
+            continue
+        if listing.state == "active":
+            verdict.flag("already_active", f"{where} is already selling.", sku=request.sku, channel=request.channel)
+            continue
+        line = stock.get(request.sku)
+        if line is None:
+            verdict.block("stock_count_missing", f"No fresh stock count for {request.sku}; {where} stays paused.", sku=request.sku)
+            continue
+        channels = sum(1 for x in case.listings if x.sku == request.sku and
+                       (x.state == "active" or any(r.sku == x.sku and r.channel == x.channel for r in case.release)))
+        sellable = line.on_hand - line.committed - buffer
+        if sellable <= 0:
+            verdict.block("release_without_stock", f"{where} has no sellable stock above the buffer of {buffer}.",
+                          sku=request.sku, channel=request.channel)
+            continue
+        if listing.paused_reason in ("kill_switch", "owner"):
+            verdict.flag("owner_release_required", f"{where} was paused by the owner or the kill switch. Only the owner "
+                         "can resume it.", sku=request.sku, channel=request.channel)
+        resumes.append({"sku": request.sku, "channel": request.channel, "quantity": sellable // max(channels, 1)})
+    return verdict.result(resumes=resumes, safety_buffer=buffer, update_fields=sorted(QUANTITY_ONLY))

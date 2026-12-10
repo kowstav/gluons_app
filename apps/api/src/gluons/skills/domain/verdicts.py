@@ -104,8 +104,25 @@ RuleFn = Callable[[Any, Guardrails, datetime], dict[str, Any]]
 RULES: dict[str, tuple[type[Strict], RuleFn]] = {}
 
 
+def case_facts(payload: dict[str, Any], params: dict[str, Any]) -> Any:
+    """The facts a rule node judges: the whole case, or the part named by its `facts_from` param."""
+    facts = payload.get("facts") if isinstance(payload.get("facts"), dict) else payload
+    key = params.get("facts_from")
+    return facts.get(key) if key else facts
+
+
+def run_rule(name: str, raw: Any, config: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Validate the facts and the automation's guardrails, then judge. Raises `ValidationError`."""
+    model, fn = RULES[name]
+    return fn(model.model_validate(raw), Guardrails.model_validate(config.get("guardrails") or {}), now)
+
+
 def rule[M: Strict](name: str, model: type[M], *, version: int = 1) -> Callable[[RuleFn], RuleFn]:
-    """Register a pure rule and its graph step. The step branches on the verdict."""
+    """Register a pure rule and its graph step. The step branches on the verdict.
+
+    A node may judge one part of the case (`facts_from`) and skip it when absent (`optional`), so one
+    graph can handle the several kinds of case a business sends it.
+    """
 
     def register(fn: RuleFn) -> RuleFn:
         if name in RULES and RULES[name][1] is not fn:
@@ -114,20 +131,31 @@ def rule[M: Strict](name: str, model: type[M], *, version: int = 1) -> Callable[
 
         @domain(name)
         def step(ctx: StepContext, node: Node) -> StepOutcome:
-            raw = ctx.input.get("facts") if isinstance(ctx.input.get("facts"), dict) else ctx.input
+            raw = case_facts(ctx.input, node.params)
+            key = node.params.get("facts_from")
+            if raw is None and key:
+                if node.params.get("optional"):
+                    return StepOutcome(output={"status": "skipped", "rule": name}, branch="skipped")
+                return StepOutcome(kind="fail", error=f"Supply `{key}` facts for {name}.")
             try:
-                case = model.model_validate(raw)
-                guardrails = Guardrails.model_validate(ctx.config.get("guardrails") or {})
+                Guardrails.model_validate(ctx.config.get("guardrails") or {})
+            except ValidationError:
+                return StepOutcome(kind="fail", error="This automation's guardrails are invalid. Re-create it from its blueprint.")
+            try:
+                result = run_rule(name, raw, ctx.config, now_utc())
             except ValidationError as exc:
                 fields = sorted({".".join(str(p) for p in error["loc"]) or "root" for error in exc.errors()})[:10]
                 return StepOutcome(kind="fail", error=f"Supply valid structured facts for {name}. Check: {', '.join(fields)}.")
-            result = fn(case, guardrails, now_utc())
             return StepOutcome(output={"status": result["status"], "rule": name}, branch=result["status"],
-                               state={name.replace(".", "_"): result}, model_identifier=f"deterministic:{name}-v{version}")
+                               state={state_key(name): result}, model_identifier=f"deterministic:{name}-v{version}")
 
         return fn
 
     return register
+
+
+def state_key(name: str) -> str:
+    return name.replace(".", "_")
 
 
 def evaluate(name: str, facts: dict[str, Any], *, guardrails: dict[str, Any] | None = None,

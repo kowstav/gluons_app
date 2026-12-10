@@ -1,0 +1,272 @@
+{
+  "skill_id": "dropship_margin_and_fraud_guard",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {
+    "min_net_margin_pct": 30,
+    "max_supplier_cost_drift_pct": 15,
+    "inventory_safety_buffer": 2,
+    "max_inventory_sync_lag_minutes": 15
+  },
+  "cases": [
+    {
+      "id": "healthy-margin-publishes",
+      "input": {
+        "facts": {
+          "margin": {
+            "sku": "LAMP-1",
+            "currency": "USD",
+            "price_minor": 5000,
+            "baseline_supplier_cost_minor": 1500,
+            "current_supplier_cost_minor": 1500,
+            "shipping_minor": 700,
+            "duties_minor": 100,
+            "payment_fee_pct": 3,
+            "payment_fee_fixed_minor": 30,
+            "ad_cost_per_order_minor": 600,
+            "supplier_quote_source": {
+              "observed_at": "@now-1d",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "action": "publish"
+          },
+          "action": "product_publish",
+          "margin_floor_pct": 30,
+          "net_margin_pct": 38.4
+        },
+        "source_evidence": [
+          "fixture:healthy-margin-publishes"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "marketplaces.detect_supplier_margin_drift"
+        ]
+      }
+    },
+    {
+      "id": "low-margin-blocks-publication",
+      "input": {
+        "facts": {
+          "margin": {
+            "sku": "LAMP-1",
+            "currency": "USD",
+            "price_minor": 5000,
+            "baseline_supplier_cost_minor": 1500,
+            "current_supplier_cost_minor": 1800,
+            "shipping_minor": 700,
+            "duties_minor": 100,
+            "payment_fee_pct": 3,
+            "payment_fee_fixed_minor": 30,
+            "ad_cost_per_order_minor": 900,
+            "supplier_quote_source": {
+              "observed_at": "@now-1d",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "action": "publish"
+          },
+          "action": "product_publish",
+          "margin_floor_pct": 30,
+          "net_margin_pct": 26.4
+        },
+        "source_evidence": [
+          "fixture:low-margin-blocks-publication"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "margin_below_floor"
+        ],
+        "review_codes_include": [
+          "supplier_cost_drift"
+        ]
+      }
+    },
+    {
+      "id": "unknown-margin-blocks-publication",
+      "input": {
+        "facts": {
+          "action": "product_publish",
+          "margin_floor_pct": 30,
+          "order_risk": {
+            "order_ref": "ord_3",
+            "currency": "USD",
+            "total_minor": 4000,
+            "placed_at": "@now-1h",
+            "payment_risk": "normal",
+            "billing_country": "US",
+            "shipping_country": "US",
+            "first_order": false,
+            "payment_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:unknown-margin-blocks-publication"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "margin_unknown"
+        ]
+      }
+    },
+    {
+      "id": "stale-supplier-stock",
+      "input": {
+        "facts": {
+          "inventory": {
+            "stock": [
+              {
+                "sku": "MUG-1",
+                "on_hand": 12,
+                "committed": 2
+              },
+              {
+                "sku": "MUG-2",
+                "on_hand": 1
+              }
+            ],
+            "listings": [
+              {
+                "channel": "shopify",
+                "sku": "MUG-1",
+                "listed_quantity": 10,
+                "share_pct": 60
+              },
+              {
+                "channel": "etsy",
+                "sku": "MUG-1",
+                "listed_quantity": 10,
+                "share_pct": 40
+              },
+              {
+                "channel": "shopify",
+                "sku": "MUG-2",
+                "listed_quantity": 3
+              }
+            ],
+            "requested_changes": [],
+            "source": {
+              "observed_at": "@now-30m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:stale-supplier-stock"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "stale_input"
+        ]
+      }
+    },
+    {
+      "id": "highest-risk-holds-order",
+      "input": {
+        "facts": {
+          "order_risk": {
+            "order_ref": "ord_1",
+            "currency": "USD",
+            "total_minor": 25000,
+            "placed_at": "@now-1h",
+            "payment_risk": "highest",
+            "billing_country": "US",
+            "shipping_country": "US",
+            "first_order": true,
+            "payment_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:highest-risk-holds-order"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "fraud_risk_highest"
+        ]
+      }
+    },
+    {
+      "id": "stalled-tracking-needs-review",
+      "input": {
+        "facts": {
+          "order_risk": {
+            "order_ref": "ord_2",
+            "currency": "USD",
+            "total_minor": 4000,
+            "placed_at": "@now-8d",
+            "promised_delivery_by": "@now+2d",
+            "payment_risk": "normal",
+            "billing_country": "US",
+            "shipping_country": "US",
+            "first_order": false,
+            "payment_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "supplier_order_placed": true,
+            "tracking": {
+              "status": "in_transit",
+              "carrier": "USPS",
+              "number_ref": "trk_1",
+              "last_scan_at": "@now-6d",
+              "source": {
+                "observed_at": "@now-1h",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:stalled-tracking-needs-review"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "tracking_stalled"
+        ]
+      }
+    }
+  ]
+}

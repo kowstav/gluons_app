@@ -1,0 +1,32 @@
+id: gluons.food_catering_triage_and_cutoff
+version: 1.0.0
+title: Food and Catering Triage and Cutoff
+industry: Bakeries and caterers
+domain: food
+description: Check each catering or custom-order request against the advance cutoff and remaining capacity, and send every
+  allergen, dietary or food-safety request to a person with the statements carried verbatim.
+trigger: A catering or custom-order request arrives by email, message or form.
+owner_outcome: A request that can be quoted, one held for a person, or one refused with its reason.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Check the advance cutoff and capacity, and route allergen and food-safety notes to a person.
+- step: 3
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Inside the advance cutoff
+- Over capacity
+- Allergen or food-safety request
+- Card number in the message
+metrics:
+- requests_inside_cutoff
+- allergen_requests_routed
+- requests_over_capacity
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

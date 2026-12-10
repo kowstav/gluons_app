@@ -42,7 +42,7 @@ recommended_providers:
   alerts_and_escalations: {primary: slack, alternatives: [telegram], why: "Failed payments and errors reach you immediately."}
 required_setup_areas: [receive_payments, email_and_messages, alerts_and_escalations]
 question_chain_id: micro_saas_subscription
-skill_bundle: [website_organic_growth, lead_research_and_outreach, crm_reactivation_and_hygiene]
+skill_bundle: [website_organic_growth, lead_research_and_outreach, crm_reactivation_and_hygiene, micro_saas_onboarding_and_dunning]
 automation_triggers:
   - id: weekly_lapsed_user_review
     skill: crm_reactivation_and_hygiene

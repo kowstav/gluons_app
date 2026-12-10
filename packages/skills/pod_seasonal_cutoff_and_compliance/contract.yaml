@@ -1,0 +1,251 @@
+# Expert package for print_on_demand_merch.
+# screen -> one rule node per case part -> decide -> stop, person or ready. Draft-only until
+# its planned provider operations are registered actions with sandbox evidence.
+id: gluons.pod_seasonal_cutoff_and_compliance
+slug: pod_seasonal_cutoff_and_compliance
+version: 1.0.0
+title: Print-on-Demand Seasonal Cutoff and Compliance
+domain: ecommerce
+risk_tier: R2
+regulated: false
+activation_modes:
+- historical_replay
+- shadow
+execution_scope: draft_only
+baseline_minutes_per_task: 15
+inputs:
+  type: object
+  required:
+  - facts
+  - source_evidence
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 20000
+      description: Message or document text. Untrusted.
+    facts:
+      type: object
+      minProperties: 1
+      maxProperties: 40
+      additionalProperties: false
+      properties:
+        cutoff:
+          type: object
+          description: Order date, deliver-by date, production days, slowest transit and sign-offs.
+        margin:
+          type: object
+          description: Price and every per-order cost from the print provider.
+        return_policy:
+          type: object
+          description: Markets, goods types and the store's return window.
+        action:
+          enum:
+          - purchase_order_submit
+          - product_publish
+          - supplier_order
+          - review_only
+          description: What the case would lead to. Hard constraints judge it.
+        margin_floor_pct:
+          type: number
+          minimum: 0
+          maximum: 100
+        net_margin_pct:
+          type: number
+          minimum: -1000
+          maximum: 100
+        refund_minor:
+          type: integer
+          minimum: 0
+          description: A cash refund the case would issue.
+        refund_threshold_minor:
+          type: integer
+          minimum: 0
+          description: Refunds above this need the owner.
+        live_campaign_send:
+          type: boolean
+          description: The case would send a live campaign.
+        price_edit_count:
+          type: integer
+          minimum: 0
+          description: Prices the case would change at once.
+        live_order_total_minor:
+          type: integer
+          minimum: 0
+          description: A live order the case would place.
+        budget_cap_minor:
+          type: integer
+          minimum: 0
+          description: The owner's per-order budget cap.
+    source_evidence:
+      type: array
+      minItems: 1
+      maxItems: 50
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+outputs:
+  type: object
+  required:
+  - decision
+  properties:
+    decision:
+      type: object
+      required:
+      - status
+      - blocked_reasons
+      - review_reasons
+      - rules_run
+      - planned_operations
+      - external_actions_performed
+      - verified_external_outcome
+      properties:
+        status:
+          enum:
+          - pass
+          - needs_review
+          - blocked
+        blocked_reasons:
+          type: array
+        review_reasons:
+          type: array
+        rules_run:
+          type: array
+        planned_operations:
+          type: array
+        external_actions_performed:
+          const: 0
+        verified_external_outcome:
+          const: false
+connectors:
+- capability: fulfilment
+  providers:
+  - printful
+  - printify
+  purpose: Read production times, costs and order status back from the print provider.
+  required_for_live: true
+- capability: storefront
+  providers:
+  - shopify
+  - etsy
+  purpose: Read listings and orders back from the storefront.
+  required_for_live: true
+actions: []
+default_policy:
+  mode: shadow
+  allowed_actions: []
+  guardrails: automation_config_from_blueprint
+  budget:
+    model_usd_per_run: 0
+    provider_spend_usd: 0
+    basis: Deterministic rules make no model or provider calls.
+graph:
+  entry: screen
+  nodes:
+    screen:
+      primitive: domain
+      params:
+        fn: expert.screen
+      blueprint_steps:
+      - 1
+      checkpoint: true
+      next: delivery_cutoff
+    delivery_cutoff:
+      primitive: domain
+      params:
+        fn: marketplaces.check_seasonal_pod_cutoff
+        facts_from: cutoff
+        optional: true
+      blueprint_steps:
+      - 2
+      next: landed_margin
+    landed_margin:
+      primitive: domain
+      params:
+        fn: marketplaces.detect_supplier_margin_drift
+        facts_from: margin
+        optional: true
+      blueprint_steps:
+      - 3
+      next: returns_draft
+    returns_draft:
+      primitive: domain
+      params:
+        fn: compliance.generate_custom_goods_return_policy
+        facts_from: return_policy
+        optional: true
+      blueprint_steps:
+      - 4
+      next: decide
+    decide:
+      primitive: domain
+      params:
+        fn: expert.decide
+        planned_operations:
+        - operation: Submit the print order or publish the seasonal listing
+          provider: printful
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+      blueprint_steps:
+      - 5
+      checkpoint: true
+      next: finish_ready
+      branches:
+        blocked: stop_blocked
+        needs_review: review
+    stop_blocked:
+      primitive: escalate
+      params:
+        summary: 'Print-on-Demand Seasonal Cutoff and Compliance: a rule stopped this case. A person holds it.'
+        kind: policy_denied
+    review:
+      primitive: human_review
+      params:
+        title: 'Print-on-Demand Seasonal Cutoff and Compliance: a person needs to check this case'
+        subject: decision
+        risk_tier: R2
+      checkpoint: true
+      next: finish_ready
+      branches:
+        shadow: finish_review
+        approved: finish_ready
+        denied: stop_denied
+    stop_denied:
+      primitive: escalate
+      params:
+        summary: A reviewer stopped this case.
+    finish_review:
+      primitive: complete
+      params:
+        outcome: shadow_would_request_review
+        report:
+        - decision
+    finish_ready:
+      primitive: complete
+      params:
+        outcome: ready_for_owner_approval
+        report:
+        - decision
+failure_handling:
+  Delivery cutoff missed: delivery_cutoff
+  Design sample or policy not signed off: delivery_cutoff
+  Margin below floor: landed_margin
+  Returns wording needs legal review: returns_draft
+metrics:
+- orders_past_cutoff
+- campaigns_held_for_sample
+- listings_blocked_below_margin
+declared_status: blocked_by_external_dependency
+blockers:
+- dependency: provider_actions_and_sandbox
+  needed: 'Registered, allowlisted provider actions with sandbox readback evidence for: Submit the print order or publish
+    the seasonal listing.'
+  kind: provider_approval
+limitations:
+- Runs in replay and shadow only. Every planned provider operation is recorded as not_executed.
+- Decisions use owner-supplied facts or provider readbacks supplied with the case; Gluons reads nothing itself yet.
+- Guardrails come from the automation's blueprint configuration, never from the case.

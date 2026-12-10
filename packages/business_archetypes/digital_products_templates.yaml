@@ -36,7 +36,7 @@ recommended_providers:
   email_and_messages: {primary: beehiiv, alternatives: [klaviyo, resend], why: "A newsletter is the cheapest launch channel for digital products."}
 required_setup_areas: [receive_payments, email_and_messages]
 question_chain_id: digital_products_templates
-skill_bundle: [social_media_operations, website_organic_growth, lead_research_and_outreach]
+skill_bundle: [social_media_operations, website_organic_growth, lead_research_and_outreach, digital_product_mor_and_license_ops]
 automation_triggers:
   - id: weekly_launch_drafts
     skill: social_media_operations

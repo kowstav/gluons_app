@@ -45,7 +45,7 @@ recommended_providers:
   shipping_and_fulfillment: {primary: shippo, alternatives: [shiprocket, printful], also_uses: [loop_returns], why: "Labels for in-stock drops; Loop turns size issues into exchanges instead of refunds."}
 required_setup_areas: [web_and_storefront, receive_payments, email_and_messages, shipping_and_fulfillment]
 question_chain_id: clothing_streetwear_brand
-skill_bundle: [inventory_reorder, ecommerce_returns, social_media_operations, outbound_shipping_management]
+skill_bundle: [inventory_reorder, ecommerce_returns, social_media_operations, outbound_shipping_management, apparel_techpack_and_sample_gate]
 automation_triggers:
   - id: weekly_size_run_review
     skill: inventory_reorder

@@ -1,0 +1,35 @@
+id: gluons.agency_single_link_intake_and_retainer
+version: 1.0.0
+title: Agency Single-Link Intake and Retainer
+industry: Productized and retainer agencies
+domain: services
+description: Build one link that books a call, takes the deposit and confirms scope; confirm each booking only on its own
+  paid deposit; and score retainer health with an ROI estimate labelled by its basis.
+trigger: A service offer is set up, a booking or deposit changes, or a retainer is reviewed.
+owner_outcome: A confirmed, held or reviewed booking and a retainer health score the owner can act on.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Build the book, pay deposit and confirm scope flow with deposits inside the owner's range.
+- step: 3
+  instruction: Confirm a booking only when its own deposit is paid in full and read back.
+- step: 4
+  instruction: Score retainer health and label the ROI estimate by how its value was attributed.
+- step: 5
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Deposit outside range
+- Booking without a paid deposit
+- Retainer over hours or at risk
+metrics:
+- bookings_confirmed_with_deposit
+- bookings_held_without_deposit
+- retainers_at_risk
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

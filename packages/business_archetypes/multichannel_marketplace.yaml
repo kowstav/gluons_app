@@ -39,7 +39,7 @@ recommended_providers:
   shipping_and_fulfillment: {primary: shippo, alternatives: [shiprocket], why: "Labels for self-fulfilled channels."}
 required_setup_areas: [marketplaces, business_records, receive_payments, shipping_and_fulfillment]
 question_chain_id: multichannel_marketplace
-skill_bundle: [inventory_reorder, outbound_shipping_management, ecommerce_returns]
+skill_bundle: [inventory_reorder, outbound_shipping_management, ecommerce_returns, marketplace_inventory_sync_and_killswitch]
 automation_triggers:
   - id: daily_stock_review
     skill: inventory_reorder

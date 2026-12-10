@@ -58,6 +58,8 @@ def select_india_payment_rail(case: IndiaRailCase, guardrails: Guardrails, now: 
     if exporting and case.business_model in DIGITAL_MODELS and rail["rail"] != "merchant_of_record":
         verdict.flag("foreign_indirect_tax", "Selling digital goods abroad without a merchant of record leaves foreign "
                      "VAT/GST with you.")
+    verdict.flag(LEGAL_REVIEW, "This is general guidance, not tax advice. A chartered accountant confirms the rail and "
+                 "paperwork before the first sale.")
     return verdict.result(rail=rail["rail"], providers=rail["providers"], why=rail["why"], paperwork=flags,
                           basis="general_guidance_not_tax_advice", review=LEGAL_REVIEW)
 

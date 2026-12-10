@@ -1,0 +1,40 @@
+id: gluons.apparel_techpack_and_sample_gate
+version: 1.0.0
+title: Apparel Tech Pack and Sample Gate
+industry: Clothing and streetwear brands
+domain: apparel
+description: Check a tech pack and fit chart, refuse bulk production without an approved sample, keep pre-order cash in reserve
+  and decide exchange-first returns without removing statutory refunds.
+trigger: The owner submits a tech pack, a bulk order, a pre-order position or a return request.
+owner_outcome: 'One decision per case: ready for the owner''s approval, held for review, or stopped with its reasons.'
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: 'Validate the tech pack: composition totals 100%, every size is measured and the care label carries fibre content.'
+- step: 3
+  instruction: Generate the laid-flat customer size chart and flag grades that shrink between sizes.
+- step: 4
+  instruction: Refuse a bulk order unless the owner approved a sample of the current tech pack, with evidence.
+- step: 5
+  instruction: Keep the reserve on pre-order cash and flag ship dates the timeline cannot meet.
+- step: 6
+  instruction: Offer an exchange first, keep any refund the customer is owed, and send large refunds to the owner.
+- step: 7
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Incomplete tech pack
+- Bulk order without an approved sample
+- Pre-order reserve shortfall
+- Return outside policy or above threshold
+metrics:
+- bulk_orders_held_for_sample
+- tech_pack_defects_found
+- return_exchange_rate
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

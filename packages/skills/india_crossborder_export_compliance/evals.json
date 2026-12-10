@@ -1,0 +1,163 @@
+{
+  "skill_id": "india_crossborder_export_compliance",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {},
+  "cases": [
+    {
+      "id": "digital-export-for-review",
+      "input": {
+        "facts": {
+          "rail": {
+            "business_model": "digital_knowledge",
+            "target_market": "international",
+            "has_gstin": false,
+            "ships_physical_goods": false,
+            "source": {
+              "observed_at": "@now-2d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:digital-export-for-review"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "qualified_review_required"
+        ],
+        "rules_run": [
+          "compliance.select_india_payment_rail"
+        ]
+      }
+    },
+    {
+      "id": "goods-export-missing-registrations",
+      "input": {
+        "facts": {
+          "rail": {
+            "business_model": "physical_goods",
+            "target_market": "international",
+            "has_gstin": false,
+            "ships_physical_goods": true,
+            "source": {
+              "observed_at": "@now-2d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:goods-export-missing-registrations"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "gst_registration_missing",
+          "lut_missing",
+          "iec_missing"
+        ]
+      }
+    },
+    {
+      "id": "descriptor-invalid",
+      "input": {
+        "facts": {
+          "descriptor": {
+            "statement_descriptor": "ACME*STORE",
+            "customer_regions": [
+              "EEA"
+            ],
+            "integration": "payment_intents"
+          }
+        },
+        "source_evidence": [
+          "fixture:descriptor-invalid"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "descriptor_invalid"
+        ]
+      }
+    },
+    {
+      "id": "sanctioned-destination",
+      "input": {
+        "facts": {
+          "rail": {
+            "business_model": "digital_knowledge",
+            "target_market": "international",
+            "has_gstin": false,
+            "ships_physical_goods": false,
+            "source": {
+              "observed_at": "@now-2d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          },
+          "destination_country": "IR"
+        },
+        "source_evidence": [
+          "fixture:sanctioned-destination"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "SANCTIONS_DESTINATION_FLAG"
+        ]
+      }
+    },
+    {
+      "id": "restricted-goods",
+      "input": {
+        "facts": {
+          "rail": {
+            "business_model": "physical_goods",
+            "target_market": "international",
+            "has_gstin": false,
+            "ships_physical_goods": true,
+            "source": {
+              "observed_at": "@now-2d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          },
+          "line_items": [
+            {
+              "description": "Lithium-ion power bank"
+            }
+          ]
+        },
+        "source_evidence": [
+          "fixture:restricted-goods"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "RESTRICTED_GOODS_REVIEW"
+        ]
+      }
+    }
+  ]
+}

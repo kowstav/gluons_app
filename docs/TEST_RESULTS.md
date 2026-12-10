@@ -2,6 +2,19 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Business rules and expert packages (2026-12-11)
+
+Claude, `claude/business-engine` after `826c0d1`: 28 deterministic business rules in five domain modules, guardrails held in server-side automation config, and 13 draft-only expert packages under `packages/skills/`.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator | **1224 passed**, 0 failed, 0 skipped |
+| `test_business_rules.py`: every rule's pass, review and block paths, stale, future-dated and synthetic facts, and the graph step reading guardrails from config only | 49 passed |
+| `test_expert_skills.py`: 13 eval suites (68 fixture cases) through the graphs, then the same cases through the durable worker in shadow with matching outcome and reason codes and no provider receipts | Passed |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+
+These are local, provider-free decisions over supplied facts. No provider was called and no package can act.
+
 ## Business engine integration (2026-12-10)
 
 Claude, `claude/business-engine` at `7d3ae12`: discovery and blueprint slices, Amazon in simulation only, the shared provider adapter, signed provider webhook ingress (migration `0023`), merged with PR #77 at `0607d31`, PR #76 at `3179eae` and `main` at `e5df384`.
