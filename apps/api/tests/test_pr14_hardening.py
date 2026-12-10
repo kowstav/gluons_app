@@ -57,6 +57,7 @@ def test_api_security_headers_body_limit_and_unexpected_errors(monkeypatch: pyte
         assert BodyLimit is not None
 
     monkeypatch.setenv("GLUONS_ENV", "staging")
+    monkeypatch.setenv("GLUONS_MAIL_TRANSPORT", "smtp")
     monkeypatch.setenv("GLUONS_PUBLIC_API_URL", "https://api.example.com")
     monkeypatch.setenv("GLUONS_PUBLIC_WEB_URL", "https://web.example.com")
     monkeypatch.setenv("GLUONS_ALLOWED_WEB_ORIGINS", "https://web.example.com")
