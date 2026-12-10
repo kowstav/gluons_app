@@ -14,7 +14,7 @@ from gluons import approvals, events, tasks
 from gluons.authz import Role
 from gluons.config import get_settings
 from gluons.core import GluonsError
-from gluons.db.models import ActionReceipt, Approval, Notification, OutboxEvent
+from gluons.db.models import ActionReceipt, Approval, Notification, OutboxEvent, RunEvent
 from gluons.db.session import tenant_tx
 from gluons.runtime import engine, lifecycle, worker
 from helpers import World, add_member, make_user, order_event
@@ -148,9 +148,15 @@ def test_four_fictional_businesses_rehearse_a_week(erp, sandbox_erp, monkeypatch
             erp.fault(drop_response_next=True)
         worker.drain()
         if day_row.get("lose_write_response"):
-            retrying = [run_id for run_id in running if run_row(harbor, run_id).status == "retrying"]
-            assert len(retrying) == 1
-            engine.advance(harbor.tenant_id, retrying[0], "rehearsal-replacement-worker")
+            # The retry is due 2.5 s later, so a slow drain may already have recovered it by lookup.
+            # Find the affected run by its recorded retry instead of by its current status.
+            with tenant_tx(harbor.tenant_id) as db:
+                retried = set(db.scalars(select(RunEvent.run_id).where(
+                    RunEvent.run_id.in_(list(running)), RunEvent.event_type == "step.retry_scheduled")))
+            assert len(retried) == 1
+            lost = next(iter(retried))
+            if run_row(harbor, lost).status == "retrying":
+                engine.advance(harbor.tenant_id, lost, "rehearsal-replacement-worker")
             counters["provider_retries"] += 1
         assert run_row(harbor, unknown).outcome["outcome"] == "escalated_to_human"
         observed = {row["name"]: row for row in erp.orders()}

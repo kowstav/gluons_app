@@ -13,12 +13,12 @@ from typing import Any
 import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from gluons import audit, mail, vault
-from gluons.authz import Principal, Role
+from gluons.authz import RISK_ORDER, Principal, Role
 from gluons.config import get_settings
 from gluons.core import (
     GluonsError,
@@ -42,7 +42,7 @@ from gluons.db.models import (
     User,
     UserToken,
 )
-from gluons.db.session import public_tx, tenant_tx, user_tx
+from gluons.db.session import public_tx, system_tx, tenant_tx, user_tx
 
 _hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash("gluons-timing-equalizer")
@@ -96,7 +96,12 @@ def register(email: str, password: str, display_name: str) -> None:
             if user_id is not None:
                 raw = _issue_user_token(session, user_id, "verify_email", timedelta(hours=24))
     if raw is None:
-        mail.send(address, "Your Gluons account", "Someone tried to sign up with this address. You already have an account.")
+        # Also the way back for an account whose verification link expired: an email code
+        # proves the mailbox and finishes setup, so the person is never stuck.
+        mail.send(address, "Your Gluons account",
+                  "Someone tried to sign up with this address. You already have an account. "
+                  f"Sign in at {web}/login. If you no longer have the password or never finished "
+                  "verifying this address, choose to sign in with an email code instead.")
         return
     mail.send(address, "Verify your Gluons email", f"Confirm your address: {web}/verify-email?token={raw}")
 
@@ -273,6 +278,8 @@ class SessionView:
     csrf_token_hash: str
     mfa_pending: bool
     csrf_token: str | None = None
+    # A passkey sign-in or a verified authenticator code, not a password or email code alone.
+    second_factor: bool = False
 
 
 def resolve_session(raw: str) -> SessionView:
@@ -283,6 +290,8 @@ def resolve_session(raw: str) -> SessionView:
             raise auth_required()
         identity.last_seen_at = utcnow()
         derived = _csrf_token(raw)
+        mfa_pending = user.mfa_enabled_at is not None and (
+            identity.mfa_verified_at is None or identity.mfa_verified_at < user.mfa_enabled_at)
         return SessionView(
             session_id=identity.id,
             user_id=user.id,
@@ -291,8 +300,9 @@ def resolve_session(raw: str) -> SessionView:
             active_tenant_id=identity.active_tenant_id,
             csrf_token_hash=identity.csrf_token_hash,
             csrf_token=derived if constant_time_equals(token_hash(derived), identity.csrf_token_hash) else None,
-            mfa_pending=user.mfa_enabled_at is not None
-            and (identity.mfa_verified_at is None or identity.mfa_verified_at < user.mfa_enabled_at),
+            mfa_pending=mfa_pending,
+            second_factor=identity.authentication_method == "passkey"
+            or (user.mfa_enabled_at is not None and not mfa_pending),
         )
 
 
@@ -334,6 +344,22 @@ def revoke_session(user_id: str, session_id: str) -> None:
         if row is None or row.user_id != user_id:
             raise not_found("Session")
         row.revoked_at = utcnow()
+
+
+# Ended sign-ins stay on record long enough to investigate recent access, then go:
+# each row keeps a network address and browser string.
+ENDED_SIGN_IN_RETENTION = timedelta(days=30)
+
+
+def purge_ended() -> dict[str, int]:
+    """Delete sessions and one-time links that ended more than the retention period ago."""
+    cutoff = utcnow() - ENDED_SIGN_IN_RETENTION
+    with system_tx() as session:
+        sessions = session.execute(delete(IdentitySession).where(
+            or_(IdentitySession.expires_at < cutoff, IdentitySession.revoked_at < cutoff))).rowcount
+        tokens = session.execute(delete(UserToken).where(
+            or_(UserToken.expires_at < cutoff, UserToken.used_at < cutoff))).rowcount
+    return {"sessions": sessions, "tokens": tokens}
 
 
 def request_password_reset(email: str) -> None:
@@ -434,11 +460,31 @@ def select_organization(session_id: str, user_id: str, tenant_id: str) -> None:
         row.active_tenant_id = tenant_id
 
 
+# Roles that carry the owner's legal or spending authority. An admin manages technical
+# access within delegated limits, so it may not hand these out or take them away.
+OWNER_GRANTED_ROLES = frozenset({Role.OWNER, Role.APPROVER})
+
+
+def _role(value: str) -> Role:
+    try:
+        return Role(value)
+    except ValueError:
+        raise validation_failed("Choose one of the listed roles.", field="role") from None
+
+
+def _require_grantable(principal: Principal, *roles: Role) -> None:
+    if principal.role == Role.OWNER:
+        return
+    if Role.OWNER in roles:
+        raise forbidden("Only an owner can grant or change owner access.")
+    if Role.APPROVER in roles:
+        raise forbidden("Only an owner can grant or change approval authority.")
+
+
 def invite_member(principal: Principal, email: str, role: str) -> dict[str, Any]:
     principal.require("members:manage")
-    target_role = Role(role)
-    if target_role == Role.OWNER and principal.role != Role.OWNER:
-        raise forbidden("Only an owner can invite another owner.")
+    target_role = _role(role)
+    _require_grantable(principal, target_role)
     address = _normalize_email(email)
     mail.require_recipient(address)
     raw = new_secret_token()
@@ -474,6 +520,43 @@ def invite_member(principal: Principal, email: str, role: str) -> dict[str, Any]
     return {"id": invitation.id, "email": address, "role": target_role.value, "expires_at": invitation.expires_at.isoformat()}
 
 
+def list_invitations(principal: Principal) -> list[dict[str, Any]]:
+    """Invitations that can still be accepted, so a mistaken one can be found and cancelled."""
+    principal.require("members:manage")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        rows = session.execute(
+            select(Invitation)
+            .where(Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None), Invitation.expires_at > utcnow())
+            .order_by(Invitation.created_at.desc())
+            .limit(200)
+        ).scalars()
+        return [
+            {"id": r.id, "email": r.email, "role": r.role, "invited_by": r.invited_by,
+             "created_at": r.created_at.isoformat(), "expires_at": r.expires_at.isoformat()}
+            for r in rows
+        ]
+
+
+def revoke_invitation(principal: Principal, invitation_id: str) -> None:
+    principal.require("members:manage")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        invitation = session.get(Invitation, invitation_id, with_for_update=True)
+        if invitation is None or invitation.accepted_at is not None or invitation.revoked_at is not None:
+            raise not_found("Invitation")
+        _require_grantable(principal, _role(invitation.role))
+        invitation.revoked_at = utcnow()
+        audit.record(
+            session,
+            tenant_id=principal.tenant_id,
+            category="membership",
+            event_type="member.invitation_revoked",
+            actor=principal,
+            resource_type="invitation",
+            resource_id=invitation_id,
+            data={"role": invitation.role},
+        )
+
+
 def accept_invitation(user_id: str, tenant_id: str, raw_token: str) -> None:
     with user_tx(user_id) as session:
         user = session.get(User, user_id)
@@ -507,9 +590,12 @@ def accept_invitation(user_id: str, tenant_id: str, raw_token: str) -> None:
                     invited_by=invitation.invited_by,
                 )
             )
-        else:
+        elif existing.removed_at is not None:
             existing.role = invitation.role
             existing.removed_at = None
+        # An active member keeps their role: an older invitation must not demote the last
+        # owner or bypass the checks on role changes.
+        role = existing.role if existing is not None else invitation.role
         audit.record(
             session,
             tenant_id=tenant_id,
@@ -518,7 +604,7 @@ def accept_invitation(user_id: str, tenant_id: str, raw_token: str) -> None:
             actor=user_id,
             resource_type="user",
             resource_id=user_id,
-            data={"role": invitation.role},
+            data={"role": role, "invited_role": invitation.role},
         )
 
 
@@ -557,15 +643,20 @@ def _active_owners(session: Session, tenant_id: str) -> int:
     ).scalar_one()
 
 
+def _tenant_member(session: Session, principal: Principal, member_id: str) -> Membership:
+    """The memberships policy also shows the caller's own rows in other businesses."""
+    member = session.get(Membership, member_id, with_for_update=True)
+    if member is None or member.removed_at is not None or member.tenant_id != principal.tenant_id:
+        raise not_found("Member")
+    return member
+
+
 def change_member_role(principal: Principal, member_id: str, role: str) -> None:
     principal.require("members:manage")
-    new_role = Role(role)
+    new_role = _role(role)
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        member = session.get(Membership, member_id, with_for_update=True)
-        if member is None or member.removed_at is not None:
-            raise not_found("Member")
-        if Role.OWNER in (new_role, Role(member.role)) and principal.role != Role.OWNER:
-            raise forbidden("Only an owner can change owner access.")
+        member = _tenant_member(session, principal, member_id)
+        _require_grantable(principal, new_role, Role(member.role))
         if member.role == Role.OWNER.value and new_role != Role.OWNER and _active_owners(session, principal.tenant_id) <= 1:
             raise conflict("A business needs at least one owner.")
         before = member.role
@@ -582,17 +673,36 @@ def change_member_role(principal: Principal, member_id: str, role: str) -> None:
         )
 
 
+def set_approval_limit(principal: Principal, member_id: str, limit: str | None) -> None:
+    """Cap the highest risk tier a member may approve. `None` removes the cap."""
+    principal.require("members:manage")
+    if principal.role != Role.OWNER:
+        raise forbidden("Only an owner can change approval limits.")
+    if limit is not None and limit not in RISK_ORDER:
+        raise validation_failed("Choose a risk tier from R0 to R4.", field="approval_tier_limit")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        member = _tenant_member(session, principal, member_id)
+        before = member.approval_tier_limit
+        member.approval_tier_limit = limit
+        audit.record(
+            session,
+            tenant_id=principal.tenant_id,
+            category="membership",
+            event_type="member.approval_limit_changed",
+            actor=principal,
+            resource_type="membership",
+            resource_id=member_id,
+            data={"before": before, "after": limit},
+        )
+
+
 def remove_member(principal: Principal, member_id: str) -> None:
     principal.require("members:manage")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        member = session.get(Membership, member_id, with_for_update=True)
-        if member is None or member.removed_at is not None:
-            raise not_found("Member")
-        if member.role == Role.OWNER.value:
-            if principal.role != Role.OWNER:
-                raise forbidden("Only an owner can remove an owner.")
-            if _active_owners(session, principal.tenant_id) <= 1:
-                raise conflict("A business needs at least one owner.")
+        member = _tenant_member(session, principal, member_id)
+        _require_grantable(principal, Role(member.role))
+        if member.role == Role.OWNER.value and _active_owners(session, principal.tenant_id) <= 1:
+            raise conflict("A business needs at least one owner.")
         member.removed_at = utcnow()
         audit.record(
             session,
