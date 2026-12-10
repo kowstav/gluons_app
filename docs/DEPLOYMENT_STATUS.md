@@ -1,5 +1,9 @@
 # Deployment status
 
+## Protected production environment on December 10, 2026
+
+GitHub has a `production` deployment environment with `kowstav`, the repository owner, as its required reviewer. A branch rule restricts deployment to `main`. The environment has no cloud target variables yet. The deployment workflow checks that production uses a different Google Cloud project and different public hosts from the staging job in the same release before it authenticates to Google Cloud. Provisioning and a supervised production canary still require an approved project and resource plan.
+
 ## Staging release and Gmail rehearsal on December 10, 2026
 
 The first staging build stopped at the API image scan when it found an outdated glibc package in the pinned base. No workload changed during that run. Both Python runtime images now pin Debian's patched glibc. All checks passed on `6f9b202`, and GitHub built and scanned its staging API and web images. [Failed scan](https://github.com/kowstav/gluons_app/actions/runs/48487094743) · [Debian advisory](https://security-tracker.debian.org/tracker/DSA-6693-1) · [Main CI](https://github.com/kowstav/gluons_app/actions/runs/48488243579) · [Scanned images](https://github.com/kowstav/gluons_app/actions/runs/48488752817)
@@ -32,7 +36,7 @@ The rollback rehearsal shifted staging traffic to the five previous revisions. A
 
 A disposable instance ran upstream ERPNext inside the staging network. A distinct read-only ERPNext account verified TLS, its identity, and an empty Sales Order list. After separate owner authorization for one fictional Sales Order draft, the hosted worker waited for the exact application approval. Duplicate intake returned the existing run. The independent ERPNext record matched the Gluons sandbox receipt, customer, currency, quantities, prices and draft status. After the upstream writer key was revoked, the next test received an authentication denial and Gluons waited for reauthorization. The same reader verified that the total remained one draft. The hosted proof used the deployed Cloud Run worker image. [Upstream GitHub sandbox](https://github.com/kowstav/gluons_app/actions/runs/47401431206)
 
-During this rehearsal, staging had the Gmail API enabled and the Google Web OAuth client was still pending. The GitHub repository currently has a staging environment. Production needs a separate environment and a configured reviewer. [Google OAuth client setup](https://developers.google.com/workspace/guides/create-credentials) · [Production promotion](runbooks/deployment.md#production-promotion)
+During this rehearsal, staging had the Gmail API enabled and the Google Web OAuth client was still pending. At that point GitHub had only the staging environment. [Google OAuth client setup](https://developers.google.com/workspace/guides/create-credentials) · [Production promotion](runbooks/deployment.md#production-promotion)
 
 The staging backup restored to a separate private `db-f1-micro` target. A one-shot job verified a TLS-encrypted, read-only connection as `gluons_app`, the alert-routing schema, forced tenant row-level security, and zero unscoped organization and receipt reads. The first verifier encountered the expected restriction on accessing Alembic's migration table. The corrected verifier checked the schema through the application role without widening its privileges. No application service used the restore target. [Cloud SQL restore](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/restoring)
 

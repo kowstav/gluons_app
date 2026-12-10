@@ -1,6 +1,7 @@
 """Offline guardrail tests using recorded traffic-shaped Cloud Run responses."""
 from __future__ import annotations
 
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -52,6 +53,29 @@ class CloudRun:
 
 
 class RolloutTest(unittest.TestCase):
+    def test_production_requires_a_separate_project_and_hostnames(self) -> None:
+        staging = json.dumps(rollout.check_target(
+            "staging", "gluons-staging", "https://stage-api.example.com/", "https://stage.example.com",
+        ))
+        for project, api, web in (
+            ("gluons-staging", "https://api.example.com", "https://app.example.com"),
+            ("gluons-prod", "https://STAGE.EXAMPLE.COM:443/", "https://app.example.com"),
+            ("gluons-prod", "https://api.example.com", "https://stage-api.example.com."),
+        ):
+            with self.subTest(project=project, api=api, web=web), self.assertRaisesRegex(ValueError, "its own"):
+                rollout.check_target("production", project, api, web, staging)
+        result = rollout.check_target("production", "gluons-prod", "https://api.example.com", "https://app.example.com", staging)
+        self.assertEqual(result, {"project": "gluons-prod", "hosts": ["api.example.com", "app.example.com"]})
+
+    def test_production_rejects_a_missing_staging_target(self) -> None:
+        with self.assertRaisesRegex(ValueError, "verified staging target"):
+            rollout.check_target("production", "gluons-prod", "https://api.example.com", "https://app.example.com")
+
+    def test_release_rejects_a_url_with_credentials_or_a_non_root_path(self) -> None:
+        for api in ("https://somebody@api.example.com", "https://api.example.com/api", "http://api.example.com"):
+            with self.subTest(api=api), self.assertRaisesRegex(ValueError, "HTTPS origin"):
+                rollout.check_target("staging", "gluons-staging", api, "https://stage.example.com")
+
     def test_ready_zero_traffic_revision_can_become_the_ten_percent_canary(self) -> None:
         cloud = CloudRun()
         smoke = Mock()

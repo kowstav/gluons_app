@@ -84,3 +84,4 @@ jobs:
     with:
       environment: production
       canary_percent: 10
+      staging_target: ${{ needs.staging.outputs.target }}
