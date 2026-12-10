@@ -29,46 +29,46 @@ variable "gmail_push_endpoint" {
   default = ""
 }
 variable "gmail_push_audience" { type = string }
+variable "enable_business_engine_infra" {
+  type    = bool
+  default = false
+}
 
 locals {
-  queues = {
-    model-work            = { max_concurrent = 10, per_second = 5 }
-    connector-actions     = { max_concurrent = 5, per_second = 5 }
-    scheduled-followups   = { max_concurrent = 5, per_second = 2 }
+  baseline_queues = {
+    model-work          = { max_concurrent = 10, per_second = 5 }
+    connector-actions   = { max_concurrent = 5, per_second = 5 }
+    scheduled-followups = { max_concurrent = 5, per_second = 2 }
+  }
+  business_engine_queues = {
     marketplace-sync      = { max_concurrent = 4, per_second = 2 }
     creator-campaign-sync = { max_concurrent = 5, per_second = 5 }
     logistics-labels      = { max_concurrent = 5, per_second = 5 }
   }
-  topics = [
-    "incoming-events",
-    "state-events",
-    "automation-alerts",
-    "dead-letters",
-    "webhooks-payments",
-    "webhooks-commerce",
-    "webhooks-creator",
-    "webhooks-logistics",
-    "webhooks-marketplaces",
-  ]
+  queues = var.enable_business_engine_infra ? merge(local.baseline_queues, local.business_engine_queues) : local.baseline_queues
 
-  webhook_topics = toset([
+  baseline_topics = ["incoming-events", "state-events", "automation-alerts", "dead-letters"]
+  webhook_topics = var.enable_business_engine_infra ? toset([
     "webhooks-payments",
     "webhooks-commerce",
     "webhooks-creator",
     "webhooks-logistics",
     "webhooks-marketplaces",
-  ])
+  ]) : toset([])
+  topics = concat(local.baseline_topics, sort(tolist(local.webhook_topics)))
 
   # Least privilege by queue and topic, not across the project.
-  enqueuers = {
-    "model-work:api"               = { queue = "model-work", account = "api" }
-    "model-work:worker"            = { queue = "model-work", account = "worker" }
-    "model-work:evaluator"         = { queue = "model-work", account = "evaluator" }
-    "connector-actions:api"        = { queue = "connector-actions", account = "api" }
-    "connector-actions:mcp"        = { queue = "connector-actions", account = "mcp" }
-    "connector-actions:webhooks"   = { queue = "connector-actions", account = "webhooks" }
-    "connector-actions:worker"     = { queue = "connector-actions", account = "worker" }
-    "scheduled-followups:worker"   = { queue = "scheduled-followups", account = "worker" }
+  baseline_enqueuers = {
+    "model-work:api"             = { queue = "model-work", account = "api" }
+    "model-work:worker"          = { queue = "model-work", account = "worker" }
+    "model-work:evaluator"       = { queue = "model-work", account = "evaluator" }
+    "connector-actions:api"      = { queue = "connector-actions", account = "api" }
+    "connector-actions:mcp"      = { queue = "connector-actions", account = "mcp" }
+    "connector-actions:webhooks" = { queue = "connector-actions", account = "webhooks" }
+    "connector-actions:worker"   = { queue = "connector-actions", account = "worker" }
+    "scheduled-followups:worker" = { queue = "scheduled-followups", account = "worker" }
+  }
+  business_engine_enqueuers = {
     "marketplace-sync:api"         = { queue = "marketplace-sync", account = "api" }
     "marketplace-sync:worker"      = { queue = "marketplace-sync", account = "worker" }
     "marketplace-sync:webhooks"    = { queue = "marketplace-sync", account = "webhooks" }
@@ -77,18 +77,23 @@ locals {
     "logistics-labels:api"         = { queue = "logistics-labels", account = "api" }
     "logistics-labels:worker"      = { queue = "logistics-labels", account = "worker" }
   }
-  publishers = {
-    "incoming-events:webhooks"       = { topic = "incoming-events", account = "webhooks" }
+  enqueuers = var.enable_business_engine_infra ? merge(local.baseline_enqueuers, local.business_engine_enqueuers) : local.baseline_enqueuers
+
+  baseline_publishers = {
+    "incoming-events:webhooks"  = { topic = "incoming-events", account = "webhooks" }
+    "state-events:worker"       = { topic = "state-events", account = "worker" }
+    "automation-alerts:worker"  = { topic = "automation-alerts", account = "worker" }
+    "automation-alerts:billing" = { topic = "automation-alerts", account = "billing" }
+    "dead-letters:worker"       = { topic = "dead-letters", account = "worker" }
+  }
+  business_engine_publishers = {
     "webhooks-payments:webhooks"     = { topic = "webhooks-payments", account = "webhooks" }
     "webhooks-commerce:webhooks"     = { topic = "webhooks-commerce", account = "webhooks" }
     "webhooks-creator:webhooks"      = { topic = "webhooks-creator", account = "webhooks" }
     "webhooks-logistics:webhooks"    = { topic = "webhooks-logistics", account = "webhooks" }
     "webhooks-marketplaces:webhooks" = { topic = "webhooks-marketplaces", account = "webhooks" }
-    "state-events:worker"            = { topic = "state-events", account = "worker" }
-    "automation-alerts:worker"       = { topic = "automation-alerts", account = "worker" }
-    "automation-alerts:billing"      = { topic = "automation-alerts", account = "billing" }
-    "dead-letters:worker"            = { topic = "dead-letters", account = "worker" }
   }
+  publishers = var.enable_business_engine_infra ? merge(local.baseline_publishers, local.business_engine_publishers) : local.baseline_publishers
   pubsub_agent = "serviceAccount:service-${var.project_number}@gcp-sa-pubsub.iam.gserviceaccount.com"
   tasks_agent  = "serviceAccount:service-${var.project_number}@gcp-sa-cloudtasks.iam.gserviceaccount.com"
 }

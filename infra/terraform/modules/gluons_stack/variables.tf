@@ -81,6 +81,12 @@ variable "enable_static_egress" {
   description = "Allocate a static egress NAT IP for outbound webhook/provider allowlisting."
 }
 
+variable "enable_business_engine_infra" {
+  type        = bool
+  default     = false
+  description = "Provision business-engine provider secrets, webhook Pub/Sub topics/subscriptions, extra Cloud Tasks queues, KMS media staging bucket, and webhook alerts. Keep false on baseline production pilot until verified in staging."
+}
+
 variable "plain_env" {
   type        = map(string)
   default     = {}

@@ -43,6 +43,10 @@ variable "enable_static_egress" {
   type    = bool
   default = false
 }
+variable "enable_business_engine_infra" {
+  type    = bool
+  default = false
+}
 variable "credit_limited_pilot" {
   type        = bool
   default     = false
@@ -126,10 +130,11 @@ module "gluons" {
   evidence_retention_days    = 90
   export_retention_days      = 14
   max_instances              = var.credit_limited_pilot ? 1 : 3
-  use_run_app_origins        = var.credit_limited_pilot
-  enable_load_balancer       = var.enable_load_balancer
-  enable_static_egress       = var.enable_static_egress
-  worker_invoker_iam_check   = var.worker_invoker_iam_check
+  use_run_app_origins          = var.credit_limited_pilot
+  enable_load_balancer         = var.enable_load_balancer
+  enable_static_egress         = var.enable_static_egress
+  enable_business_engine_infra = var.enable_business_engine_infra
+  worker_invoker_iam_check     = var.worker_invoker_iam_check
 
   github_repository     = var.github_repository
   alert_email           = var.alert_email

@@ -22,12 +22,17 @@ variable "populated_secrets" {
   default     = []
   description = "Optional secrets the owner has added a value to. Only these are mounted, because Cloud Run refuses a revision that references a secret with no version."
 }
+variable "enable_business_engine_infra" {
+  type        = bool
+  default     = false
+  description = "Provision Tier 1-3 provider secret slots and dedicated media staging KMS key."
+}
 
 locals {
   # name => env var, the workloads allowed to read it, and whether the app cannot start
   # without it. `system-database-url` is absent from the evaluator and billing on purpose:
   # neither has a reason to use the queue and webhook-routing role.
-  catalog = {
+  baseline_catalog = {
     database-url           = { env = "GLUONS_DATABASE_URL", readers = ["api", "mcp", "webhooks", "worker", "evaluator", "billing"], required = true }
     system-database-url    = { env = "GLUONS_SYSTEM_DATABASE_URL", readers = ["api", "mcp", "webhooks", "worker"], required = true }
     signing-key            = { env = "GLUONS_SIGNING_KEY_B64", readers = ["api", "mcp", "webhooks", "worker", "evaluator", "billing"], required = true }
@@ -49,10 +54,12 @@ locals {
     anthropic-api-key         = { env = "GLUONS_ANTHROPIC_API_KEY", readers = ["api", "worker", "evaluator"], required = false }
     openai-api-key            = { env = "GLUONS_OPENAI_API_KEY", readers = ["api", "worker", "evaluator"], required = false }
     private-llm-api-key       = { env = "GLUONS_PRIVATE_LLM_API_KEY", readers = ["api", "worker", "evaluator"], required = false }
+  }
 
-    # Business engine Tier 1-3 provider containers (all optional until populated by owner).
-    # AWS / Amazon SP-API secrets are intentionally excluded in v1: Amazon marketplace events
-    # run in GitHub Actions simulation. Revisit SQS or EventBridge only if live Amazon is enabled later.
+  # Business engine Tier 1-3 provider containers (all optional until populated by owner).
+  # AWS / Amazon SP-API secrets are intentionally excluded in v1: Amazon marketplace events
+  # run in GitHub Actions simulation. Revisit SQS or EventBridge only if live Amazon is enabled later.
+  business_engine_catalog = {
     stripe-connect-client-id      = { env = "GLUONS_STRIPE_CONNECT_CLIENT_ID", readers = ["api", "worker"], required = false }
     stripe-connect-oauth-secret   = { env = "GLUONS_STRIPE_CONNECT_OAUTH_SECRET", readers = ["api", "worker", "webhooks"], required = false }
     paddle-api-key                = { env = "GLUONS_PADDLE_API_KEY", readers = ["api", "worker", "billing"], required = false }
@@ -98,6 +105,8 @@ locals {
     tiktok-shop-app-key           = { env = "GLUONS_TIKTOK_SHOP_APP_KEY", readers = ["api", "worker"], required = false }
     tiktok-shop-app-secret        = { env = "GLUONS_TIKTOK_SHOP_APP_SECRET", readers = ["api", "worker", "webhooks"], required = false }
   }
+
+  catalog = var.enable_business_engine_infra ? merge(local.baseline_catalog, local.business_engine_catalog) : local.baseline_catalog
 
   grants = merge([
     for name, secret in local.catalog : {
@@ -167,6 +176,7 @@ resource "google_kms_crypto_key_iam_member" "vault_user" {
 # Dedicated KMS key for temporary media staging objects so Cloud Storage never holds IAM grants
 # on the provider credential vault key.
 resource "google_kms_crypto_key" "media_staging" {
+  count           = var.enable_business_engine_infra ? 1 : 0
   name            = "media-staging"
   key_ring        = google_kms_key_ring.vault.id
   rotation_period = "7776000s"
@@ -177,14 +187,15 @@ resource "google_kms_crypto_key" "media_staging" {
 }
 
 resource "google_kms_crypto_key_iam_member" "media_staging_gcs" {
-  crypto_key_id = google_kms_crypto_key.media_staging.id
+  count         = var.enable_business_engine_infra ? 1 : 0
+  crypto_key_id = google_kms_crypto_key.media_staging[0].id
   role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
   member        = "serviceAccount:service-${var.project_number}@gs-project-accounts.iam.gserviceaccount.com"
 }
 
 output "kms_key_id" { value = google_kms_crypto_key.vault.id }
-output "media_kms_key_id" { value = google_kms_crypto_key.media_staging.id }
-output "media_kms_key_name" { value = google_kms_crypto_key.media_staging.name }
+output "media_kms_key_id" { value = var.enable_business_engine_infra ? google_kms_crypto_key.media_staging[0].id : null }
+output "media_kms_key_name" { value = var.enable_business_engine_infra ? google_kms_crypto_key.media_staging[0].name : null }
 output "mounted_env" {
   description = "Env var to secret id, by workload."
   value       = local.mounted_env

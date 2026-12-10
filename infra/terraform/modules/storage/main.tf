@@ -12,10 +12,17 @@ variable "region" { type = string }
 variable "service_accounts" { type = map(string) }
 variable "evidence_retention_days" { type = number }
 variable "export_retention_days" { type = number }
-variable "media_kms_key_id" { type = string }
+variable "media_kms_key_id" {
+  type    = string
+  default = null
+}
 variable "media_staging_retention_days" {
   type    = number
   default = 30
+}
+variable "enable_business_engine_infra" {
+  type    = bool
+  default = false
 }
 
 locals {
@@ -27,7 +34,7 @@ locals {
     worker    = "evidence/"
     evaluator = "evaluations/"
   }
-  media_staging_accounts = toset(["api", "worker"])
+  media_staging_accounts = var.enable_business_engine_infra ? toset(["api", "worker"]) : toset([])
 }
 
 resource "google_storage_bucket" "evidence" {
@@ -74,6 +81,7 @@ resource "google_storage_bucket" "exports" {
 }
 
 resource "google_storage_bucket" "media_staging" {
+  count                       = var.enable_business_engine_infra ? 1 : 0
   name                        = "${var.project_id}-${var.prefix}-media-staging"
   location                    = var.region
   uniform_bucket_level_access = true
@@ -127,14 +135,14 @@ resource "google_storage_bucket_iam_member" "exports_create" {
 
 resource "google_storage_bucket_iam_member" "media_staging_read" {
   for_each = local.media_staging_accounts
-  bucket   = google_storage_bucket.media_staging.name
+  bucket   = google_storage_bucket.media_staging[0].name
   role     = "roles/storage.objectViewer"
   member   = "serviceAccount:${var.service_accounts[each.value]}"
 }
 
 resource "google_storage_bucket_iam_member" "media_staging_create" {
   for_each = local.media_staging_accounts
-  bucket   = google_storage_bucket.media_staging.name
+  bucket   = google_storage_bucket.media_staging[0].name
   role     = "roles/storage.objectCreator"
   member   = "serviceAccount:${var.service_accounts[each.value]}"
 }
@@ -166,8 +174,8 @@ resource "google_artifact_registry_repository_iam_member" "runtime_pull" {
 
 output "evidence_bucket" { value = google_storage_bucket.evidence.name }
 output "exports_bucket" { value = google_storage_bucket.exports.name }
-output "media_staging_bucket" { value = google_storage_bucket.media_staging.name }
-output "media_staging_encrypted" { value = length(google_storage_bucket.media_staging.encryption) == 1 }
+output "media_staging_bucket" { value = var.enable_business_engine_infra ? google_storage_bucket.media_staging[0].name : null }
+output "media_staging_encrypted" { value = var.enable_business_engine_infra ? length(google_storage_bucket.media_staging[0].encryption) == 1 : false }
 output "image_repository" {
   value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
 }

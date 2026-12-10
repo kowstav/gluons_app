@@ -23,11 +23,15 @@ variable "api_host" { type = string }
 variable "web_host" { type = string }
 variable "deploy_services" { type = bool }
 variable "worker_wake_enabled" { type = bool }
+variable "enable_business_engine_infra" {
+  type    = bool
+  default = false
+}
 
 locals {
   channels = concat(var.notification_channels, google_monitoring_notification_channel.email[*].id)
 
-  log_metrics = {
+  baseline_log_metrics = {
     gluons-job-dead-lettered = {
       description = "A background job exhausted its attempts."
       filter      = "resource.type=\"cloud_run_revision\" AND jsonPayload.message=\"job dead-lettered\""
@@ -44,18 +48,24 @@ locals {
       description = "Any application error log."
       filter      = "resource.type=\"cloud_run_revision\" AND severity>=ERROR AND jsonPayload.logger=~\"^gluons\""
     }
+  }
+  business_engine_log_metrics = var.enable_business_engine_infra ? {
     gluons-webhook-signature-rejected = {
       description = "An incoming provider webhook failed signature verification."
       filter      = "resource.type=\"cloud_run_revision\" AND jsonPayload.message=\"provider webhook signature rejected\""
     }
-  }
+  } : {}
+  log_metrics = merge(local.baseline_log_metrics, local.business_engine_log_metrics)
 
-  log_alerts = {
-    gluons-job-dead-lettered          = { display = "Background job dead-lettered", threshold = 0, duration = "0s" }
-    gluons-wake-rejected              = { display = "Worker wake rejections", threshold = 5, duration = "300s" }
-    gluons-unhandled-error            = { display = "Application errors", threshold = 20, duration = "300s" }
-    gluons-webhook-signature-rejected = { display = "Provider webhook signature rejections", threshold = 25, duration = "300s" }
+  baseline_log_alerts = {
+    gluons-job-dead-lettered = { display = "Background job dead-lettered", threshold = 0, duration = "0s" }
+    gluons-wake-rejected     = { display = "Worker wake rejections", threshold = 5, duration = "300s" }
+    gluons-unhandled-error   = { display = "Application errors", threshold = 20, duration = "300s" }
   }
+  business_engine_log_alerts = var.enable_business_engine_infra ? {
+    gluons-webhook-signature-rejected = { display = "Provider webhook signature rejections", threshold = 25, duration = "300s" }
+  } : {}
+  log_alerts = merge(local.baseline_log_alerts, local.business_engine_log_alerts)
 }
 
 resource "google_monitoring_notification_channel" "email" {
@@ -131,7 +141,7 @@ resource "google_monitoring_alert_policy" "api_errors" {
 }
 
 resource "google_monitoring_alert_policy" "webhooks_errors" {
-  count                 = var.deploy_services ? 1 : 0
+  count                 = var.deploy_services && var.enable_business_engine_infra ? 1 : 0
   display_name          = "${var.prefix} Webhooks 5xx"
   combiner              = "OR"
   notification_channels = local.channels
@@ -155,7 +165,7 @@ resource "google_monitoring_alert_policy" "webhooks_errors" {
 }
 
 resource "google_monitoring_alert_policy" "marketplace_sync_retries" {
-  count                 = var.deploy_services ? 1 : 0
+  count                 = var.deploy_services && var.enable_business_engine_infra ? 1 : 0
   display_name          = "${var.prefix} Marketplace sync retries"
   combiner              = "OR"
   notification_channels = local.channels

@@ -99,9 +99,10 @@ module "gluons" {
   evidence_retention_days    = 30
   export_retention_days      = 7
   max_instances              = 2
-  enable_load_balancer       = false
-  enable_static_egress       = false
-  worker_invoker_iam_check   = var.worker_invoker_iam_check
+  enable_load_balancer         = false
+  enable_static_egress         = false
+  enable_business_engine_infra = false
+  worker_invoker_iam_check     = var.worker_invoker_iam_check
 
   github_repository  = var.github_repository
   alert_email        = var.alert_email

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Header
 
 from gluons.config import get_settings
 from gluons.core import GluonsError, auth_required
-from gluons.runtime import worker
+from gluons.runtime import managed_queues, worker
 
 logger = logging.getLogger("gluons.internal")
 
@@ -89,6 +89,7 @@ def verify_wake_token(authorization: str | None) -> dict[str, Any]:
 def wake(authorization: Annotated[str | None, Header()] = None) -> dict[str, Any]:
     """Synchronous on purpose: FastAPI runs it in a thread, so draining never blocks the loop."""
     verify_wake_token(authorization)
+    pulled = managed_queues.drain_configured_subscriptions()
     worker.scheduler_tick()
     processed = worker.drain(f"wake:{socket.gethostname()}:{os.getpid()}", max_rounds=WAKE_MAX_ROUNDS)
-    return {"status": "ok", "processed": processed}
+    return {"status": "ok", "processed": processed, "pulled_webhooks": pulled}

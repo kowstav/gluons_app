@@ -10,8 +10,21 @@ variables {
   project_id = "gluons-fictional-staging-test"
 }
 
+run "default_profile_adds_zero_business_engine_delta" {
+  command = plan
+
+  assert {
+    condition     = !contains(output.gluons.secret_ids, "gluons-paddle-api-key") && length(output.gluons.webhook_subscription_names) == 0 && output.gluons.media_staging_bucket == null && !contains(keys(output.gluons.queue_ids), "marketplace-sync")
+    error_message = "With enable_business_engine_infra=false (default), baseline plans must carry zero business-engine infrastructure delta."
+  }
+}
+
 run "business_infra_staging_baseline" {
   command = plan
+
+  variables {
+    enable_business_engine_infra = true
+  }
 
   assert {
     condition     = contains(output.gluons.secret_ids, "gluons-stripe-connect-oauth-secret") && contains(output.gluons.secret_ids, "gluons-paddle-api-key") && contains(output.gluons.secret_ids, "gluons-lemon-squeezy-api-key") && contains(output.gluons.secret_ids, "gluons-razorpay-key-secret") && contains(output.gluons.secret_ids, "gluons-calcom-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-klaviyo-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-printful-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-printify-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-cjdropshipping-api-key") && contains(output.gluons.secret_ids, "gluons-loop-returns-api-key") && contains(output.gluons.secret_ids, "gluons-shiprocket-webhook-secret") && contains(output.gluons.secret_ids, "gluons-shippo-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-teachable-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-circle-admin-api-token") && contains(output.gluons.secret_ids, "gluons-beehiiv-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-etsy-keystring") && contains(output.gluons.secret_ids, "gluons-tiktok-shop-app-secret")
@@ -58,7 +71,8 @@ run "populated_secrets_mount_to_least_privilege_workloads" {
   command = plan
 
   variables {
-    populated_secrets = ["paddle-api-key", "paddle-webhook-secret", "etsy-webhook-secret"]
+    enable_business_engine_infra = true
+    populated_secrets            = ["paddle-api-key", "paddle-webhook-secret", "etsy-webhook-secret"]
   }
 
   assert {
