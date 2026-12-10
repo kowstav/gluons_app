@@ -6,6 +6,8 @@ The owner approved a bounded preview within the ₹900 staging cap. The window b
 
 The hosted API health route and Feed, Live and Insights returned HTTP 200. The published web stylesheet contained the new workspace, notification cards, reporting layout and Advanced controls. The synthetic Gmail return reached the authenticated web proxy. The recurring worker schedule stayed paused.
 
+Staging became ready at 17:14:34 IST. The authenticated ChatGPT connection returned the seven-day operational report with daily run counts, created a fictional inventory draft, saved its $0 ceiling and started a shadow trial. A separate task read confirmed the saved limit and trial state. Chat also persisted seven fictional Gmail intake answers and returned the focused read-only owner link without granting operating authority. The owner received both preview paths. GitHub separately verified one approved fictional draft against disposable upstream ERPNext with independent readback and rejection after revoking the writer. [ERPNext sandbox](https://github.com/kowstav/gluons_app/actions/runs/48538494079)
+
 ## Protected production environment on December 10, 2026
 
 GitHub has a `production` deployment environment with `kowstav`, the repository owner, as its required reviewer. A branch rule restricts deployment to `main`. The environment has no cloud target variables yet. The deployment workflow checks that production uses a different Google Cloud project and different public hosts from the staging job in the same release before it authenticates to Google Cloud. Provisioning and a supervised production canary still require an approved project and resource plan.
