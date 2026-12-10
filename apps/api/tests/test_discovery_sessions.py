@@ -292,15 +292,15 @@ def test_skool_warning_offers_a_verified_platform(owner):
     assert [c["id"] for c in saved["question"]["choices"]] == ["accept_zapier_bridge", "switch_teachable", "switch_circle"]
 
 
-def test_multichannel_amazon_needs_eventbridge_acknowledgement(owner):
+def test_multichannel_amazon_is_acknowledged_as_simulation_only(owner):
     state = discovery_sessions.start(owner, archetype_id="multichannel_marketplace")
     state, _ = walk(owner, state, {"q_tax_country": "US", "q_country_and_market": "domestic"})
     held = discovery_sessions.answer(owner, state["discovery_session_id"], question_id="q_channels",
                                      value=["amazon_sp_api", "shopify"], expected_version=state["version"])
-    assert held["pending_acknowledgement"] == ["amazon_eventbridge"]
+    assert held["pending_acknowledgement"] == ["amazon_simulation_only"]
     saved = discovery_sessions.answer(owner, state["discovery_session_id"], question_id="q_channels",
                                       value=["amazon_sp_api", "shopify"], expected_version=state["version"],
-                                      acknowledge=["amazon_eventbridge"])
+                                      acknowledge=["amazon_simulation_only"])
     # Multi-select answers keep the chain's order, so the owner's store stays the primary channel.
     assert saved["answers"][-1]["value"] == ["shopify", "amazon_sp_api"]
 

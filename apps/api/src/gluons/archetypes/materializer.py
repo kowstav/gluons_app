@@ -149,6 +149,8 @@ def _connections(session: Session, areas: list[str], stack: dict[str, dict[str, 
             status = "manual_setup"
         elif info.kind == "bridge":
             status = "manual_bridge"
+        elif info.kind == "simulator_only":
+            status = "simulation_only"
         else:
             status = "not_connected"
         result.append({

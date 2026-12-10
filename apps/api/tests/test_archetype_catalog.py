@@ -56,7 +56,10 @@ def test_provider_catalog_matches_connectable_setup_areas():
 
 def test_special_bridges_carry_their_limitation_labels():
     assert providers.get("skool_manual_bridge").notice.startswith("Skool: Zapier Bridge Only — No REST API")
-    assert providers.get("amazon_sp_api").notice.startswith("Amazon SP-API: EventBridge Required")
+    amazon = providers.get("amazon_sp_api")
+    assert (amazon.kind, amazon.auth, amazon.webhooks) == ("simulator_only", "none", False)
+    assert amazon.notice.startswith("Amazon: simulation only") and "AWS" in amazon.notice
+    assert not providers.connector_available("amazon_sp_api")
     assert providers.connector_available("resend") is False
 
 

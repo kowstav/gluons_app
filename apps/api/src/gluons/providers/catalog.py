@@ -11,9 +11,9 @@ from typing import Literal
 
 from gluons.setup_guidance import SETUP_AREAS
 
-ProviderKind = Literal["native", "connector", "bridge", "recommendation_only"]
+ProviderKind = Literal["native", "connector", "bridge", "simulator_only", "recommendation_only"]
 AuthKind = Literal[
-    "existing_flow", "oauth2", "oauth2_pkce", "api_key", "key_pair", "login_jwt", "admin_jwt", "lwa_sigv4", "app_signature",
+    "existing_flow", "oauth2", "oauth2_pkce", "api_key", "key_pair", "login_jwt", "admin_jwt", "app_signature",
     "bridge_secret", "none",
 ]
 
@@ -74,8 +74,9 @@ _ENTRIES = (
                  notice="Etsy: commercial app review is required before connecting more than the developer's own test shops."),
     ProviderInfo("tiktok_shop", "TikTok Shop", ("marketplaces",), "connector", "app_signature",
                  notice="TikTok Shop: Partner Center app review is required before production shops can authorize."),
-    ProviderInfo("amazon_sp_api", "Amazon Selling Partner API", ("marketplaces",), "connector", "lwa_sigv4",
-                 notice="Amazon SP-API: EventBridge Required. Amazon does not send direct webhooks; an owner-run EventBridge API destination forwards them."),
+    # Release 1 keeps AWS out of scope: Amazon is exercised only in the GitHub simulator (gpt_task.md A.5).
+    ProviderInfo("amazon_sp_api", "Amazon (simulation only)", ("marketplaces",), "simulator_only", "none", webhooks=False,
+                 notice="Amazon: simulation only in this release. Gluons does not connect to Amazon seller accounts or use AWS; Amazon stock and orders run in the offline simulator."),
     # Recommended tools Gluons cannot act on. They appear so a plan can name them honestly.
     ProviderInfo("resend", "Resend", ("email_and_messages",), "recommendation_only", "none", webhooks=False),
     ProviderInfo("twilio_sms", "Twilio SMS", ("email_and_messages",), "recommendation_only", "none", webhooks=False),

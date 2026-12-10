@@ -18,19 +18,19 @@ questions:
       - id: etsy
         label: Etsy
       - id: amazon_sp_api
-        label: Amazon
+        label: Amazon (simulation only)
       - id: tiktok_shop
         label: TikTok Shop
     sets_plan_fields:
       providers.marketplaces: $answer
     risk_callouts:
-      - id: amazon_eventbridge
+      - id: amazon_simulation_only
         when: {field: channels, op: contains, value: amazon_sp_api}
         severity: warning
-        title: "Amazon SP-API: EventBridge required"
+        title: "Amazon: simulation only"
         message: >-
-          Amazon sends order and inventory notifications through Amazon EventBridge, which you set up in your own AWS account,
-          and the app needs Amazon's developer approval. Until both are in place Gluons uses the simulator for Amazon.
+          Gluons will not connect to your Amazon seller account in this release. Amazon stock and orders are exercised in the
+          offline simulator, so keep live Amazon stock in Seller Central yourself until live Amazon is approved.
       - id: tiktok_app_review
         when: {field: channels, op: contains, value: tiktok_shop}
         severity: info

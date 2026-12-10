@@ -2,7 +2,7 @@
 id: multichannel_marketplace
 version: 1.0.0
 display_name: Multi-Channel Marketplace Seller
-tagline: Sell the same stock on Shopify, Etsy, Amazon and TikTok Shop from one source of truth, with quantity-only sync, safety buffers and an automatic stockout pause.
+tagline: Sell the same stock on Shopify, Etsy and TikTok Shop (Amazon in simulation) from one source of truth, with quantity-only sync, safety buffers and an automatic stockout pause.
 category: marketplace
 business_model: physical_goods
 audience: [b2c]
@@ -63,11 +63,11 @@ risk_warnings:
     title: Sync tools overwriting listings
     detail: Full listing sync can overwrite titles, prices or variants on a marketplace.
     mitigation: Send quantity-only updates and never push other listing fields automatically.
-  - id: amazon_no_webhooks
+  - id: amazon_simulation_only
     severity: medium
-    title: Amazon does not send direct webhooks
-    detail: SP-API notifications arrive through SQS or EventBridge, which you must configure in your own AWS account.
-    mitigation: Set up an EventBridge API destination before relying on Amazon events.
+    title: Amazon runs in simulation only
+    detail: This release does not connect to Amazon seller accounts or AWS. Amazon stock and orders are exercised in the offline simulator only.
+    mitigation: Manage live Amazon stock in Seller Central yourself, or start with Shopify, Etsy and TikTok Shop.
   - id: long_app_reviews
     severity: medium
     title: Marketplace app reviews take weeks
