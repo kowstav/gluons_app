@@ -1,0 +1,66 @@
+# Provider transport and webhook signatures — checked 2026-12-10
+
+Web sources were read on December 10, 2026 for the shared provider adapter and webhook
+signature registry (`apps/api/src/gluons/providers/http.py`, `providers/webhooks.py`). No real
+provider account, key or delivery was used. Tests in `apps/api/tests/test_provider_transport.py`
+compute each expected signature from the published formula below and use labelled provider
+doubles and a test-only offline simulator. They establish adapter and verifier behaviour, not
+provider acceptance. Confirm each scheme against a real test delivery before relying on it.
+
+Evidence strength: **official** = the provider's own documentation; **third-party** = a
+reputable integration guide (mostly Hookdeck) where the official page was not retrievable;
+**unconfirmed** = no reliable source found, so no scheme is registered yet.
+
+## Signature schemes
+
+| Scheme key | Provider | Header and signed content | Evidence |
+|---|---|---|---|
+| `stripe` | Stripe | `Stripe-Signature: t=<s>,v1=<hex>`; hex HMAC-SHA256 of `t.` + raw body; any `v1` may match | Long-standing official scheme; spot-check on first test delivery |
+| `paddle` | Paddle Billing | `Paddle-Signature: ts=<s>;h1=<hex>`; hex HMAC of `ts:` + raw body; several `h1` during secret rotation | Official ([signature verification](https://developer.paddle.com/webhooks/about/signature-verification)) |
+| `lemon_squeezy` | Lemon Squeezy | `X-Signature`: hex HMAC of raw body with the webhook signing secret | Long-standing official scheme; spot-check |
+| `razorpay` | Razorpay | `X-Razorpay-Signature`: hex HMAC of raw body with the webhook secret | Long-standing official scheme; spot-check |
+| `calcom` | Cal.com | `X-Cal-Signature-256`: hex HMAC of raw body; literal `no-secret-provided` when no secret is set, which Gluons rejects | Third-party ([Hookdeck](https://hookdeck.com/webhooks/platforms/guide-to-cal-com-webhooks-features-and-best-practices)); Cal.com docs mirror shows JSON re-serialisation, so the raw-body reading must be confirmed |
+| `klaviyo` | Klaviyo system webhooks | `Klaviyo-Signature`: hex HMAC of raw body followed by the `Klaviyo-Timestamp` value | Official prose ([system webhooks](https://developers.klaviyo.com/en/docs/working_with_system_webhooks)); its Python sample omits the timestamp, so **confirm with a real delivery**. Webhooks API is limited to Advanced KDP customers and app partners |
+| `printify` | Printify | `X-Pfy-Signature: sha256=<hex>`; hex HMAC of raw body; no timestamp | Third-party ([Hookdeck](https://hookdeck.com/webhooks/platforms/guide-to-printify-webhooks-features-and-best-practices)) |
+| `loop_returns` | Loop Returns | `X-Loop-Signature`: base64 HMAC of raw body; no timestamp | Official ([validation](https://docs.loopreturns.com/webhook-reference/validation)) |
+| `shippo` | Shippo | `Shippo-Auth-Signature: t=<s>,v1=<hex>`; hex HMAC of `t.` + raw body, once HMAC is enabled | Official ([webhook security](https://docs.goshippo.com/docs/Tracking/WebhookSecurity)); no tolerance documented, Gluons applies 300 s |
+| `svix` | beehiiv | `svix-id`, `svix-timestamp`, `svix-signature: v1,<b64> …`; base64 HMAC of `id.timestamp.body`, key = base64-decoded `whsec_` secret | Third-party ([Hookdeck](https://hookdeck.com/webhooks/platforms/guide-to-beehiiv-webhooks-features-and-best-practices)); beehiiv webhooks need a paid plan |
+| `standard_webhooks` | Etsy | `webhook-id`, `webhook-timestamp`, `webhook-signature` (Standard Webhooks) | Official page heading only ([Etsy webhooks](https://developers.etsy.com/documentation/essentials/webhooks)); details third-party; confirm the secret format |
+| `ghost` | Ghost | `X-Ghost-Signature: sha256=<hex>, t=<ms>`; hex HMAC of raw body + timestamp | Ghost forum only ([forum](https://forum.ghost.org/t/calculating-sha256-for-ghost-webhook/44438)); **confirm on the chosen Ghost version** |
+| `tiktok_shop` | TikTok Shop | `Authorization`: hex HMAC(app secret, app key + raw body); no timestamp | Third-party ([Hookdeck](https://hookdeck.com/webhooks/tiktok-shop/verify)); distinct from TikTok for Developers' `TikTok-Signature` |
+| `shared_token` | Zapier bridges (Skool) | `X-Gluons-Webhook-Token`: long random token the owner sets as a custom header | Gluons-defined; does not bind the body, so events are bridge records only |
+| `shiprocket_token` | Shiprocket | `x-api-key`: token configured in the Shiprocket webhook | Spot-check in the Shiprocket panel before use |
+
+**Unconfirmed, not registered:** Printful v2 (no published signature header found), Teachable
+(no signature documentation found), CJdropshipping (`sign` scheme not found). Their connectors
+must re-read every event from the provider API, or stay unavailable, until a source confirms a
+scheme.
+
+Replay handling: timestamped schemes reject deliveries more than 300 seconds old or ahead.
+Schemes without a signed timestamp rely on the database unique key on provider event id (or
+body hash), and on re-reading provider state before acting.
+
+## Credentials and environments
+
+- Paddle API keys created since May 6, 2025 encode the environment: `pdl_live_apikey_…` for
+  production and `pdl_sdbx_apikey_…` for sandbox, on `api.paddle.com` and
+  `sandbox-api.paddle.com`. Older keys have no prefix, so the owner must choose the environment.
+  ([API keys](https://developer.paddle.com/api-reference/about/api-keys),
+  [2025 change](https://developer.paddle.com/changelog/2025/api-key-improvements))
+- Klaviyo OAuth: authorize at `https://www.klaviyo.com/oauth/authorize` with PKCE S256, token
+  exchange and refresh at `https://a.klaviyo.com/oauth/token` with Basic client authentication.
+  `www.klaviyo.com` token traffic has been blocked since March 31, 2025. Unused refresh tokens
+  are revoked after 90 days. API calls send `Authorization: Bearer` plus a `revision` header.
+  ([Set up OAuth](https://developers.klaviyo.com/en/docs/set_up_oauth))
+- Cal.com OAuth: authorize at `https://app.cal.com/v2/auth/oauth2/authorize` (PKCE optional),
+  token and refresh at `https://api.cal.com/v2/auth/oauth2/token`. Access tokens last 60 minutes
+  and refresh tokens one year. ([OAuth](https://cal.com/docs/api-reference/v2/oauth))
+
+## Adapter rules implemented
+
+HTTPS base URLs only; relative paths matching a strict pattern with no `..`, `//`, query or
+fragment; host allowlist and write permit via `GuardedClient`; no redirects followed; response
+bodies capped at 2 MiB while streaming, with `Accept-Encoding: identity`; no in-adapter retries
+(the gateway and job queue own retries, with `Retry-After` preserved); errors carry status and a
+short provider code only, never the provider's message text; simulator connections always use
+the offline simulator and it accepts only `sim_` credentials.
