@@ -49,7 +49,13 @@ def search(tenant_id: str, query: str, *, limit: int = 5, audience: str | None =
     if not terms:
         return []
     with tenant_tx(tenant_id) as session:
-        matches = [KnowledgeDocument.body.icontains(t, autoescape=True) for t in terms]
+        matches = [
+            or_(
+                KnowledgeDocument.title.icontains(t, autoescape=True),
+                KnowledgeDocument.body.icontains(t, autoescape=True),
+            )
+            for t in terms
+        ]
         query = select(KnowledgeDocument).where(KnowledgeDocument.status == "active", or_(*matches))
         if audience is not None:
             query = query.where(KnowledgeDocument.audience.contains([audience]))

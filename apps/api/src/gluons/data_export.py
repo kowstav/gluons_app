@@ -172,7 +172,7 @@ def export_page(principal: Principal, dataset: str, *, cursor: str | None = None
             m.Run.state["inventory_rules"].label("_inventory_rules"),
             case((m.Run.skill_id == REORDER_SKILL, m.Run.input)).label("_inventory_snapshot"),
             m.Run.outcome["reorder_review"].label("_reorder_review"),
-            case((m.Run.skill_id == REORDER_SKILL, m.Run.outcome["trial_handoff"])).label("_trial_handoff"),
+            m.Run.outcome["trial_handoff"].label("_trial_handoff"),
             case((m.Run.source == TRIAL_HANDOFF_SOURCE, m.Run.state["source_trial_run_id"].as_string())).label("_source_trial_run_id"),
         )
     # RLS is still mandatory, but organizations/memberships also have deliberate

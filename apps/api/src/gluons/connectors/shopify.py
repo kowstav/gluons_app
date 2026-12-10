@@ -225,6 +225,9 @@ class FulfillmentConnector(ProductDraftConnector):
                 response = client.get(f"https://api.goshippo.com/tracks/{payload.carrier}/{payload.tracking_number}", headers={"Authorization": f"ShippoToken {token}"})
             except httpx.HTTPError as exc:
                 raise ProviderError("retryable", "The carrier tracking provider is unavailable.") from exc
+            if response.status_code in (401, 403):
+                # Shippo credentials belong to the platform configuration, not the merchant's Shopify store.
+                raise ProviderError("permanent", "Shippo API credentials were rejected.", status=response.status_code)
             if response.status_code >= 400:
                 from gluons.actions import classify_http
                 raise classify_http(response.status_code)
