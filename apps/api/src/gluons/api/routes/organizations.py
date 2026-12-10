@@ -191,12 +191,9 @@ def revoke_invitation(invitation_id: str, principal: PrincipalDep) -> dict[str, 
 def change_role(member_id: str, body: ChangeRole, principal: PrincipalDep) -> dict[str, str]:
     if not body.model_fields_set:
         raise validation_failed("Send a role or an approval limit.")
-    if "role" in body.model_fields_set:
-        if body.role is None:
-            raise validation_failed("Choose one of the listed roles.", field="role")
-        identity.change_member_role(principal, member_id, body.role)
-    if "approval_tier_limit" in body.model_fields_set:
-        identity.set_approval_limit(principal, member_id, body.approval_tier_limit)
+    # Both fields are checked first and written in one transaction: a refused part changes nothing.
+    changes = {field: getattr(body, field) for field in body.model_fields_set}
+    identity.update_member(principal, member_id, **changes)
     return {"status": "updated"}
 
 
