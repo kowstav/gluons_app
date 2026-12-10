@@ -83,6 +83,15 @@ def _next_action(automation: Automation) -> str | None:
     }.get(automation.status)
 
 
+# Set only by the blueprint materializer, from the one-way merge of archetype and owner answers.
+SERVER_CONFIG_KEYS = frozenset({"guardrails"})
+
+
+def _refuse_server_keys(config: dict[str, Any] | None) -> None:
+    if config and SERVER_CONFIG_KEYS & set(config):
+        raise validation_failed("Guardrails come from the business blueprint and cannot be set on an automation directly.")
+
+
 def create(
     principal: Principal,
     *,
@@ -96,6 +105,7 @@ def create(
     principal.require("automations:write")
     from gluons.assist import require_active
     require_active(principal)
+    _refuse_server_keys(config)
     if trigger is not None:
         if not isinstance(trigger, dict):
             raise validation_failed("Automation trigger must be a JSON object.")
@@ -188,6 +198,7 @@ def configure(principal: Principal, automation_id: str, config: dict[str, Any], 
     principal.require("automations:write")
     from gluons.assist import require_active
     require_active(principal)
+    _refuse_server_keys(config)
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         automation = _load(session, automation_id, lock=True)
         if required_skill is not None and automation.skill_id != required_skill:

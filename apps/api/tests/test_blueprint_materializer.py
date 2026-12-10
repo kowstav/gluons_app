@@ -59,6 +59,8 @@ def test_materializing_creates_plan_setup_and_paused_automations_in_one_step(own
         assert {a.status for a in automations} == {"ready"}
         assert {a.trigger["initial_state"] for a in automations} == {"paused_pending_owner_approval"}
         assert all(a.current_policy_id is None for a in automations)
+        # Business rules read these server-side guardrails; a run's input can never supply its own.
+        assert all(a.config["guardrails"] == guardrails for a in automations)
         assert db.scalar(select(func.count()).select_from(Run)) == 0
         row = db.get(DiscoverySession, state["discovery_session_id"])
         assert row.status == "materialized" and row.launch_plan_id == plan.id
@@ -233,3 +235,17 @@ def test_assistants_follow_the_server_cursor_over_mcp(mcp_url, world):
     _, (denied,) = session(mcp_url, world, ("start_business_discovery", {"idempotency_key": "mcp-discovery-2"}),
                            scopes="gluons.read")
     assert error_code(denied) == "FORBIDDEN"
+
+
+def test_guardrails_cannot_be_set_on_an_automation_directly(owner, world):
+    """Only the blueprint's one-way merge writes guardrails, so no owner, assistant or event can loosen them later."""
+    state = clothing_ready(owner)
+    result = materializer.materialize(owner, state["discovery_session_id"])
+    automation = lifecycle.get(owner, result["automations"][0]["id"])
+    with pytest.raises(GluonsError) as caught:
+        lifecycle.configure(owner, automation["id"], {"guardrails": {"min_net_margin_pct": 0}}, automation["version"])
+    assert caught.value.code == "VALIDATION_FAILED"
+    with pytest.raises(GluonsError) as caught:
+        lifecycle.create(owner, skill_id="property_maintenance", config={"guardrails": {}})
+    assert caught.value.code == "VALIDATION_FAILED"
+    assert lifecycle.get(owner, automation["id"])["config"]["guardrails"]["moq_sample_required"] is True

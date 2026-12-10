@@ -269,7 +269,8 @@ def materialize(principal: Principal, discovery_id: str) -> dict[str, Any]:
         automations = []
         for skill_id in archetype.skill_bundle:
             automations.append(lifecycle.create_in_session(
-                session, principal, skill_id=skill_id, name=None, trigger=_trigger(archetype, skill_id, plan.id)))
+                session, principal, skill_id=skill_id, name=None, trigger=_trigger(archetype, skill_id, plan.id),
+                config={"guardrails": guardrails}))
         connections = _connections(session, areas, stack, setup["id"])
         plan.state = {
             "archetype": {"id": archetype.id, "version": archetype.version, "display_name": archetype.display_name},
