@@ -4,12 +4,35 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 Gcloud = Callable[..., dict[str, Any]]
 SERVICES = ("worker", "webhooks", "mcp", "api", "web")
+
+
+def public_host(url: str) -> str:
+    origin = urlsplit(url)
+    if (origin.scheme != "https" or not origin.hostname or origin.username is not None
+            or origin.port not in {None, 443} or origin.path not in {"", "/"} or origin.query or origin.fragment):
+        raise ValueError("Configure each public URL as an HTTPS origin.")
+    return origin.hostname.rstrip(".")
+
+
+def check_target(environment: str, project: str, api_url: str, web_url: str, staging_target: str = "") -> dict[str, Any]:
+    if environment not in {"staging", "production"} or not project or project != project.strip():
+        raise ValueError("Configure a deployment environment and Google Cloud project ID.")
+    hosts = sorted({public_host(api_url), public_host(web_url)})
+    if environment == "production":
+        if not staging_target:
+            raise ValueError("Production needs a verified staging target from this deploy run.")
+        staging = json.loads(staging_target)
+        if staging["project"] == project or set(hosts).intersection(staging["hosts"]):
+            raise ValueError("Production requires its own Google Cloud project and HTTPS origins.")
+    return {"project": project, "hosts": hosts}
 
 
 def traffic_split(description: dict[str, Any]) -> dict[str, int]:
@@ -113,8 +136,13 @@ def main() -> None:
     region = os.environ["REGION"]
     api_url = os.environ["PUBLIC_API_URL"]
     web_url = os.environ["PUBLIC_WEB_URL"]
-    if not project or not region or not all(url.startswith("https://") for url in (api_url, web_url)):
-        raise ValueError("The deployment needs a project, region and HTTPS public origins.")
+    if not region or not os.environ["PREFIX"]:
+        raise ValueError("The deployment needs a Cloud Run region and service prefix.")
+    target = check_target(environment, project, api_url, web_url, os.environ.get("STAGING_TARGET", ""))
+    if sys.argv[1:] == ["--check-target"]:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"target={json.dumps(target)}", file=output)
+        return
 
     def gcloud(*args: str) -> dict[str, Any]:
         result = subprocess.run(
