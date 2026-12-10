@@ -4,6 +4,8 @@ The assistant asks the questions and uses the existing Gluons tools to save answ
 
 Gluons serves versioned operating guidance through `get_assistant_guide`. Start with `first_request` when the user's request is new, vague or unusual. It gives the assistant concrete scenarios for clarifying intent, matching verified skills and taking the next supported step. The other guides cover new-business decisions, existing-work handoff, running and linking trials, and monitoring and recovery.
 
+Use `change_settings` for requests to change advanced settings. It maps routine configuration to existing Gluons tools and sends the owner directly to the correct review page for controls that need owner authority. The web workspace keeps these pages under **Workspace menu → Advanced options**.
+
 ## Start or resume in chat
 
 1. Call `start_workflow_setup` with `start_business` or `delegate_workflow`, using a stable idempotency key for that attempt. For an existing session, use `list_workflow_setups` and `get_workflow_setup`.

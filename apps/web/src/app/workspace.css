@@ -6,32 +6,36 @@
 .social-top .brand { gap: 7px; }
 .social-top .brand > span { font-size: 25px; }
 .social-top .brand svg { width: 27px; height: 28px; }
-.social-account { display: inline-flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 12px; border-radius: 10px; background: #203b2f; color: #deefe3; }
+.social-account { display: inline-flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 12px; border-radius: 10px; background: #203b2f; color: #deefe3; cursor: pointer; list-style: none; }
 .social-account span { max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .social-nav { min-height: 49px; gap: 6px; justify-content: center; }
-.social-nav > a, .advanced-menu > summary {
+.social-nav > a {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 11px;
   min-height: 41px; padding: 7px 16px; color: #c2d5c9; font-size: 13px; font-weight: 600; white-space: nowrap;
 }
-.social-nav > a[aria-current="page"], .advanced-menu[open] > summary { color: #ebfff0; background: #2a4937; }
+.social-nav > a[aria-current="page"] { color: #ebfff0; background: #2a4937; }
 .social-nav > a[aria-current="page"] svg { color: var(--mint); }
-.social-nav > a:hover, .advanced-menu > summary:hover, .social-account:hover { background: #304f3d; color: white; }
-.advanced-menu { position: relative; }
-.advanced-menu > summary { cursor: pointer; list-style: none; }
-.advanced-menu > summary::-webkit-details-marker { display: none; }
-.advanced-options {
+.social-nav > a:hover, .social-account:hover { background: #304f3d; color: white; }
+.account-menu { position: relative; }
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-options {
   position: absolute; top: calc(100% + 7px); right: 0; width: min(275px, calc(100vw - 32px)); max-height: min(520px, 68dvh);
   overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 15px;
   background: var(--surface); color: var(--ink); box-shadow: 0 14px 36px #10231c26;
 }
-.advanced-options a, .advanced-options button {
+.advanced-options a, .account-options > button, .advanced-menu > summary {
   display: flex; gap: 11px; align-items: center; min-height: 40px; padding: 7px 11px; width: 100%; font-size: 13px;
   text-align: left; background: transparent; color: inherit; border-radius: 8px;
 }
-.advanced-options a:hover, .advanced-options button:hover, .advanced-options [aria-current="page"] { background: #ecf6ef; color: var(--green); }
+.advanced-menu > summary { cursor: pointer; list-style: none; }
+.advanced-menu > summary svg:last-child { margin-left: auto; }
+.advanced-options { padding-left: 10px; }
+.advanced-options a:hover, .account-options > button:hover, .advanced-menu > summary:hover,
+.advanced-options [aria-current="page"] { background: #ecf6ef; color: var(--green); }
 .social-shell .skip-link { left: 16px; }
 .social-shell main#main-content.advanced-main { max-width: 1200px; }
 .social-shell main#main-content.stream-main { max-width: 700px; padding: 39px 24px 68px; }
+.social-shell main#main-content.stream-main:has(.report-workspace) { max-width: 1080px; }
 .workspace-stream { min-width: 0; }
 .stream-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 22px; }
 .stream-heading h1 { font-size: clamp(30px, 5vw, 43px); font-weight: 690; letter-spacing: -.045em; margin: 0 0 4px; }
@@ -86,6 +90,11 @@ a.feed-post-title:hover { text-decoration: underline; }
 .insight-card { padding: 21px; margin-bottom: 14px; }
 .insight-card h2 { font-size: 17px; margin-bottom: 5px; }
 .insight-summary { color: #536b5d; margin-bottom: 12px; font-size: 13px; }
+.report-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 15px; }
+.report-summary > div { padding: 14px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+.report-summary dt { color: #4f675a; font-size: 13px; }
+.report-summary dd { margin: 3px 0 0; font-size: 25px; font-weight: 650; letter-spacing: -.04em; }
+.report-breakdown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .run-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(10px, 1fr); align-items: stretch; overflow-x: auto; gap: 3px; height: 124px; padding: 5px; background: #f0f6f2; border-radius: 10px; }
 .run-column { display: flex; align-items: end; padding: 0; border-radius: 4px; background: transparent; }
 .run-column span { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: #71a887; }
@@ -104,12 +113,11 @@ a.feed-post-title:hover { text-decoration: underline; }
 .metric-track, .metric-track > span { display: block; height: 7px; border-radius: 7px; }
 .metric-track { background: #e7f1e9; }
 .metric-track > span { background: #468762; }
-.stream-footlink { display: inline-flex; align-items: center; gap: 7px; padding: 7px 0; color: var(--green); font-size: 14px; font-weight: 650; }
 
 @media (max-width: 600px) {
   .social-top, .social-nav { width: calc(100% - 24px); }
   .social-nav { gap: 1px; justify-content: space-between; }
-  .social-nav > a, .advanced-menu > summary { gap: 4px; padding: 7px 8px; font-size: 12px; }
+  .social-nav > a { flex: 1; gap: 5px; padding: 7px 8px; font-size: 13px; }
   .social-nav svg { width: 16px; height: 16px; }
   .social-shell main#main-content.stream-main { padding: 25px 14px 44px; }
   .social-shell main#main-content.advanced-main { padding-inline: 14px; }
@@ -117,6 +125,11 @@ a.feed-post-title:hover { text-decoration: underline; }
   .feed-post-detail { margin-inline: 14px; }
   .live-post { gap: 9px; padding: 12px; flex-wrap: wrap; }
   .insight-card { padding: 15px; }
+  .report-summary { gap: 7px; }
+  .report-summary > div { padding: 10px; }
+  .report-summary dt { font-size: 11px; }
+  .report-summary dd { font-size: 21px; }
+  .report-breakdown { display: block; }
   .insight-flow { grid-template-columns: 1fr; }
   .insight-flow li:not(:last-child)::after { top: auto; bottom: -14px; left: 18px; right: auto; transform: rotate(90deg); }
 }

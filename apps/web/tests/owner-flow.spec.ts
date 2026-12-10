@@ -2,15 +2,18 @@ import { expect, test, Page } from "@playwright/test";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-async function openAdvanced(page: Page) {
-  const menu = page.getByRole("navigation", { name: "Main navigation" }).locator("details.advanced-menu");
-  if (await menu.getAttribute("open") === null) await menu.locator("summary").click();
+async function openAccount(page: Page) {
+  const account = page.locator("details.account-menu");
+  if (await account.getAttribute("open") === null) await account.locator("summary.social-account").click();
 }
 
 async function navigate(page: Page, name: string) {
   const link = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name, exact: true });
-  if (!(await link.isVisible())) await openAdvanced(page);
-  await link.click();
+  if (await link.isVisible()) { await link.click(); return; }
+  await openAccount(page);
+  const advanced = page.locator("details.advanced-menu");
+  if (await advanced.getAttribute("open") === null) await advanced.locator("summary").click();
+  await advanced.getByRole("link", { name, exact: true }).click();
 }
 
 async function mailBody(email: string, subject: string): Promise<string> {
@@ -69,7 +72,8 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
   await expect(post).toContainText("×3");
   await page.getByRole("button", { name: "Next notification" }).click();
   await expect(page.getByText("Third order details", { exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Connections", exact: true })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Feed", "Live", "Insights"]);
+  await expect(page.locator("details.advanced-menu")).toBeHidden();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("feed.png"), fullPage: true });
 
@@ -265,7 +269,7 @@ test("browser-bound passkey signs in and fresh email proof recovers access", asy
   await page.goto("/security");
   await page.getByRole("button", { name: "Add a passkey", exact: true }).click();
   await expect(page.getByText("Passkey enrolled for sign-in and spending approvals.")).toBeVisible();
-  await openAdvanced(page);
+  await openAccount(page);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
 
@@ -342,9 +346,9 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.getByLabel("Country code", { exact: true }).fill("IN");
   await page.getByRole("button", { name: "Create business workspace" }).click();
   await expect(page.getByRole("heading", { name: "Feed" })).toBeVisible();
-  await expect(page.getByText("0", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "All updates", exact: true })).toBeVisible();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath("business-pulse.png"), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("workspace-feed.png"), fullPage: true });
 
   await navigate(page, "Business setup");
   await expect(page.getByRole("heading", { name: "Business setup", exact: true })).toBeVisible();
@@ -404,7 +408,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await expect(page.getByText("Configure the provider integration", { exact: true })).toBeVisible();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("business-setup.png"), fullPage: true });
-  await openAdvanced(page);
+  await openAccount(page);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole("button", { name: "Use a password", exact: true }).click();
@@ -423,6 +427,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await previousBusinessTab.goto("/business-setup");
   await expect(previousBusinessTab.getByRole("listitem").filter({ hasText: `Synthetic Brand ${id}` })).toBeVisible();
 
+  await openAccount(page);
   await page.getByRole("button", { name: "Switch business" }).click();
   await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
   await page.getByLabel("Business name", { exact: true }).fill(`Second Business ${id}`);
@@ -441,6 +446,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.reload();
   await expect(page.getByRole("button", { name: "Start a new setup", exact: true })).toBeVisible();
   await expect(page.getByLabel("Choose saved setup")).toHaveCount(0);
+  await openAccount(page);
   await page.getByRole("button", { name: "Switch business" }).click();
   await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(`Test Business ${id}`) }).click();

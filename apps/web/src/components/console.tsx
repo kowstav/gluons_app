@@ -76,25 +76,30 @@ export default function Console() {
     <header className="social-header">
       <div className="social-top">
         <Link href="/" aria-label="Gluons home"><Brand /></Link>
-        <button className="social-account" onClick={() => router.push("/org/select")} aria-label="Switch business">
-          <span>{org?.name || "Your business"}</span><Icon name="down" size={15} />
-        </button>
+        <details className="account-menu" key={pathname} onKeyDown={event => {
+          if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+        }}>
+          <summary className="social-account" aria-label="Workspace menu">
+            <span>{org?.name || "Your business"}</span><Icon name="down" size={15} />
+          </summary>
+          <div className="account-options">
+            <button onClick={() => router.push("/org/select")}><Icon name="team" size={17} />Switch business</button>
+            <details className="advanced-menu">
+              <summary><Icon name="menu" size={17} />Advanced options<Icon name="down" size={14} /></summary>
+              <div className="advanced-options">
+                {advancedNav.map(([path, label, icon]) => <Link key={path} href={path}
+                  aria-current={pathname === path || pathname.startsWith(path + "/") ? "page" : undefined}>
+                  <Icon name={icon} size={17} />{label}
+                </Link>)}
+              </div>
+            </details>
+            <button onClick={() => void signOut()}><Icon name="logout" size={17} />Sign out</button>
+          </div>
+        </details>
       </div>
       <nav className="social-nav" aria-label="Main navigation">
         {primaryNav.map(([path, label, icon]) => <Link key={path} href={path}
           aria-current={path === pathname ? "page" : undefined}><Icon name={icon} size={18} /><span>{label}</span></Link>)}
-        <details className="advanced-menu" key={pathname} onKeyDown={event => {
-          if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
-        }}>
-          <summary><Icon name="menu" size={18} /><span>Advanced</span></summary>
-          <div className="advanced-options">
-            {advancedNav.map(([path, label, icon]) => <Link key={path} href={path}
-              aria-current={pathname === path || pathname.startsWith(path + "/") ? "page" : undefined}>
-              <Icon name={icon} size={17} />{label}
-            </Link>)}
-            <button onClick={() => void signOut()}><Icon name="logout" size={17} />Sign out</button>
-          </div>
-        </details>
       </nav>
     </header>
       <main id="main-content" className={primaryPage ? "stream-main" : "advanced-main"}><ErrorBox error={error} />{org?.emergency_stop_at && <div className="emergency-banner"><Icon name="stop" /><span><strong>Emergency stop is on.</strong> New external actions are blocked for this business.</span>{can("emergency:stop") && <button onClick={async () => { await api("/v1/organizations/current/emergency-stop", { method: "POST", body: { active: false } }); await loadSession(); }}>Release stop</button>}</div>}

@@ -70,6 +70,7 @@ def create_server() -> MCPServer:
     server = MCPServer(
         "Gluons", version="0.1.0", token_verifier=TokenVerifier(),
         instructions="For a first-time, broad or unusual request, read get_assistant_guide with first_request. "
+                     "For advanced settings or configuration changes, use the change_settings guide and make the change through a supported tool. "
                      "Find the user's business outcome and ask only the question that changes the next step. "
                      "Use inspect_automation to check the skill, then take the supported step the user requested, such as saving a draft or running a shadow trial. "
                      "For starting a business or handing off work, use start_workflow_setup and follow its current question. "

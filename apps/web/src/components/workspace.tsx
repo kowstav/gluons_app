@@ -48,7 +48,8 @@ function FeedPost({ entries, canAcknowledge, timeZone, act }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const newest = entries[0];
-  const current = entries[index] || newest;
+  const slide = Math.min(index, entries.length - 1);
+  const current = entries[slide];
   const needsAction = entries.some(item => item.severity === "action" && !item.acknowledged);
   const unread = entries.filter(item => !item.read).length;
   const tone = needsAction ? "action" : ["warning", "error", "critical"].includes(newest.severity) ? "notice" : "regular";
@@ -84,11 +85,11 @@ function FeedPost({ entries, canAcknowledge, timeZone, act }: {
     </button></h3>
     <div id={`feed-detail-${newest.id}`} className="feed-post-detail" hidden={!open}>
       {entries.length > 1 && <div className="feed-carousel">
-        <button className="button secondary compact" disabled={index === 0 || busy} aria-label="Previous notification"
-          onClick={() => changeSlide(index - 1)}>←</button>
-        <span aria-live="polite">{index + 1} of {entries.length} · {time.format(new Date(current.created_at))}</span>
-        <button className="button secondary compact" disabled={index >= entries.length - 1 || busy}
-          aria-label="Next notification" onClick={() => changeSlide(index + 1)}>→</button>
+        <button className="button secondary compact" disabled={slide === 0 || busy} aria-label="Previous notification"
+          onClick={() => changeSlide(slide - 1)}>←</button>
+        <span aria-live="polite">{slide + 1} of {entries.length} · {time.format(new Date(current.created_at))}</span>
+        <button className="button secondary compact" disabled={slide >= entries.length - 1 || busy}
+          aria-label="Next notification" onClick={() => changeSlide(slide + 1)}>→</button>
       </div>}
       {current.body && <p className="feed-full-body">{current.body}</p>}
       <div className="feed-post-meta">{current.acknowledged && <span>Acknowledged</span>}
@@ -198,6 +199,7 @@ export function Live({ organizationId, permissions = [] }: { organizationId: str
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState<string | null>(null);
   const automationItems = (automations.data?.automations || []).filter(task => visibleStatuses.has(task.status)).map(task => ({
     id: task.id, name: task.name, version: task.version, status: task.status, mode: human(task.mode),
     href: `/tasks/${task.id}`, endpoint: `/v1/automations/${task.id}/pause`,
@@ -229,8 +231,13 @@ export function Live({ organizationId, permissions = [] }: { organizationId: str
     finally { await Promise.all([automations.load(), plans.load()]); setBusy(null); }
   }
 
-  return <div className="workspace-stream">
+  return <div className="workspace-stream report-workspace">
     <header className="stream-heading"><div><h1>Live</h1><p>See what’s running and stop new work when you need to.</p></div></header>
+    {groups.length > 0 && <div className="stream-filters" aria-label="Filter active work">
+      <button aria-pressed={filter === null} onClick={() => setFilter(null)}>All work · {groups.reduce((total, group) => total + group.items.length, 0)}</button>
+      {groups.map(group => <button key={group.label} aria-pressed={filter === group.label}
+        onClick={() => setFilter(group.label)}>{group.label} · {group.items.length}</button>)}
+    </div>}
     <Feedback error={error} /><Feedback error={automations.error} retry={() => void automations.load()} />
     <Feedback error={plans.error} retry={() => void plans.load()} />
     {notice && <div className="success-box" role="status">{notice}</div>}
@@ -240,7 +247,7 @@ export function Live({ organizationId, permissions = [] }: { organizationId: str
       <h2>No work running</h2><p>Active automations, trials and launch plans will appear here.</p>
       {can("automations:read") && <Link className="button secondary" href="/automations">View automation drafts</Link>}
     </div>}
-    {groups.map(group => <section key={group.label} className="feed-day">
+    {groups.filter(group => !filter || filter === group.label).map(group => <section key={group.label} className="feed-day">
       <h2>{group.label}</h2>
       {group.items.map(item => <article className="live-post" key={item.id}>
         <span className="feed-post-icon"><Icon name={trial(item) ? "spark" : "pulse"} size={21} /></span>
@@ -254,6 +261,8 @@ export function Live({ organizationId, permissions = [] }: { organizationId: str
         </button>}
       </article>)}
     </section>)}
+    {filter && groups.length > 0 && !groups.some(group => group.label === filter) &&
+      <p className="stream-status">This group is clear. <button className="text-button" onClick={() => setFilter(null)}>View all work</button></p>}
   </div>;
 }
 
@@ -304,7 +313,7 @@ function Breakdown({ counts }: { counts: Record<string, number> }) {
 export function Insights({ organizationId }: { organizationId: string }) {
   const [days, setDays] = useState(30);
   const { data, error, load } = useWorkspaceResource<Report>(`/v1/reports/operational?period_days=${days}`, organizationId);
-  return <div className="workspace-stream">
+  return <div className="workspace-stream report-workspace">
     <header className="stream-heading"><div><h1>Insights</h1><p>Progress from recorded runs and verified actions.</p></div>
       <select className="insight-period" aria-label="Report period" value={days} onChange={event => setDays(Number(event.target.value))}>
         <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
@@ -313,6 +322,11 @@ export function Insights({ organizationId }: { organizationId: string }) {
     <Feedback error={error} retry={() => void load()} />
     {!data && !error && <p className="stream-status" role="status">Loading insights…</p>}
     {data && !error && <>
+      <dl className="report-summary">
+        <div><dt>Recorded runs</dt><dd>{data.denominators.runs.toLocaleString()}</dd></div>
+        <div><dt>Completed runs</dt><dd>{(data.run_counts.completed || 0).toLocaleString()}</dd></div>
+        <div><dt>Verified actions</dt><dd>{data.denominators.verified_actions.toLocaleString()}</dd></div>
+      </dl>
       <RunTrend key={data.period_start} report={data} />
       <section className="insight-card"><h2>How work moves through Gluons</h2>
         <ol className="insight-flow">
@@ -321,11 +335,12 @@ export function Insights({ organizationId }: { organizationId: string }) {
           <li><Icon name="check" /><div><strong>Verified actions</strong><span>{data.denominators.verified_actions.toLocaleString()} in this period</span></div></li>
         </ol>
       </section>
-      <section className="insight-card"><h2>Run status</h2><Breakdown counts={data.run_counts} /></section>
-      <section className="insight-card"><h2>Verified actions by environment</h2>
-        <Breakdown counts={data.verified_actions_by_environment} />
-      </section>
-      <Link className="stream-footlink" href="/costs">View costs and savings<Icon name="arrow" size={15} /></Link>
+      <div className="report-breakdown">
+        <section className="insight-card"><h2>Run status</h2><Breakdown counts={data.run_counts} /></section>
+        <section className="insight-card"><h2>Verified actions by environment</h2>
+          <Breakdown counts={data.verified_actions_by_environment} />
+        </section>
+      </div>
     </>}
   </div>;
 }
