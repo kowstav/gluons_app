@@ -8,6 +8,8 @@ The hosted API health route and Feed, Live and Insights returned HTTP 200. The p
 
 Staging became ready at 17:14:34 IST. The authenticated ChatGPT connection returned the seven-day operational report with daily run counts, created a fictional inventory draft, saved its $0 ceiling and started a shadow trial. A separate task read confirmed the saved limit and trial state. Chat also persisted seven fictional Gmail intake answers and returned the focused read-only owner link without granting operating authority. The owner received both preview paths. GitHub separately verified one approved fictional draft against disposable upstream ERPNext with independent readback and rejection after revoking the writer. [ERPNext sandbox](https://github.com/kowstav/gluons_app/actions/runs/48538494079)
 
+A separate $0 inventory shadow trial used explicit fictional reorder rules and a synthetic stock snapshot. Gluons recorded one queued run and the authenticated daily report included it. The sample automation was paused with zero actions in flight. The recurring worker remained paused, so the sample gives Insights a recorded run without provider execution.
+
 ## Protected production environment on December 10, 2026
 
 GitHub has a `production` deployment environment with `kowstav`, the repository owner, as its required reviewer. A branch rule restricts deployment to `main`. The environment has no cloud target variables yet. The deployment workflow checks that production uses a different Google Cloud project and different public hosts from the staging job in the same release before it authenticates to Google Cloud. Provisioning and a supervised production canary still require an approved project and resource plan.
