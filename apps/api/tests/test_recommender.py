@@ -52,6 +52,18 @@ def test_fashion_designer_with_capital_gets_the_clothing_brand_first(database):
     assert {row["archetype_id"] for row in result["comparison"]["rows"]} == set(ids(result))
 
 
+def test_cost_and_time_figures_are_explained_and_labelled_as_estimates(database):
+    result = run(capital_band="1000_5000", weekly_hours="10_25")
+    for rec in result["recommendations"]:
+        assert rec["estimates"]["kind"] == "estimated" and rec["estimates"]["measured"] is False
+        assert "not a quote" in rec["estimates"]["notice"]
+        breakdown = rec["capital_usd"]["breakdown"]
+        assert breakdown and sum(item["cost_usd"] for item in breakdown) == rec["capital_usd"]["recommended"]
+        assert rec["time_to_first_revenue_days"]["min"] <= rec["time_to_first_revenue_days"]["typical"]
+    assert set(result["comparison"]["estimated_metrics"]) <= set(result["comparison"]["metrics"])
+    assert result["evidence"]["measured"] is False
+
+
 def test_small_budget_and_zero_inventory_remove_incompatible_archetypes(database):
     result = run(capital_band="under_250", inventory_appetite="none")
     excluded = {row["archetype_id"]: row["blocked_reasons"] for row in result["excluded"]}

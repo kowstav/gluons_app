@@ -230,6 +230,10 @@ def score(profile: DiscoveryProfile, archetype: Archetype) -> dict[str, Any]:
     }
 
 
+ESTIMATE_NOTICE = ("Capital, time to first revenue and weekly hours are typical ranges for this kind of business, not a quote "
+                   "or a forecast for yours. The capital breakdown shows how the figure is built.")
+
+
 def _recommendation(rank: int, archetype: Archetype, scored: dict[str, Any]) -> dict[str, Any]:
     stack = {area: choice.primary for area, choice in archetype.recommended_providers.items()}
     for provider in scored["reroute_providers"]:
@@ -253,6 +257,9 @@ def _recommendation(rank: int, archetype: Archetype, scored: dict[str, Any]) -> 
                          for w in archetype.risk_warnings[:3]],
         "guardrails": archetype.domain_constraints.model_dump(exclude_none=True),
         "question_chain_id": archetype.question_chain_id,
+        "estimates": {"kind": "estimated", "measured": False, "source": "archetype_catalog",
+                      "covers": ["capital_usd", "time_to_first_revenue_days", "weekly_hours_min"],
+                      "notice": ESTIMATE_NOTICE},
     }
 
 
@@ -267,6 +274,7 @@ def recommend(profile: DiscoveryProfile, catalog: ArchetypeCatalog, *, limit: in
         "comparison": {
             "metrics": ["capital_min_usd", "capital_recommended_usd", "typical_days_to_first_revenue", "weekly_hours_min",
                         "fulfillment_risk", "recommended_stack"],
+            "estimated_metrics": ["capital_min_usd", "capital_recommended_usd", "typical_days_to_first_revenue", "weekly_hours_min"],
             "rows": [{"archetype_id": r["archetype_id"], "capital_min_usd": r["capital_usd"]["min"],
                       "capital_recommended_usd": r["capital_usd"]["recommended"],
                       "typical_days_to_first_revenue": r["time_to_first_revenue_days"]["typical"],
