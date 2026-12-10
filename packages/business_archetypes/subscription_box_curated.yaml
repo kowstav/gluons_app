@@ -1,0 +1,104 @@
+# Curated subscription box. Box components must be held apart from loose retail stock.
+id: subscription_box_curated
+version: 1.0.0
+display_name: Curated Subscription Box
+tagline: Ship a themed monthly or quarterly box with recurring billing, component stock held apart from retail, a monthly cutoff and a skip-month save flow.
+category: commerce
+business_model: physical_goods
+audience: [b2c]
+inventory_profile: bulk_inventory
+fulfillment_risk: high
+capital_tier_usd:
+  min: 1500
+  recommended: 4500
+  breakdown:
+    - {item: "First two months of box components", cost_usd: 2200}
+    - {item: "Custom boxes, inserts and packaging", cost_usd: 600}
+    - {item: "Storefront and recurring billing apps for three months", cost_usd: 400}
+    - {item: "Photography and unboxing content", cost_usd: 400}
+    - {item: "Launch promotion", cost_usd: 700}
+    - {item: "Shipping and contingency", cost_usd: 200}
+time_to_first_revenue_days: {min: 21, typical: 60}
+weekly_hours_min: 15
+fulfillment_mode: batch_manufacturing
+skill_affinities:
+  - {skill: operations, weight: 3}
+  - {skill: community, weight: 2}
+  - {skill: design, weight: 2}
+  - {skill: writing, weight: 1}
+interest_tags: [subscription box, curated, gifts, snacks, beauty, books, hobby, monthly box]
+disqualifiers:
+  - id: india_stripe_direct
+    when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
+    effect: warn
+    message: Stripe India accounts are invite-only. Plan on Razorpay subscriptions for Indian customers.
+    reroute_providers: [razorpay]
+recommended_providers:
+  web_and_storefront: {primary: shopify, why: "Storefront with subscription apps and a customer portal for skips and pauses."}
+  receive_payments: {primary: stripe, alternatives: [razorpay, recharge], why: "Recurring billing with retries for failed renewals."}
+  business_records: {primary: erpnext, alternatives: [notion], why: "Bills of materials keep box components apart from retail stock."}
+  shipping_and_fulfillment: {primary: shippo, alternatives: [shiprocket], why: "Batch labels for the monthly ship date."}
+required_setup_areas: [web_and_storefront, receive_payments, business_records, shipping_and_fulfillment]
+question_chain_id: subscription_box_curated
+skill_bundle: [inventory_reorder, crm_reactivation_and_hygiene, outbound_shipping_management]
+automation_triggers:
+  - id: monthly_component_review
+    skill: inventory_reorder
+    kind: schedule
+    interval_seconds: 2592000
+    description: Monthly component stock review before the cutoff with reorder drafts.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  separate_bom_required: true
+  inventory_safety_buffer: 5
+  dunning_grace_days: 7
+  min_gross_margin_pct: 40
+  refund_approval_threshold_usd: 60
+risk_warnings:
+  - id: bom_competes_with_retail
+    severity: high
+    title: Box components sold as loose retail stock
+    detail: When the same items serve the box and the shop, retail sales consume units already promised to subscribers.
+    mitigation: Hold box components under a separate bill of materials and allocate them before retail.
+  - id: failed_renewals
+    severity: high
+    title: Failed renewals cause silent churn
+    detail: Expired cards cancel subscribers who meant to stay.
+    mitigation: Retry failed payments with a grace period and notify the subscriber.
+  - id: cancellation_without_save
+    severity: medium
+    title: Cancellations without a skip option
+    detail: Many cancellations are temporary; without a skip month the subscriber is lost.
+    mitigation: Offer skip or pause before cancellation, with cancellation still one click away.
+  - id: late_cutoff
+    severity: medium
+    title: Orders after the monthly cutoff
+    detail: Late sign-ups and changes after purchasing break component counts.
+    mitigation: Enforce a monthly cutoff day and move later orders to the next box.
+compliance_and_tax_notes:
+  global:
+    - Disclose the renewal amount, frequency and how to cancel before the first charge.
+    - Food or cosmetic items carry their own labelling and safety rules.
+  us_eu_uk:
+    - State automatic-renewal laws such as California's require clear disclosure and easy online cancellation.
+    - EU and UK consumers have a 14-day right to withdraw from the subscription contract.
+  india_export:
+    - Recurring card mandates in India must follow RBI e-mandate rules, including pre-debit notifications.
+    - Register for GST and apply the correct rate per box contents.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: theme_and_economics, title: "Define the theme, price and box economics"}
+    - {id: connect_store, title: "Connect the storefront", setup_area: web_and_storefront}
+    - {id: billing, title: "Set up recurring billing", setup_area: receive_payments}
+  day_4_10:
+    - {id: component_sourcing, title: "Source components and order samples"}
+    - {id: bom, title: "Record the box bill of materials apart from retail stock", setup_area: business_records}
+    - {id: cutoff_day, title: "Set the monthly cutoff day"}
+  day_11_20:
+    - {id: packaging, title: "Finalise packaging and inserts"}
+    - {id: skip_flow, title: "Add skip and pause options before cancellation"}
+    - {id: component_review, title: "Run the component review in shadow mode", skill: inventory_reorder}
+  day_21_30:
+    - {id: launch_preorders, title: "Open subscriptions for the first box"}
+    - {id: ship_first_box, title: "Ship the first box", setup_area: shipping_and_fulfillment}
+    - {id: lapsed_subscribers, title: "Review lapsed subscribers", skill: crm_reactivation_and_hygiene}

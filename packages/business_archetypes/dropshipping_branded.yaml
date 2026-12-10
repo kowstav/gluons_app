@@ -1,0 +1,111 @@
+# Branded niche dropshipping. Margin floor, inventory lag buffer and fraud controls are the guardrails.
+id: dropshipping_branded
+version: 1.0.0
+display_name: Branded Niche Dropshipping
+tagline: Sell a curated niche range under your own brand while a vetted supplier ships, with margin, stock-lag and fraud guards on.
+category: commerce
+business_model: physical_goods
+audience: [b2c]
+inventory_profile: pod_or_dropship
+fulfillment_risk: high
+capital_tier_usd:
+  min: 500
+  recommended: 1800
+  breakdown:
+    - {item: "Test orders to check supplier quality and shipping times", cost_usd: 250}
+    - {item: "Storefront plan and essential apps for three months", cost_usd: 300}
+    - {item: "Branding, product content and descriptor setup", cost_usd: 250}
+    - {item: "Ad testing budget", cost_usd: 900}
+    - {item: "Chargeback and refund contingency", cost_usd: 100}
+time_to_first_revenue_days: {min: 7, typical: 30}
+weekly_hours_min: 15
+fulfillment_mode: dropship
+skill_affinities:
+  - {skill: sales_outreach, weight: 3}
+  - {skill: operations, weight: 2}
+  - {skill: writing, weight: 2}
+  - {skill: design, weight: 1}
+interest_tags: [dropshipping, ecommerce, niche store, gadgets, pet products, home goods, shopify]
+disqualifiers:
+  - id: india_stripe_direct
+    when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
+    effect: warn
+    message: Stripe India accounts are invite-only. Plan on Razorpay for Indian customers.
+    reroute_providers: [razorpay]
+  - id: b2b_only_audience
+    when: {field: audience, op: eq, value: b2b}
+    effect: warn
+    message: Dropshipping depends on consumer impulse purchases and paid social; it rarely suits business buyers.
+recommended_providers:
+  web_and_storefront: {primary: shopify, why: "Supplier apps sync orders and tracking; Gluons checks margin before publication."}
+  receive_payments: {primary: stripe, alternatives: [razorpay], why: "3D Secure and Radar rules cut card-testing fraud and chargebacks."}
+  shipping_and_fulfillment: {primary: cjdropshipping, alternatives: [printify], why: "Inventory, freight and tracking lookups for supplier-shipped orders."}
+  email_and_messages: {primary: klaviyo, alternatives: [resend], why: "Cart recovery and proactive shipping-delay notices reduce disputes."}
+required_setup_areas: [web_and_storefront, receive_payments, shipping_and_fulfillment, email_and_messages]
+question_chain_id: dropshipping_branded
+skill_bundle: [abandoned_cart_retention, ecommerce_returns, outbound_shipping_management, paid_ad_campaign_operations]
+automation_triggers:
+  - id: cart_recovery_on_checkout
+    skill: abandoned_cart_retention
+    kind: provider_webhook
+    provider: shopify
+    event_types: [checkouts/update]
+    description: Prepare a cart recovery draft when a checkout is abandoned.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  min_gross_margin_pct: 35
+  min_net_margin_pct: 20
+  inventory_safety_buffer: 10
+  max_supplier_cost_drift_pct: 8
+  max_inventory_sync_lag_minutes: 10
+  refund_approval_threshold_usd: 50
+risk_warnings:
+  - id: inventory_sync_lag
+    severity: high
+    title: Selling stock the supplier no longer has
+    detail: Supplier inventory feeds commonly lag 5-10 minutes, so orders are captured for items that already sold out.
+    mitigation: Hold a safety buffer of at least 10 units and stop selling below it.
+  - id: silent_cost_drift
+    severity: high
+    title: Supplier price and freight hikes erase margin
+    detail: Mid-season product and shipping cost changes are rarely announced and silently push orders below break-even.
+    mitigation: Compare landed cost on every order and alert at 8% drift.
+  - id: chargebacks_from_descriptor
+    severity: high
+    title: Vague descriptors and slow tracking cause chargebacks
+    detail: Customers who do not recognise the statement descriptor or see no tracking open disputes, which cost fees and risk account closure.
+    mitigation: Use a recognisable descriptor with support contact and send tracking within the promised window.
+  - id: card_testing
+    severity: medium
+    title: Card-testing fraud on unguarded checkouts
+    detail: Bots test stolen cards on small checkouts, creating disputes and processor scrutiny.
+    mitigation: Keep 3D Secure automatic and Radar rules enabled.
+compliance_and_tax_notes:
+  global:
+    - You are the seller of record; product safety, labelling and consumer rights duties stay with you.
+    - State realistic delivery times; supplier transit times are part of your promise.
+  us_eu_uk:
+    - US FTC Mail Order Rule applies to promised shipping times and delay notices.
+    - Imports into the EU and UK owe VAT from the first euro or pound; check IOSS and UK VAT rules for low-value consignments.
+    - Products sold to EU consumers need an EU responsible person under the General Product Safety Regulation.
+  india_export:
+    - Imported goods sold in India need importer details and Legal Metrology labelling.
+    - Selling to Indian consumers requires Consumer Protection (E-Commerce) Rules disclosures.
+    - Foreign remittances for cross-border sales should carry e-FIRA records for reconciliation.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: niche_and_margin, title: "Pick a niche and model landed margin after ads and fees"}
+    - {id: connect_store, title: "Connect the Shopify store", setup_area: web_and_storefront}
+    - {id: supplier_shortlist, title: "Shortlist suppliers and request test orders", setup_area: shipping_and_fulfillment}
+  day_4_10:
+    - {id: test_orders, title: "Time test orders end to end and inspect quality"}
+    - {id: fraud_controls, title: "Enable 3D Secure and Radar, set the statement descriptor", setup_area: receive_payments}
+    - {id: delay_notices, title: "Draft shipping-delay notices", setup_area: email_and_messages}
+  day_11_20:
+    - {id: product_pages, title: "Stage product drafts with verified supplier sources"}
+    - {id: buffer_rules, title: "Set the stock safety buffer and cost-drift alert"}
+    - {id: ad_test_plan, title: "Plan a capped ad test", skill: paid_ad_campaign_operations}
+  day_21_30:
+    - {id: launch, title: "Launch and monitor margin per order"}
+    - {id: cart_recovery_shadow, title: "Review cart recovery drafts in shadow mode", skill: abandoned_cart_retention}
+    - {id: shipping_review, title: "Review shipping exceptions", skill: outbound_shipping_management}

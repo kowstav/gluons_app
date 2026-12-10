@@ -1,0 +1,95 @@
+# Newsletter-first media business with paid tiers and sponsorships.
+id: paid_newsletter_media
+version: 1.0.0
+display_name: Paid Newsletter & Niche Media
+tagline: Build a niche newsletter that earns from paid tiers and sponsors, with every send and sponsor invoice behind your approval.
+category: creator
+business_model: digital_knowledge
+audience: [b2c, b2b]
+inventory_profile: none
+fulfillment_risk: low
+capital_tier_usd:
+  min: 0
+  recommended: 400
+  breakdown:
+    - {item: "Newsletter platform paid plan for three months", cost_usd: 150}
+    - {item: "Domain and email authentication", cost_usd: 30}
+    - {item: "Cross-promotion and referral rewards", cost_usd: 170}
+    - {item: "Design assets", cost_usd: 50}
+time_to_first_revenue_days: {min: 30, typical: 90}
+weekly_hours_min: 8
+fulfillment_mode: digital
+skill_affinities:
+  - {skill: writing, weight: 3}
+  - {skill: community, weight: 2}
+  - {skill: sales_outreach, weight: 2}
+interest_tags: [newsletter, media, writing, journalism, sponsorships, niche content, substack]
+disqualifiers:
+  - id: no_writing_strength
+    when: {field: strengths, op: not_contains, value: writing}
+    effect: warn
+    message: A newsletter depends on consistent writing; plan for an editor or co-writer.
+recommended_providers:
+  email_and_messages: {primary: beehiiv, alternatives: [ghost, klaviyo], why: "Paid tiers, referrals and an ad network; Ghost if you want to own the site."}
+  receive_payments: {primary: stripe, alternatives: [paddle, razorpay], why: "Paid tiers and sponsor invoices."}
+required_setup_areas: [email_and_messages, receive_payments]
+question_chain_id: paid_newsletter_media
+skill_bundle: [website_organic_growth, social_media_operations, lead_research_and_outreach]
+automation_triggers:
+  - id: weekly_sponsor_prospecting
+    skill: lead_research_and_outreach
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly sponsor prospect research and outreach drafts; nothing is sent without approval.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  refund_approval_threshold_usd: 50
+  dunning_grace_days: 7
+risk_warnings:
+  - id: paid_ads_before_trust
+    severity: high
+    title: Buying subscribers before building trust
+    detail: Cold paid acquisition rarely converts to paid tiers; newsletter-first trust flywheels convert better.
+    mitigation: Grow through referrals, cross-promotions and search before paid acquisition.
+  - id: unapproved_sends
+    severity: high
+    title: Automated sends without editorial approval
+    detail: A wrong or unapproved send cannot be recalled and can break sponsor terms.
+    mitigation: Keep every send and publication behind an owner approval gate.
+  - id: sponsor_invoice_leakage
+    severity: medium
+    title: Unbilled sponsor placements
+    detail: Placements run before invoices are issued or paid.
+    mitigation: Track each placement against an issued, paid invoice.
+  - id: deliverability
+    severity: medium
+    title: Mail landing in spam
+    detail: Sending without SPF, DKIM and DMARC damages deliverability.
+    mitigation: Authenticate the sending domain before the first send.
+compliance_and_tax_notes:
+  global:
+    - Mark sponsored content clearly as advertising.
+    - Collect explicit consent and include an unsubscribe link in every send.
+  us_eu_uk:
+    - US FTC endorsement guides require clear sponsorship disclosure; CAN-SPAM requires a physical address and opt-out.
+    - EU and UK GDPR and PECR require consent for marketing email and a lawful basis for analytics.
+  india_export:
+    - Sponsorship income from foreign brands is an export of services; keep GST LUT and e-FIRA records.
+    - The Digital Personal Data Protection Act, 2023 governs subscriber data processing.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: niche_and_cadence, title: "Choose the niche, promise and cadence"}
+    - {id: connect_newsletter, title: "Connect the newsletter platform", setup_area: email_and_messages}
+    - {id: authenticate_domain, title: "Authenticate the sending domain"}
+  day_4_10:
+    - {id: first_issues, title: "Draft the first three issues for approval"}
+    - {id: lead_magnet, title: "Create a lead magnet"}
+    - {id: paid_tier_plan, title: "Design the paid tier", setup_area: receive_payments}
+  day_11_20:
+    - {id: referral_program, title: "Set up referrals and cross-promotions"}
+    - {id: search_content, title: "Plan evergreen search articles", skill: website_organic_growth}
+    - {id: social_snippets, title: "Draft social snippets", skill: social_media_operations}
+  day_21_30:
+    - {id: sponsor_kit, title: "Build a sponsor kit with audience numbers you measured"}
+    - {id: sponsor_outreach, title: "Prepare sponsor outreach drafts", skill: lead_research_and_outreach}
+    - {id: paid_launch, title: "Open the paid tier"}

@@ -1,0 +1,104 @@
+# Print-on-demand apparel and merch. Seasonal cutoffs and custom-goods return wording matter most.
+id: print_on_demand_merch
+version: 1.0.0
+display_name: Print-on-Demand Merch & Apparel
+tagline: Sell your designs on apparel and goods printed only when ordered, with sample checks, seasonal cutoffs and lawful custom-goods returns.
+category: creator
+business_model: physical_goods
+audience: [b2c]
+inventory_profile: pod_or_dropship
+fulfillment_risk: medium
+capital_tier_usd:
+  min: 150
+  recommended: 700
+  breakdown:
+    - {item: "Physical samples of each blank and print", cost_usd: 150}
+    - {item: "Storefront or marketplace fees for three months", cost_usd: 150}
+    - {item: "Mockups and design tools", cost_usd: 100}
+    - {item: "Launch promotion", cost_usd: 250}
+    - {item: "Contingency for reprints", cost_usd: 50}
+time_to_first_revenue_days: {min: 7, typical: 30}
+weekly_hours_min: 8
+fulfillment_mode: pod
+skill_affinities:
+  - {skill: design, weight: 3}
+  - {skill: visual_craft, weight: 3}
+  - {skill: community, weight: 2}
+  - {skill: writing, weight: 1}
+interest_tags: [print on demand, merch, t-shirts, art, illustration, etsy, apparel, creator]
+disqualifiers:
+  - id: no_design_skill
+    when: {all: [{field: strengths, op: not_contains, value: design}, {field: strengths, op: not_contains, value: visual_craft}]}
+    effect: warn
+    message: Print-on-demand competes on design. Without design strength, budget for commissioned artwork.
+recommended_providers:
+  shipping_and_fulfillment: {primary: printful, alternatives: [printify], why: "Printing, packing and shipping per order; Gluons checks blank availability and cost drift first."}
+  web_and_storefront: {primary: shopify, why: "Your own storefront; pair with Etsy for marketplace discovery."}
+  marketplaces: {primary: etsy, alternatives: [shopify], why: "Built-in buyer traffic for design-led products."}
+  receive_payments: {primary: stripe, alternatives: [razorpay], why: "Storefront payments; marketplace sales settle through the marketplace."}
+required_setup_areas: [shipping_and_fulfillment, web_and_storefront, receive_payments]
+question_chain_id: print_on_demand_merch
+skill_bundle: [ecommerce_returns, social_media_operations, outbound_shipping_management]
+automation_triggers:
+  - id: weekly_social_drafts
+    skill: social_media_operations
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly design-post drafts for review; nothing is posted without approval.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  min_gross_margin_pct: 30
+  moq_sample_required: true
+  max_supplier_cost_drift_pct: 8
+  seasonal_cutoff_month_day: "11-30"
+  refund_approval_threshold_usd: 40
+risk_warnings:
+  - id: peak_season_delays
+    severity: high
+    title: November-December fulfilment slowdowns
+    detail: Print providers slow down in peak season; late holiday orders turn into chargebacks.
+    mitigation: Publish a holiday order cutoff and pause gift-dated promises after it.
+  - id: blank_swaps
+    severity: medium
+    title: Blank changes and price rises without notice
+    detail: Providers discontinue or reprice blanks, changing quality or margin on live listings.
+    mitigation: Check blank availability and cost before publishing and on a schedule.
+  - id: all_sales_final
+    severity: high
+    title: "\"All sales final\" copy loses disputes"
+    detail: A bare no-returns line does not override consumer law and weakens your position in disputes.
+    mitigation: Cite the custom-goods exemption (EU Art. 16(c), UK Consumer Contracts Regulations) and keep fault replacement rights.
+  - id: unseen_print_quality
+    severity: medium
+    title: Selling prints you have not seen
+    detail: Colour shifts and placement errors only show on a physical sample.
+    mitigation: Order a sample of every new design and blank before listing.
+compliance_and_tax_notes:
+  global:
+    - Use only artwork you own or have licensed; trademarked phrases and characters cause takedowns.
+    - Faulty or misprinted items must still be replaced or refunded.
+  us_eu_uk:
+    - EU Consumer Rights Directive Art. 16(c) exempts goods made to the consumer's specifications or clearly personalised from the withdrawal right.
+    - UK Consumer Contracts Regulations 2013 contain the equivalent personalised-goods exemption; Consumer Rights Act remedies for faulty goods remain.
+    - Standard, non-personalised designs keep the normal 14-day EU/UK withdrawal right.
+  india_export:
+    - Register for GST where required and include it in marketplace pricing.
+    - Export sales through marketplaces need e-FIRA records for foreign remittances.
+    - Follow the Consumer Protection (E-Commerce) Rules for seller disclosures.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: design_set, title: "Prepare 5-10 designs and pick blanks"}
+    - {id: connect_print_partner, title: "Connect the print partner", setup_area: shipping_and_fulfillment}
+    - {id: order_samples, title: "Order physical samples of each design"}
+  day_4_10:
+    - {id: return_policy, title: "Publish a custom-goods returns policy that keeps fault rights"}
+    - {id: connect_store, title: "Connect the storefront or marketplace", setup_area: web_and_storefront}
+    - {id: mockups, title: "Create mockups from approved samples"}
+  day_11_20:
+    - {id: publish_listings, title: "Publish listings after sample approval"}
+    - {id: holiday_cutoff, title: "Set the seasonal order cutoff"}
+    - {id: social_plan, title: "Plan design posts for review", skill: social_media_operations}
+  day_21_30:
+    - {id: review_costs, title: "Re-check blank costs against margin"}
+    - {id: returns_shadow, title: "Review returns handling in shadow mode", skill: ecommerce_returns}
+    - {id: shipping_exceptions, title: "Review shipping exceptions", skill: outbound_shipping_management}

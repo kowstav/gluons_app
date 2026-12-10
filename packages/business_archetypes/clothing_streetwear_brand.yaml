@@ -1,0 +1,118 @@
+# Small-batch clothing capsule. The sample gate and reserve guard come from repeated founder failures.
+id: clothing_streetwear_brand
+version: 1.0.0
+display_name: Clothing & Streetwear Capsule Brand
+tagline: Launch a 3-5 piece capsule from a proper tech pack and an approved sample, sold through your own store with exchange-first returns.
+category: commerce
+business_model: physical_goods
+audience: [b2c]
+inventory_profile: bulk_inventory
+fulfillment_risk: high
+capital_tier_usd:
+  min: 2500
+  recommended: 6000
+  breakdown:
+    - {item: "Tech packs and pattern grading", cost_usd: 600}
+    - {item: "Physical samples and revisions", cost_usd: 700}
+    - {item: "First production run at minimum order quantities", cost_usd: 3000}
+    - {item: "Photography and lookbook", cost_usd: 500}
+    - {item: "Storefront, apps and email for three months", cost_usd: 350}
+    - {item: "Launch content and ads test", cost_usd: 600}
+    - {item: "Packaging, labels and contingency", cost_usd: 250}
+time_to_first_revenue_days: {min: 30, typical: 75}
+weekly_hours_min: 20
+fulfillment_mode: batch_manufacturing
+skill_affinities:
+  - {skill: design, weight: 3}
+  - {skill: visual_craft, weight: 3}
+  - {skill: community, weight: 2}
+  - {skill: operations, weight: 2}
+interest_tags: [fashion, clothing, streetwear, apparel, capsule, hoodies, t-shirts]
+disqualifiers:
+  - id: preorder_without_reserve_cash
+    when: {all: [{field: capital_max_usd, op: lte, value: 1000}, {field: inventory_appetite, op: eq, value: bulk_inventory}]}
+    effect: warn
+    message: "Pre-order drops can trigger rolling payout reserves. Operators report holds of 25% or more; keep a cash bridge for production."
+  - id: india_stripe_direct
+    when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
+    effect: warn
+    message: Stripe India accounts are invite-only. Plan on Razorpay for Indian customers.
+    reroute_providers: [razorpay]
+recommended_providers:
+  web_and_storefront: {primary: shopify, why: "Variants, size charts and drops are well supported; Gluons stages drafts before publication."}
+  receive_payments: {primary: stripe, alternatives: [razorpay], why: "Pre-notify risk teams before a pre-order drop to avoid surprise reserves."}
+  email_and_messages: {primary: klaviyo, alternatives: [whatsapp_business], why: "Drop announcements and restock alerts to an owned list."}
+  shipping_and_fulfillment: {primary: shippo, alternatives: [shiprocket, printful], also_uses: [loop_returns], why: "Labels for in-stock drops; Loop turns size issues into exchanges instead of refunds."}
+required_setup_areas: [web_and_storefront, receive_payments, email_and_messages, shipping_and_fulfillment]
+question_chain_id: clothing_streetwear_brand
+skill_bundle: [inventory_reorder, ecommerce_returns, social_media_operations, outbound_shipping_management]
+automation_triggers:
+  - id: weekly_size_run_review
+    skill: inventory_reorder
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly size-run stock review that drafts restocks per size and colourway.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  min_gross_margin_pct: 60
+  min_net_margin_pct: 15
+  moq_sample_required: true
+  reserve_buffer_pct: 25
+  inventory_safety_buffer: 3
+  refund_approval_threshold_usd: 75
+  max_launch_skus: 5
+risk_warnings:
+  - id: no_sample_before_moq
+    severity: high
+    title: Paying minimum order quantities before approving a sample
+    detail: Factories commonly require 30-50 pieces per colourway. Skipping a physical sample locks cash into fit, fabric or print defects.
+    mitigation: Approve a physical sample against the tech pack before any bulk purchase order is released.
+  - id: preorder_reserves
+    severity: high
+    title: Pre-order drops trigger payout reserves
+    detail: Payment providers may hold 25% or more of pre-order revenue until goods ship, starving production cash.
+    mitigation: Notify the payment provider's risk team in advance with supplier timelines, or keep a 25-30% cash buffer.
+  - id: too_many_skus
+    severity: high
+    title: Launching 10+ SKUs before validating demand
+    detail: Every style multiplies sizes and colourways; small brands run out of cash before learning what sells.
+    mitigation: Start with a 3-5 piece capsule and expand from sell-through.
+  - id: vague_sizing
+    severity: medium
+    title: Letter sizing without measurements
+    detail: Boxy and oversized fits cause high returns when customers only see S/M/L.
+    mitigation: Publish a laid-flat measurement chart for each style.
+  - id: incomplete_tech_pack
+    severity: medium
+    title: Incomplete tech packs
+    detail: Missing GSM, Pantone references, stitch and print placement or grading rules lead to inconsistent production.
+    mitigation: Validate the tech pack fields before requesting quotes.
+compliance_and_tax_notes:
+  global:
+    - Care and fibre-content labels are required in most markets; confirm the destination's textile labelling rules.
+    - Publish refund, exchange and shipping policies before the first drop.
+  us_eu_uk:
+    - US FTC Textile and Wool Act rules require fibre content, country of origin and manufacturer identity on labels.
+    - EU Textile Regulation 1007/2011 requires fibre composition labelling.
+    - EU and UK consumers have a 14-day right to withdraw from distance purchases of standard garments.
+  india_export:
+    - Register for GST before selling interstate or through marketplaces where registration is required.
+    - Garment exports need an IEC, AD Code registration and shipping bills; check RoDTEP eligibility with a customs broker.
+    - Display seller and grievance officer details under the Consumer Protection (E-Commerce) Rules, 2020.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: capsule_plan, title: "Define the 3-5 piece capsule, fits and target margin"}
+    - {id: tech_pack, title: "Complete tech packs with GSM, Pantone, placement and grading"}
+    - {id: connect_store, title: "Connect the Shopify store", setup_area: web_and_storefront}
+  day_4_10:
+    - {id: request_samples, title: "Request physical samples from the chosen maker"}
+    - {id: size_chart, title: "Draft laid-flat size charts from the sample measurements"}
+    - {id: payments_and_risk, title: "Verify payments and plan any pre-order reserve buffer", setup_area: receive_payments}
+  day_11_20:
+    - {id: sample_signoff, title: "Approve or reject the sample before any bulk order"}
+    - {id: exchange_policy, title: "Set an exchange-first returns policy", setup_area: shipping_and_fulfillment}
+    - {id: drop_list, title: "Build the drop announcement list", setup_area: email_and_messages}
+  day_21_30:
+    - {id: bulk_po_review, title: "Review the bulk purchase order against margin and buffer"}
+    - {id: launch_drop, title: "Launch the capsule drop"}
+    - {id: size_run_review, title: "Review size-run stock in shadow mode", skill: inventory_reorder}

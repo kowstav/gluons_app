@@ -1,0 +1,103 @@
+# Multi-channel marketplace seller. Oversells across channels destroy account health, so sync is quantity-only.
+id: multichannel_marketplace
+version: 1.0.0
+display_name: Multi-Channel Marketplace Seller
+tagline: Sell the same stock on Shopify, Etsy, Amazon and TikTok Shop from one source of truth, with quantity-only sync, safety buffers and an automatic stockout pause.
+category: marketplace
+business_model: physical_goods
+audience: [b2c]
+inventory_profile: bulk_inventory
+fulfillment_risk: high
+capital_tier_usd:
+  min: 2000
+  recommended: 5500
+  breakdown:
+    - {item: "Inventory across channels", cost_usd: 3000}
+    - {item: "Marketplace and storefront fees for three months", cost_usd: 600}
+    - {item: "Listing content and photography", cost_usd: 500}
+    - {item: "Barcodes, labels and packaging", cost_usd: 300}
+    - {item: "Advertising tests per channel", cost_usd: 900}
+    - {item: "Returns and contingency", cost_usd: 200}
+time_to_first_revenue_days: {min: 14, typical: 45}
+weekly_hours_min: 25
+fulfillment_mode: multi_channel
+skill_affinities:
+  - {skill: operations, weight: 3}
+  - {skill: writing, weight: 2}
+  - {skill: sales_outreach, weight: 1}
+  - {skill: visual_craft, weight: 1}
+interest_tags: [amazon, etsy, tiktok shop, marketplace, ecommerce, multichannel, reselling]
+disqualifiers:
+  - id: small_budget
+    when: {field: capital_max_usd, op: lte, value: 1000}
+    effect: block
+    message: Stocking several channels at once needs more capital than the selected budget. Start on one channel.
+recommended_providers:
+  marketplaces: {primary: shopify, alternatives: [etsy, amazon_sp_api, tiktok_shop], why: "Shopify as the hub; each marketplace receives quantity-only updates from it."}
+  business_records: {primary: erpnext, alternatives: [notion], why: "One source of truth for stock when the catalog grows."}
+  receive_payments: {primary: stripe, alternatives: [razorpay], why: "Storefront payments; marketplaces settle their own sales."}
+  shipping_and_fulfillment: {primary: shippo, alternatives: [shiprocket], why: "Labels for self-fulfilled channels."}
+required_setup_areas: [marketplaces, business_records, receive_payments, shipping_and_fulfillment]
+question_chain_id: multichannel_marketplace
+skill_bundle: [inventory_reorder, outbound_shipping_management, ecommerce_returns]
+automation_triggers:
+  - id: daily_stock_review
+    skill: inventory_reorder
+    kind: schedule
+    interval_seconds: 86400
+    description: Daily stock review across channels with reorder drafts.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  inventory_safety_buffer: 3
+  max_inventory_sync_lag_minutes: 15
+  min_net_margin_pct: 12
+  refund_approval_threshold_usd: 75
+risk_warnings:
+  - id: cross_channel_oversell
+    severity: high
+    title: Overselling across channels
+    detail: Selling the same unit on two channels damages account health and can suspend TikTok Shop or Amazon accounts.
+    mitigation: Sync quantity only from one source of truth, keep a safety buffer and pause every channel at stockout.
+  - id: listing_overwrites
+    severity: high
+    title: Sync tools overwriting listings
+    detail: Full listing sync can overwrite titles, prices or variants on a marketplace.
+    mitigation: Send quantity-only updates and never push other listing fields automatically.
+  - id: amazon_no_webhooks
+    severity: medium
+    title: Amazon does not send direct webhooks
+    detail: SP-API notifications arrive through SQS or EventBridge, which you must configure in your own AWS account.
+    mitigation: Set up an EventBridge API destination before relying on Amazon events.
+  - id: long_app_reviews
+    severity: medium
+    title: Marketplace app reviews take weeks
+    detail: TikTok Shop and Etsy review third-party apps before production access.
+    mitigation: Start the reviews early and launch channel by channel.
+compliance_and_tax_notes:
+  global:
+    - Each marketplace has its own policies on listings, shipping times and returns; account health depends on them.
+    - Marketplace facilitator rules often make the marketplace collect sales tax, but not on your own storefront.
+  us_eu_uk:
+    - US marketplace facilitator laws make most marketplaces collect sales tax on their sales.
+    - EU and UK marketplaces may be deemed suppliers for VAT on certain imports.
+    - Products sold to EU consumers need an EU responsible person under the General Product Safety Regulation.
+  india_export:
+    - Selling on marketplaces in India requires GST registration and TCS reconciliation.
+    - Exports through Amazon Global Selling need an IEC and shipping bills.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: source_of_truth, title: "Choose the stock source of truth", setup_area: business_records}
+    - {id: connect_hub, title: "Connect the Shopify hub", setup_area: marketplaces}
+    - {id: app_reviews, title: "Start marketplace app reviews"}
+  day_4_10:
+    - {id: buffer_rules, title: "Set safety buffers per SKU and channel"}
+    - {id: listing_map, title: "Map each SKU to its channel listings"}
+    - {id: shipping, title: "Set up labels for self-fulfilled orders", setup_area: shipping_and_fulfillment}
+  day_11_20:
+    - {id: first_channel, title: "Launch the first channel"}
+    - {id: stock_review, title: "Run the daily stock review in shadow mode", skill: inventory_reorder}
+    - {id: stockout_pause, title: "Test the stockout pause in the simulator"}
+  day_21_30:
+    - {id: second_channel, title: "Add the second channel"}
+    - {id: returns_review, title: "Review cross-channel returns", skill: ecommerce_returns}
+    - {id: shipping_review, title: "Review shipping exceptions", skill: outbound_shipping_management}

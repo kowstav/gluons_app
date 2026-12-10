@@ -1,0 +1,106 @@
+# Local food, bakery, tiffin and catering. Structured intent triage enforces slots and advance cutoffs.
+id: local_food_bakery_catering
+version: 1.0.0
+display_name: Local Food, Bakery & Catering
+tagline: Take daily boxes, custom cakes and catering orders from WhatsApp and the web with slot limits, advance cutoffs and allergen checks enforced.
+category: local
+business_model: physical_goods
+audience: [b2c, b2b]
+inventory_profile: local_service
+fulfillment_risk: medium
+capital_tier_usd:
+  min: 400
+  recommended: 2000
+  breakdown:
+    - {item: "Kitchen equipment and utensils", cost_usd: 700}
+    - {item: "Food registration or licence and hygiene training", cost_usd: 200}
+    - {item: "Ingredients and packaging for the first month", cost_usd: 600}
+    - {item: "Ordering, messaging and payment tools", cost_usd: 150}
+    - {item: "Local promotion and tasting samples", cost_usd: 250}
+    - {item: "Delivery and contingency", cost_usd: 100}
+time_to_first_revenue_days: {min: 3, typical: 21}
+weekly_hours_min: 20
+fulfillment_mode: local_dispatch
+skill_affinities:
+  - {skill: cooking_food, weight: 3}
+  - {skill: operations, weight: 2}
+  - {skill: community, weight: 2}
+  - {skill: visual_craft, weight: 1}
+interest_tags: [food, bakery, cakes, catering, tiffin, home kitchen, meal prep, desserts]
+disqualifiers:
+  - id: no_food_skill
+    when: {field: strengths, op: not_contains, value: cooking_food}
+    effect: warn
+    message: Food businesses depend on recipe quality and kitchen skills; consider a partner cook.
+recommended_providers:
+  email_and_messages: {primary: whatsapp_business, alternatives: [twilio_sms], why: "Most local food orders arrive on WhatsApp; structured triage keeps them in slots."}
+  web_and_storefront: {primary: shopify, why: "Pre-orders with pickup or delivery dates and slot limits."}
+  receive_payments: {primary: razorpay, alternatives: [stripe], why: "UPI and cards for advance payment on custom orders."}
+  shipping_and_fulfillment: {primary: shiprocket, alternatives: [local_courier], why: "Hyperlocal delivery partners or your own delivery runs."}
+  business_records: {primary: erpnext, alternatives: [notion], why: "Daily batch capacity and ingredient planning."}
+required_setup_areas: [email_and_messages, receive_payments, shipping_and_fulfillment]
+question_chain_id: local_food_bakery_catering
+skill_bundle: [restaurant_inventory_planning, multichannel_order_entry, restaurant_voice_ordering]
+automation_triggers:
+  - id: daily_ingredient_plan
+    skill: restaurant_inventory_planning
+    kind: schedule
+    interval_seconds: 86400
+    description: Daily ingredient shortfall plan from confirmed orders; purchases stay with you.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  advance_cutoff_hours: 18
+  daily_capacity_required: true
+  deposit_pct_min: 30
+  deposit_pct_max: 100
+  refund_approval_threshold_usd: 50
+risk_warnings:
+  - id: unstructured_chat_orders
+    severity: high
+    title: Chat orders scramble the kitchen
+    detail: Free-form WhatsApp messages mix daily boxes, cake orders and catering enquiries, causing missed and double-booked orders.
+    mitigation: Classify every message by intent and enforce daily slot limits and cutoffs.
+  - id: allergen_misses
+    severity: high
+    title: Allergen requests lost in conversation
+    detail: Allergy notes buried in chats lead to unsafe orders.
+    mitigation: Flag allergen keywords for a person to confirm before accepting the order.
+  - id: late_custom_orders
+    severity: medium
+    title: Custom orders after the cutoff
+    detail: Accepting cakes or catering too late overloads the kitchen and causes failures.
+    mitigation: Enforce an advance cutoff such as 18:00 the day before.
+  - id: unpaid_custom_orders
+    severity: medium
+    title: Custom orders without advance payment
+    detail: Cancelled custom cakes waste ingredients and time.
+    mitigation: Take an advance payment before confirming custom work.
+compliance_and_tax_notes:
+  global:
+    - Register or license the kitchen with the local food authority before selling.
+    - Declare allergens for every product and keep ingredient records.
+  us_eu_uk:
+    - US cottage food laws vary by state and limit which foods a home kitchen may sell.
+    - UK businesses must register with the local authority 28 days before trading and follow Natasha's Law labelling for pre-packed food.
+    - EU Regulation 1169/2011 requires allergen information for prepacked and non-prepacked food.
+  india_export:
+    - FSSAI registration or a licence is mandatory before selling food, including from a home kitchen.
+    - Display the FSSAI number on packaging and online listings.
+    - Register for GST when turnover crosses the threshold; restaurant services have specific GST rates.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: food_registration, title: "Confirm food registration or licence"}
+    - {id: menu_and_capacity, title: "Set the menu, daily capacity and cutoffs"}
+    - {id: whatsapp, title: "Connect WhatsApp Business", setup_area: email_and_messages}
+  day_4_10:
+    - {id: advance_payments, title: "Set up advance payments", setup_area: receive_payments}
+    - {id: allergen_list, title: "Write allergen information for every item"}
+    - {id: delivery, title: "Choose hyperlocal delivery or self-delivery", setup_area: shipping_and_fulfillment}
+  day_11_20:
+    - {id: order_intake_shadow, title: "Run order intake in shadow mode", skill: multichannel_order_entry}
+    - {id: ingredient_plan, title: "Plan ingredients from confirmed orders", skill: restaurant_inventory_planning}
+    - {id: tasting, title: "Run a tasting for local customers"}
+  day_21_30:
+    - {id: phone_orders, title: "Review phone ordering scripts", skill: restaurant_voice_ordering}
+    - {id: corporate_menu, title: "Prepare a corporate catering menu"}
+    - {id: review_capacity, title: "Review capacity against demand"}

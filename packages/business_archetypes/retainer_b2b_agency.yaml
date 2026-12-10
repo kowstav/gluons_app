@@ -1,0 +1,100 @@
+# Monthly retainer agency. Churn comes from silent automation failures, so health alerts and ROI digests are built in.
+id: retainer_b2b_agency
+version: 1.0.0
+display_name: B2B Retainer & Automation Agency
+tagline: Run monthly retainers for business clients with health alerts on every workflow you operate and a monthly ROI digest that keeps clients renewing.
+category: service
+business_model: services_agency
+audience: [b2b]
+inventory_profile: none
+fulfillment_risk: medium
+capital_tier_usd:
+  min: 100
+  recommended: 800
+  breakdown:
+    - {item: "Booking, billing and contract tools", cost_usd: 150}
+    - {item: "CRM and delivery workspace", cost_usd: 100}
+    - {item: "Monitoring and alerting", cost_usd: 50}
+    - {item: "Website, case studies and domain", cost_usd: 200}
+    - {item: "Outbound prospecting tools", cost_usd: 300}
+time_to_first_revenue_days: {min: 14, typical: 45}
+weekly_hours_min: 20
+fulfillment_mode: retainer_service
+skill_affinities:
+  - {skill: sales_outreach, weight: 3}
+  - {skill: operations, weight: 3}
+  - {skill: coding, weight: 2}
+  - {skill: writing, weight: 1}
+interest_tags: [agency, automation, marketing agency, b2b, retainer, consulting, operations]
+disqualifiers:
+  - id: consumer_only_audience
+    when: {field: audience, op: eq, value: b2c}
+    effect: block
+    message: Retainers are bought by businesses. Consider a productized service for consumers instead.
+recommended_providers:
+  bookings_and_scheduling: {primary: calcom, why: "Discovery calls and monthly reviews booked from one link."}
+  receive_payments: {primary: stripe, alternatives: [razorpay], why: "Recurring retainer billing with invoices and failed-payment retries."}
+  business_records: {primary: notion, why: "Below roughly $15k-$20k a month, a Notion CRM plus Stripe as the billing record beats a heavy CRM."}
+  alerts_and_escalations: {primary: slack, alternatives: [telegram], why: "Workflow health alerts reach you before the client notices."}
+required_setup_areas: [bookings_and_scheduling, receive_payments, business_records, alerts_and_escalations]
+question_chain_id: retainer_b2b_agency
+skill_bundle: [lead_research_and_outreach, crm_reactivation_and_hygiene, workflow_discovery]
+automation_triggers:
+  - id: weekly_prospect_research
+    skill: lead_research_and_outreach
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly prospect research and outreach drafts; nothing is sent without approval.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  refund_approval_threshold_usd: 500
+  dunning_grace_days: 7
+  speed_to_lead_minutes: 60
+risk_warnings:
+  - id: month_three_churn
+    severity: high
+    title: Clients leave in month three
+    detail: When automations fail silently and value is never reported, clients cancel after the first quarter.
+    mitigation: Alert on every workflow failure and send a monthly ROI digest with measured outcomes.
+  - id: autonomous_loops
+    severity: high
+    title: Open-ended agent loops in client work
+    detail: Unbounded autonomous agents behave unpredictably in client-facing work.
+    mitigation: Use deterministic state machines with explicit approval steps for client-facing actions.
+  - id: crm_bloat
+    severity: medium
+    title: Heavy CRM before product-market fit
+    detail: Enterprise CRMs cost time and money that a small agency does not recover.
+    mitigation: Keep a light CRM with Stripe as the billing source of truth until revenue justifies more.
+  - id: scope_without_contract
+    severity: medium
+    title: Retainers without a written scope
+    detail: Unclear inclusions lead to disputes and unpaid work.
+    mitigation: Keep the scope, deliverables and notice period in the signed agreement.
+compliance_and_tax_notes:
+  global:
+    - Put scope, deliverables, notice period and data handling in the client agreement.
+    - Client data you process needs a data processing agreement.
+  us_eu_uk:
+    - B2B services to EU businesses are usually reverse-charged; record each client's VAT number.
+    - EU and UK GDPR apply when you process client customer data; act as a processor under written terms.
+  india_export:
+    - Service exports need GST registration and an annual LUT to invoice foreign clients without IGST.
+    - Keep e-FIRA records for each foreign retainer payment.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: niche_offer, title: "Choose the niche and retainer tiers"}
+    - {id: booking, title: "Set up discovery-call booking", setup_area: bookings_and_scheduling}
+    - {id: billing, title: "Set up retainer billing", setup_area: receive_payments}
+  day_4_10:
+    - {id: crm, title: "Set up the CRM and scope templates", setup_area: business_records}
+    - {id: health_alerts, title: "Route workflow health alerts", setup_area: alerts_and_escalations}
+    - {id: discovery_kit, title: "Prepare a workflow discovery kit", skill: workflow_discovery}
+  day_11_20:
+    - {id: prospecting, title: "Research the first prospects", skill: lead_research_and_outreach}
+    - {id: case_study, title: "Write a case study with measured results"}
+    - {id: outreach, title: "Approve outreach before sending"}
+  day_21_30:
+    - {id: first_retainer, title: "Start the first retainer"}
+    - {id: roi_digest, title: "Draft the first monthly ROI digest from measured data"}
+    - {id: crm_hygiene, title: "Clean the pipeline", skill: crm_reactivation_and_hygiene}

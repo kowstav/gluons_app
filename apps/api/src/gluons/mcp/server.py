@@ -16,6 +16,8 @@ from pydantic import EmailStr, Field
 
 from gluons import alert_routing, approvals, assistant_guides, billing, setup_guidance, setup_sessions, tasks
 from gluons.api.deps import idempotent
+from gluons.archetypes import recommender
+from gluons.archetypes import service as archetype_service
 from gluons.authz import Principal
 from gluons.config import get_settings
 from gluons.core import GluonsError, canonical_json, fingerprint
@@ -115,6 +117,33 @@ def create_server() -> MCPServer:
     def start_workflow_setup(intent: setup_guidance.GuidedIntent, idempotency_key: Key) -> dict[str, Any]:
         """Start guided questions for a new business or an existing workflow. No actions are authorized."""
         return _call(lambda p: setup_sessions.start_guided(p, intent, idempotency_key))
+
+    @server.tool(annotations={"readOnlyHint": True})
+    def list_business_archetypes() -> dict[str, Any]:
+        """List the business archetypes Gluons can plan, with capital, time to first revenue and primary stack."""
+        return _call(archetype_service.list_archetypes)
+
+    @server.tool(annotations={"readOnlyHint": True})
+    def recommend_businesses(
+        capital_band: recommender.CapitalBand, weekly_hours: recommender.HoursBand,
+        country: Annotated[str, Field(pattern=r"^[A-Za-z]{2}$")], target_market: recommender.TargetMarket = "domestic",
+        audience: recommender.AudiencePreference = "both",
+        strengths: Annotated[list[str], Field(max_length=8)] | None = None,
+        business_model_preference: recommender.ModelPreference = "open",
+        inventory_appetite: recommender.InventoryAppetite = "none",
+        payment_preference: recommender.PaymentPreference = "undecided",
+        interest_tags: Annotated[list[str], Field(max_length=10)] | None = None,
+    ) -> dict[str, Any]:
+        """Rank archetypes for owner-stated preferences with deterministic, published weights.
+
+        Prefer start_business_discovery for new owners so questions come from the server in order.
+        Scores rank options for discussion; they are not revenue predictions.
+        """
+        profile = {"capital_band": capital_band, "weekly_hours": weekly_hours, "country": country, "target_market": target_market,
+                   "audience": audience, "strengths": strengths or [], "business_model_preference": business_model_preference,
+                   "inventory_appetite": inventory_appetite, "payment_preference": payment_preference,
+                   "interest_tags": interest_tags or []}
+        return _call(lambda p: archetype_service.recommend_for(p, profile))
 
     @server.tool(annotations={"readOnlyHint": True})
     def list_workflow_setups() -> dict[str, Any]:

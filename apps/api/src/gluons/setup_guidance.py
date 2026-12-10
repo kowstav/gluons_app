@@ -30,12 +30,22 @@ SETUP_AREAS = {
     "documents_and_data": ("Documents and data", "Choose approved files or storage, access scope and permitted sharing."),
     "shipping_and_fulfillment": ("Shipping and fulfillment", "Choose the fulfillment system and the evidence that confirms dispatch or delivery."),
     "team_access": ("Team access", "Identify who may act, review exceptions and grant or revoke access."),
+    "bookings_and_scheduling": ("Bookings and scheduling", "Choose the booking calendar, event types and how deposits or intake are collected."),
+    "courses_and_community": ("Courses and community", "Choose the course or community platform and how access is granted and revoked."),
+    "marketplaces": ("Marketplaces", "Choose the sales channels, the source of truth for stock and the safety buffer for every channel."),
 }
+# Providers an owner can connect for each area. `providers.catalog` also lists tools that are
+# recommendation-only; they never appear here because Gluons cannot hold a connection to them.
 SETUP_AREA_PROVIDERS: dict[str, tuple[str, ...]] = {
-    "email_and_messages": ("gmail", "whatsapp_business"),
+    "email_and_messages": ("gmail", "whatsapp_business", "klaviyo", "beehiiv", "ghost"),
     "phone_calls": ("elevenlabs",),
-    "web_and_storefront": ("shopify",),
+    "receive_payments": ("stripe", "paddle", "lemon_squeezy", "razorpay"),
+    "web_and_storefront": ("shopify", "ghost"),
     "business_records": ("erpnext",),
+    "shipping_and_fulfillment": ("printful", "printify", "cjdropshipping", "loop_returns", "shiprocket", "shippo"),
+    "bookings_and_scheduling": ("calcom",),
+    "courses_and_community": ("teachable", "circle", "skool_manual_bridge"),
+    "marketplaces": ("shopify", "etsy", "tiktok_shop", "amazon_sp_api"),
 }
 
 

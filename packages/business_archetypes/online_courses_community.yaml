@@ -1,0 +1,100 @@
+# Cohort or self-paced course with a paid community. Refund-triggered access revocation is mandatory.
+id: online_courses_community
+version: 1.0.0
+display_name: Online Course & Paid Community
+tagline: Teach what you know as a cohort or self-paced course with a paid community, where refunds automatically remove access.
+category: creator
+business_model: digital_knowledge
+audience: [b2c, b2b]
+inventory_profile: none
+fulfillment_risk: low
+capital_tier_usd:
+  min: 100
+  recommended: 600
+  breakdown:
+    - {item: "Course or community platform for three months", cost_usd: 250}
+    - {item: "Recording kit and editing", cost_usd: 150}
+    - {item: "Email platform", cost_usd: 60}
+    - {item: "Launch promotion", cost_usd: 140}
+time_to_first_revenue_days: {min: 14, typical: 45}
+weekly_hours_min: 10
+fulfillment_mode: digital
+skill_affinities:
+  - {skill: writing, weight: 3}
+  - {skill: community, weight: 3}
+  - {skill: sales_outreach, weight: 2}
+  - {skill: design, weight: 1}
+interest_tags: [courses, teaching, coaching, community, education, cohort, membership]
+disqualifiers:
+  - id: india_stripe_direct
+    when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
+    effect: warn
+    message: Stripe India accounts are invite-only. Use Lemon Squeezy or Paddle for global learners, or Razorpay at home.
+    reroute_providers: [lemon_squeezy]
+recommended_providers:
+  courses_and_community: {primary: teachable, alternatives: [circle, skool_manual_bridge], why: "Teachable and Circle expose APIs Gluons can read back; Skool has no public API and works only through a Zapier bridge."}
+  receive_payments: {primary: stripe, alternatives: [lemon_squeezy, paddle, razorpay], why: "A merchant of record removes global VAT/GST collection for international learners."}
+  email_and_messages: {primary: klaviyo, alternatives: [beehiiv, resend], why: "Launch sequences and onboarding emails to an owned list."}
+required_setup_areas: [courses_and_community, receive_payments, email_and_messages]
+question_chain_id: online_courses_community
+skill_bundle: [lead_research_and_outreach, social_media_operations, website_organic_growth]
+automation_triggers:
+  - id: weekly_content_drafts
+    skill: social_media_operations
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly teaching-post drafts for review; nothing is posted without approval.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  access_revocation_readback_required: true
+  refund_approval_threshold_usd: 200
+  ttv_target_minutes: 10
+risk_warnings:
+  - id: refund_keeps_access
+    severity: high
+    title: Refunds and chargebacks leave access active
+    detail: In multi-tool stacks, a refund often never reaches the course platform, so refunded learners keep the content.
+    mitigation: Revoke access from the payment webhook and confirm the platform shows the learner as removed.
+  - id: zap_drift
+    severity: high
+    title: Zapier chains break silently
+    detail: Form to payment to course to chat stacks fail without alerts when a webhook schema changes.
+    mitigation: Prefer direct webhooks and monitor every hop for missing events.
+  - id: skool_no_api
+    severity: medium
+    title: Skool has no public developer API
+    detail: Enrollment and removal cannot be automated directly; only a Pro-plan Zapier bridge or email receipts can feed Gluons.
+    mitigation: Choose Teachable or Circle, or accept manual removal with Gluons alerts from the bridge.
+  - id: no_audience_before_launch
+    severity: medium
+    title: Building the course before the audience
+    detail: Courses launched without a list or a validated promise rarely sell.
+    mitigation: Pre-sell a cohort to a waitlist before recording everything.
+compliance_and_tax_notes:
+  global:
+    - Digital services sold abroad create VAT/GST duties in the buyer's country unless a merchant of record sells for you.
+    - Publish a clear refund window and what happens to access after a refund.
+  us_eu_uk:
+    - EU and UK buyers lose the 14-day withdrawal right for digital content only after express consent and acknowledgement at checkout.
+    - Subscription memberships should follow automatic-renewal disclosure and easy-cancellation laws such as California's.
+  india_export:
+    - Education and digital services exports need GST registration and an annual LUT to export without IGST.
+    - Keep e-FIRA records for foreign learner payments.
+    - Indian learners paying in INR attract GST at the applicable rate.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: promise_and_outline, title: "Write the course promise and module outline"}
+    - {id: choose_platform, title: "Choose the course or community platform", setup_area: courses_and_community}
+    - {id: waitlist, title: "Open a waitlist", setup_area: email_and_messages}
+  day_4_10:
+    - {id: payments, title: "Set up payments and tax handling", setup_area: receive_payments}
+    - {id: refund_revocation, title: "Connect refund events to access removal"}
+    - {id: content_plan, title: "Plan teaching posts", skill: social_media_operations}
+  day_11_20:
+    - {id: record_first_module, title: "Record the first module"}
+    - {id: presell, title: "Pre-sell the first cohort"}
+    - {id: outreach, title: "Prepare partner outreach drafts", skill: lead_research_and_outreach}
+  day_21_30:
+    - {id: run_cohort, title: "Run the first cohort or open self-paced access"}
+    - {id: test_revocation, title: "Test refund-to-revocation in the simulator"}
+    - {id: seo_plan, title: "Plan evergreen search content", skill: website_organic_growth}

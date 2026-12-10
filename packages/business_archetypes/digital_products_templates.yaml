@@ -1,0 +1,92 @@
+# Templates, kits and downloads sold through a merchant of record with license keys.
+id: digital_products_templates
+version: 1.0.0
+display_name: Digital Products, Templates & Downloads
+tagline: Sell Notion or Figma templates, code kits and ebooks through a merchant of record, with license keys revoked automatically on refunds.
+category: creator
+business_model: digital_knowledge
+audience: [b2c, b2b]
+inventory_profile: none
+fulfillment_risk: low
+capital_tier_usd:
+  min: 50
+  recommended: 300
+  breakdown:
+    - {item: "Design or development tools", cost_usd: 100}
+    - {item: "Landing page and domain", cost_usd: 50}
+    - {item: "Newsletter for launch", cost_usd: 50}
+    - {item: "Launch promotion", cost_usd: 100}
+time_to_first_revenue_days: {min: 3, typical: 21}
+weekly_hours_min: 6
+fulfillment_mode: digital
+skill_affinities:
+  - {skill: design, weight: 3}
+  - {skill: coding, weight: 2}
+  - {skill: writing, weight: 2}
+  - {skill: community, weight: 1}
+interest_tags: [templates, notion, figma, ui kit, ebooks, digital products, downloads, code]
+disqualifiers:
+  - id: india_stripe_direct
+    when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
+    effect: warn
+    message: Stripe India accounts are invite-only. A merchant of record pays out as a single export remittance.
+    reroute_providers: [lemon_squeezy]
+recommended_providers:
+  receive_payments: {primary: lemon_squeezy, alternatives: [paddle, stripe], why: "Merchant of record handles global tax, delivers files and issues license keys."}
+  email_and_messages: {primary: beehiiv, alternatives: [klaviyo, resend], why: "A newsletter is the cheapest launch channel for digital products."}
+required_setup_areas: [receive_payments, email_and_messages]
+question_chain_id: digital_products_templates
+skill_bundle: [social_media_operations, website_organic_growth, lead_research_and_outreach]
+automation_triggers:
+  - id: weekly_launch_drafts
+    skill: social_media_operations
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly product showcase drafts for review; nothing is posted without approval.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  access_revocation_readback_required: true
+  refund_approval_threshold_usd: 100
+risk_warnings:
+  - id: license_survives_refund
+    severity: high
+    title: License keys stay active after refunds
+    detail: Without webhook-triggered revocation, refunded or charged-back buyers keep working keys.
+    mitigation: Deactivate the key from the refund webhook and read back its status.
+  - id: global_tax_exposure
+    severity: high
+    title: Selling digital goods abroad without a merchant of record
+    detail: Each buyer country can require VAT/GST registration for digital sales.
+    mitigation: Sell through Lemon Squeezy or Paddle, which act as the merchant of record.
+  - id: piracy_and_sharing
+    severity: medium
+    title: Shared downloads and resold templates
+    detail: Unlimited downloads without licensing make resale easy.
+    mitigation: Limit activations per license key and state the license terms.
+compliance_and_tax_notes:
+  global:
+    - "State the license terms: personal or commercial use, seats and redistribution."
+    - Give a refund window and say that refunds revoke the license.
+  us_eu_uk:
+    - EU and UK buyers lose the withdrawal right for downloads only after express consent and acknowledgement at checkout.
+    - A merchant of record collects and remits EU VAT and UK VAT on your behalf.
+  india_export:
+    - Digital exports need GST registration and an annual LUT to export without IGST.
+    - A merchant of record pays out as one export remittance; keep the e-FIRA for each payout.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: product_scope, title: "Pick the first product and its license terms"}
+    - {id: merchant_of_record, title: "Set up the merchant of record store", setup_area: receive_payments}
+    - {id: landing_page, title: "Draft the landing page and preview images"}
+  day_4_10:
+    - {id: build_product, title: "Finish the first product"}
+    - {id: newsletter, title: "Connect the newsletter", setup_area: email_and_messages}
+    - {id: license_keys, title: "Enable license keys and refund revocation"}
+  day_11_20:
+    - {id: launch_posts, title: "Draft launch posts", skill: social_media_operations}
+    - {id: launch, title: "Launch to the list"}
+    - {id: test_revocation, title: "Test refund-to-revocation in the simulator"}
+  day_21_30:
+    - {id: seo_pages, title: "Plan search pages for each template", skill: website_organic_growth}
+    - {id: partner_outreach, title: "Draft creator partnership outreach", skill: lead_research_and_outreach}
+    - {id: second_product, title: "Plan the second product from buyer feedback"}

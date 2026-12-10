@@ -1,0 +1,94 @@
+# Fixed-scope, fixed-price service sold through one booking-plus-payment link.
+id: productized_service_agency
+version: 1.0.0
+display_name: Productized Service (Fixed Scope & Price)
+tagline: Sell one clearly scoped service at a fixed price through a single booking, intake and deposit link, delivered on a promised turnaround.
+category: service
+business_model: services_agency
+audience: [b2b, b2c]
+inventory_profile: none
+fulfillment_risk: low
+capital_tier_usd:
+  min: 50
+  recommended: 400
+  breakdown:
+    - {item: "Booking and scheduling tool", cost_usd: 60}
+    - {item: "Landing page and domain", cost_usd: 80}
+    - {item: "Project workspace", cost_usd: 60}
+    - {item: "Portfolio samples and case study", cost_usd: 100}
+    - {item: "Outreach tools", cost_usd: 100}
+time_to_first_revenue_days: {min: 7, typical: 21}
+weekly_hours_min: 10
+fulfillment_mode: on_demand_service
+skill_affinities:
+  - {skill: sales_outreach, weight: 3}
+  - {skill: operations, weight: 2}
+  - {skill: design, weight: 2}
+  - {skill: writing, weight: 2}
+  - {skill: coding, weight: 2}
+interest_tags: [agency, freelance, design services, web development, consulting, productized service, video editing]
+disqualifiers: []
+recommended_providers:
+  bookings_and_scheduling: {primary: calcom, why: "One link for booking and intake; payment collected in the same flow."}
+  receive_payments: {primary: stripe, alternatives: [razorpay, paddle], why: "Checkout deposits and fixed-price invoices."}
+  documents_and_data: {primary: notion, alternatives: [google_drive], why: "A delivery workspace per client."}
+  alerts_and_escalations: {primary: slack, alternatives: [telegram], why: "Instant alerts for new bookings and late deliveries."}
+required_setup_areas: [bookings_and_scheduling, receive_payments, documents_and_data]
+question_chain_id: productized_service_agency
+skill_bundle: [lead_research_and_outreach, crm_reactivation_and_hygiene, website_organic_growth]
+automation_triggers:
+  - id: weekly_prospect_research
+    skill: lead_research_and_outreach
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly prospect research and outreach drafts; nothing is sent without approval.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  deposit_pct_min: 30
+  deposit_pct_max: 100
+  speed_to_lead_minutes: 15
+  refund_approval_threshold_usd: 150
+risk_warnings:
+  - id: four_tab_shuffle
+    severity: high
+    title: The four-tab shuffle loses leads
+    detail: Sending prospects from a form to a calendar to a contract to a payment page loses buyers at every step.
+    mitigation: Collapse booking, intake and deposit into one link.
+  - id: scope_creep
+    severity: high
+    title: Scope creep on fixed prices
+    detail: Unwritten boundaries turn fixed prices into unpaid extra work.
+    mitigation: Publish what is included, revision limits and the price for extras.
+  - id: slow_response
+    severity: medium
+    title: Slow responses to new leads
+    detail: Buyers who wait hours for a reply book a competitor.
+    mitigation: Alert on every booking and respond within 15 minutes during business hours.
+compliance_and_tax_notes:
+  global:
+    - Put scope, revisions, ownership of work and the refund rule in the terms the client accepts at checkout.
+    - Issue an invoice for every payment.
+  us_eu_uk:
+    - EU and UK consumers have a 14-day cancellation right for services unless they request an earlier start and acknowledge the loss of that right.
+    - B2B services to EU businesses are usually reverse-charged; record the client's VAT number.
+  india_export:
+    - Service exports need GST registration and an annual LUT to invoice without IGST.
+    - Keep e-FIRA records for every foreign client payment.
+    - Foreign clients' payments must be received in convertible currency to qualify as exports.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: define_offer, title: "Define the fixed scope, price and turnaround"}
+    - {id: booking_link, title: "Set up the booking and intake link", setup_area: bookings_and_scheduling}
+    - {id: deposit, title: "Attach a checkout deposit", setup_area: receive_payments}
+  day_4_10:
+    - {id: workspace_template, title: "Create the client workspace template", setup_area: documents_and_data}
+    - {id: terms, title: "Publish scope, revisions and refund terms"}
+    - {id: portfolio, title: "Prepare two portfolio samples"}
+  day_11_20:
+    - {id: prospect_list, title: "Research the first 50 prospects", skill: lead_research_and_outreach}
+    - {id: outreach_drafts, title: "Approve outreach drafts before sending"}
+    - {id: alerts, title: "Route booking alerts", setup_area: alerts_and_escalations}
+  day_21_30:
+    - {id: first_delivery, title: "Deliver the first project on the promised turnaround"}
+    - {id: case_study, title: "Write the first case study"}
+    - {id: crm_hygiene, title: "Clean up the lead list", skill: crm_reactivation_and_hygiene}

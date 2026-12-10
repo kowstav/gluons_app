@@ -1,0 +1,100 @@
+# Local home and trade services. Speed to lead, deposits and routed dispatch drive margin and no-shows.
+id: local_home_service
+version: 1.0.0
+display_name: Local Home Service
+tagline: Run a cleaning, repair, trades or wellness service with instant lead response, photo-scoped quotes, routed dispatch and deposits that stop no-shows.
+category: local
+business_model: services_agency
+audience: [b2c, b2b]
+inventory_profile: local_service
+fulfillment_risk: medium
+capital_tier_usd:
+  min: 300
+  recommended: 1500
+  breakdown:
+    - {item: "Tools and supplies", cost_usd: 600}
+    - {item: "Insurance deposit and licences", cost_usd: 300}
+    - {item: "Booking and messaging tools", cost_usd: 150}
+    - {item: "Local listings and flyers", cost_usd: 250}
+    - {item: "Uniform, signage and contingency", cost_usd: 200}
+time_to_first_revenue_days: {min: 3, typical: 14}
+weekly_hours_min: 20
+fulfillment_mode: local_dispatch
+skill_affinities:
+  - {skill: operations, weight: 3}
+  - {skill: sales_outreach, weight: 2}
+  - {skill: visual_craft, weight: 1}
+  - {skill: community, weight: 1}
+interest_tags: [cleaning, repair, plumbing, electrician, handyman, landscaping, wellness, home services, trades]
+disqualifiers:
+  - id: no_field_work
+    when: {field: inventory_appetite, op: eq, value: none}
+    effect: warn
+    message: Home services mean hands-on field work or managing people who do it.
+recommended_providers:
+  bookings_and_scheduling: {primary: calcom, why: "Online booking with deposits collected up front."}
+  email_and_messages: {primary: whatsapp_business, alternatives: [twilio_sms], why: "Fast replies, reminders and review prompts where customers already message."}
+  receive_payments: {primary: stripe, alternatives: [razorpay], why: "Deposits of 20-50% cut no-shows."}
+required_setup_areas: [bookings_and_scheduling, email_and_messages, receive_payments]
+question_chain_id: local_home_service
+skill_bundle: [home_service_dispatch, field_service_opportunity_detection, field_inspection_reports]
+automation_triggers:
+  - id: daily_dispatch_plan
+    skill: home_service_dispatch
+    kind: schedule
+    interval_seconds: 86400
+    description: Daily routed technician plan proposed for review before anyone is dispatched.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  deposit_pct_min: 20
+  deposit_pct_max: 50
+  speed_to_lead_minutes: 5
+  refund_approval_threshold_usd: 100
+risk_warnings:
+  - id: slow_lead_response
+    severity: high
+    title: Slow responses lose jobs
+    detail: Local buyers book whoever answers first; replies after 5 minutes lose a large share of leads.
+    mitigation: Acknowledge every lead within 5 minutes and ask for photos to scope the job.
+  - id: no_shows
+    severity: high
+    title: No-shows without deposits
+    detail: Unpaid bookings produce no-shows that waste a technician's day.
+    mitigation: Take a 20-50% deposit at booking and send reminders.
+  - id: inefficient_routes
+    severity: medium
+    title: Unplanned routes waste travel time
+    detail: Ad hoc scheduling drives technicians across town between jobs.
+    mitigation: Plan routes with skills, windows and travel time before dispatch.
+  - id: emergency_handling
+    severity: high
+    title: Emergencies handled like routine jobs
+    detail: Gas leaks, flooding and electrical hazards need immediate escalation, not a booking slot.
+    mitigation: Escalate safety keywords to a person at once and give emergency guidance.
+compliance_and_tax_notes:
+  global:
+    - Hold the licences and insurance your trade requires before taking jobs.
+    - Record consent before sending marketing or review-request messages.
+  us_eu_uk:
+    - US TCPA rules restrict automated texts without consent; honour STOP replies.
+    - UK and EU PECR and GDPR require consent for marketing messages.
+  india_export:
+    - Register for GST when turnover crosses the threshold for services.
+    - The Digital Personal Data Protection Act, 2023 applies to customer contact data.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: service_menu, title: "Define services, prices and service area"}
+    - {id: booking, title: "Set up booking with a deposit", setup_area: bookings_and_scheduling}
+    - {id: messaging, title: "Connect WhatsApp Business", setup_area: email_and_messages}
+  day_4_10:
+    - {id: photo_intake, title: "Require photos with every request"}
+    - {id: deposit_payments, title: "Verify deposit payments", setup_area: receive_payments}
+    - {id: dispatch_rules, title: "Enter technician skills, shifts and travel times", skill: home_service_dispatch}
+  day_11_20:
+    - {id: listings, title: "Publish local listings"}
+    - {id: reminders, title: "Draft booking reminders and review prompts"}
+    - {id: inspection_template, title: "Prepare job inspection reports", skill: field_inspection_reports}
+  day_21_30:
+    - {id: dispatch_shadow, title: "Review routed dispatch plans in shadow mode", skill: home_service_dispatch}
+    - {id: upsell_review, title: "Review follow-up opportunities", skill: field_service_opportunity_detection}
+    - {id: review_prompts, title: "Ask completed customers for reviews"}

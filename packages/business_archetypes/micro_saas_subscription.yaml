@@ -1,0 +1,105 @@
+# Small subscription software or AI tool. Time to value and involuntary churn decide survival.
+id: micro_saas_subscription
+version: 1.0.0
+display_name: Micro-SaaS & AI Tool Subscription
+tagline: Ship a focused subscription tool with a merchant of record or Stripe Billing, onboarding that delivers value in minutes, and dunning that saves failed payments.
+category: software
+business_model: software_tools
+audience: [b2b, b2c]
+inventory_profile: none
+fulfillment_risk: low
+capital_tier_usd:
+  min: 100
+  recommended: 900
+  breakdown:
+    - {item: "Hosting and databases for three months", cost_usd: 250}
+    - {item: "Domain, email authentication and transactional email", cost_usd: 100}
+    - {item: "Model or API usage during beta", cost_usd: 250}
+    - {item: "Error monitoring and uptime alerts", cost_usd: 100}
+    - {item: "Launch promotion", cost_usd: 200}
+time_to_first_revenue_days: {min: 14, typical: 60}
+weekly_hours_min: 15
+fulfillment_mode: digital
+skill_affinities:
+  - {skill: coding, weight: 3}
+  - {skill: writing, weight: 2}
+  - {skill: sales_outreach, weight: 1}
+  - {skill: design, weight: 1}
+interest_tags: [saas, software, ai tool, developer tools, productivity, subscription, chrome extension]
+disqualifiers:
+  - id: no_coding
+    when: {field: strengths, op: not_contains, value: coding}
+    effect: warn
+    message: Building software without coding strength needs a technical co-founder or a no-code stack.
+  - id: india_stripe_direct
+    when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
+    effect: warn
+    message: Stripe India accounts are invite-only. Paddle or Lemon Squeezy sell globally as merchant of record.
+    reroute_providers: [paddle]
+recommended_providers:
+  receive_payments: {primary: paddle, alternatives: [lemon_squeezy, stripe], why: "A merchant of record handles global sales tax; Stripe Billing if you register for tax yourself."}
+  email_and_messages: {primary: resend, alternatives: [klaviyo], why: "Onboarding and dunning emails from your own domain."}
+  alerts_and_escalations: {primary: slack, alternatives: [telegram], why: "Failed payments and errors reach you immediately."}
+required_setup_areas: [receive_payments, email_and_messages, alerts_and_escalations]
+question_chain_id: micro_saas_subscription
+skill_bundle: [website_organic_growth, lead_research_and_outreach, crm_reactivation_and_hygiene]
+automation_triggers:
+  - id: weekly_lapsed_user_review
+    skill: crm_reactivation_and_hygiene
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly review of lapsed trial users with reactivation drafts; nothing is sent without approval.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  ttv_target_minutes: 5
+  dunning_grace_days: 7
+  refund_approval_threshold_usd: 100
+risk_warnings:
+  - id: slow_time_to_value
+    severity: high
+    title: Time to value above five minutes
+    detail: Users who do not reach the core result quickly churn on day one.
+    mitigation: Measure activation and cut onboarding until the first result arrives within five minutes.
+  - id: involuntary_churn
+    severity: high
+    title: Expired cards silently cancel subscribers
+    detail: Failed renewals remove paying users who never meant to leave.
+    mitigation: Use smart retries, a 7-day grace period and a downgrade before cancellation.
+  - id: dark_pattern_cancel
+    severity: high
+    title: Hard-to-cancel flows
+    detail: Obstructive cancellation flows cause chargebacks and breach automatic-renewal laws.
+    mitigation: Offer one-click cancellation online, with an optional pause or downgrade offer.
+  - id: paid_ads_before_trust
+    severity: medium
+    title: Paid ads before trust
+    detail: Cold ads rarely convert for a new tool; content and a newsletter usually bring cheaper users.
+    mitigation: Build an audience through useful content first.
+compliance_and_tax_notes:
+  global:
+    - Publish terms, a privacy policy and a clear cancellation path before charging.
+    - Selling software abroad creates sales tax duties unless a merchant of record sells for you.
+  us_eu_uk:
+    - State automatic-renewal laws such as California's require clear renewal disclosure and easy online cancellation.
+    - EU and UK GDPR apply to user data; sign data processing agreements with sub-processors.
+  india_export:
+    - SaaS exports need GST registration and an annual LUT to export without IGST.
+    - Keep e-FIRA records for every foreign payout.
+    - Indian customers paying in INR attract GST.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: problem_and_metric, title: "Define the problem and the activation metric"}
+    - {id: billing, title: "Set up subscription billing", setup_area: receive_payments}
+    - {id: alerts, title: "Route payment and error alerts", setup_area: alerts_and_escalations}
+  day_4_10:
+    - {id: build_mvp, title: "Build the smallest version that delivers the result"}
+    - {id: onboarding_email, title: "Draft onboarding emails", setup_area: email_and_messages}
+    - {id: dunning, title: "Configure retries, grace period and downgrade"}
+  day_11_20:
+    - {id: beta, title: "Run a beta and measure time to value"}
+    - {id: content, title: "Plan search content", skill: website_organic_growth}
+    - {id: cancel_flow, title: "Ship a one-click cancellation flow"}
+  day_21_30:
+    - {id: launch, title: "Launch paid plans"}
+    - {id: outreach, title: "Prepare launch outreach drafts", skill: lead_research_and_outreach}
+    - {id: lapsed_users, title: "Review lapsed trials", skill: crm_reactivation_and_hygiene}

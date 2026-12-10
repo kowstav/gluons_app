@@ -1,0 +1,733 @@
+# Generated from apps/api/src/gluons/archetypes/catalog.py (Archetype). Do not edit by hand.
+# Regenerate: .venv/Scripts/python.exe -c "import yaml; from gluons.archetypes.catalog import json_schema; print(yaml.safe_dump(json_schema(), sort_keys=True))"
+$defs:
+  AutomationTrigger:
+    additionalProperties: false
+    properties:
+      description:
+        maxLength: 600
+        minLength: 1
+        title: Description
+        type: string
+      event_types:
+        items:
+          maxLength: 100
+          minLength: 1
+          type: string
+        maxItems: 10
+        title: Event Types
+        type: array
+      id:
+        pattern: ^[a-z][a-z0-9_]{2,63}$
+        title: Id
+        type: string
+      initial_state:
+        const: paused_pending_owner_approval
+        title: Initial State
+        type: string
+      interval_seconds:
+        anyOf:
+        - maximum: 2678400
+          minimum: 900
+          type: integer
+        - type: 'null'
+        default: null
+        title: Interval Seconds
+      kind:
+        enum:
+        - schedule
+        - provider_webhook
+        - manual
+        title: Kind
+        type: string
+      provider:
+        anyOf:
+        - pattern: ^[a-z][a-z0-9_]{2,63}$
+          type: string
+        - type: 'null'
+        default: null
+        title: Provider
+      skill:
+        pattern: ^[a-z][a-z0-9_]{2,63}$
+        title: Skill
+        type: string
+    required:
+    - id
+    - skill
+    - kind
+    - description
+    - initial_state
+    title: AutomationTrigger
+    type: object
+  CapitalTier:
+    additionalProperties: false
+    properties:
+      breakdown:
+        items:
+          $ref: '#/$defs/CostItem'
+        maxItems: 20
+        minItems: 1
+        title: Breakdown
+        type: array
+      min:
+        maximum: 1000000
+        minimum: 0
+        title: Min
+        type: integer
+      recommended:
+        maximum: 1000000
+        minimum: 0
+        title: Recommended
+        type: integer
+    required:
+    - min
+    - recommended
+    - breakdown
+    title: CapitalTier
+    type: object
+  ComplianceNotes:
+    additionalProperties: false
+    properties:
+      global:
+        items:
+          maxLength: 600
+          minLength: 1
+          type: string
+        maxItems: 12
+        minItems: 1
+        title: Global
+        type: array
+      india_export:
+        items:
+          maxLength: 600
+          minLength: 1
+          type: string
+        maxItems: 12
+        minItems: 1
+        title: India Export
+        type: array
+      us_eu_uk:
+        items:
+          maxLength: 600
+          minLength: 1
+          type: string
+        maxItems: 12
+        minItems: 1
+        title: Us Eu Uk
+        type: array
+    required:
+    - global
+    - us_eu_uk
+    - india_export
+    title: ComplianceNotes
+    type: object
+  Condition:
+    additionalProperties: false
+    description: 'Exactly one of: a field comparison, `all`, `any` or `not`.'
+    properties:
+      all:
+        anyOf:
+        - items:
+            $ref: '#/$defs/Condition'
+          minItems: 1
+          type: array
+        - type: 'null'
+        default: null
+        title: All
+      any:
+        anyOf:
+        - items:
+            $ref: '#/$defs/Condition'
+          minItems: 1
+          type: array
+        - type: 'null'
+        default: null
+        title: Any
+      field:
+        anyOf:
+        - pattern: ^[a-z][a-z0-9_]*$
+          type: string
+        - type: 'null'
+        default: null
+        title: Field
+      not:
+        anyOf:
+        - $ref: '#/$defs/Condition'
+        - type: 'null'
+        default: null
+      op:
+        anyOf:
+        - enum:
+          - eq
+          - ne
+          - in
+          - not_in
+          - gte
+          - lte
+          - contains
+          - not_contains
+          - exists
+          type: string
+        - type: 'null'
+        default: null
+        title: Op
+      value:
+        default: null
+        title: Value
+    title: Condition
+    type: object
+  CostItem:
+    additionalProperties: false
+    properties:
+      cost_usd:
+        maximum: 1000000
+        minimum: 0
+        title: Cost Usd
+        type: integer
+      item:
+        maxLength: 600
+        minLength: 1
+        title: Item
+        type: string
+    required:
+    - item
+    - cost_usd
+    title: CostItem
+    type: object
+  Disqualifier:
+    additionalProperties: false
+    properties:
+      effect:
+        enum:
+        - block
+        - warn
+        title: Effect
+        type: string
+      id:
+        pattern: ^[a-z][a-z0-9_]{2,63}$
+        title: Id
+        type: string
+      message:
+        maxLength: 600
+        minLength: 1
+        title: Message
+        type: string
+      reroute_providers:
+        items:
+          pattern: ^[a-z][a-z0-9_]{2,63}$
+          type: string
+        maxItems: 5
+        title: Reroute Providers
+        type: array
+      when:
+        $ref: '#/$defs/Condition'
+    required:
+    - id
+    - when
+    - effect
+    - message
+    title: Disqualifier
+    type: object
+  DomainConstraints:
+    additionalProperties: false
+    properties:
+      access_revocation_readback_required:
+        anyOf:
+        - type: boolean
+        - type: 'null'
+        default: null
+        title: Access Revocation Readback Required
+      advance_cutoff_hours:
+        anyOf:
+        - maximum: 720
+          minimum: 0
+          type: integer
+        - type: 'null'
+        default: null
+        title: Advance Cutoff Hours
+      daily_capacity_required:
+        anyOf:
+        - type: boolean
+        - type: 'null'
+        default: null
+        title: Daily Capacity Required
+      deposit_pct_max:
+        anyOf:
+        - maximum: 100
+          minimum: 0
+          type: integer
+        - type: 'null'
+        default: null
+        title: Deposit Pct Max
+      deposit_pct_min:
+        anyOf:
+        - maximum: 100
+          minimum: 0
+          type: integer
+        - type: 'null'
+        default: null
+        title: Deposit Pct Min
+      dunning_grace_days:
+        anyOf:
+        - maximum: 60
+          minimum: 0
+          type: integer
+        - type: 'null'
+        default: null
+        title: Dunning Grace Days
+      inventory_safety_buffer:
+        anyOf:
+        - maximum: 1000
+          minimum: 0
+          type: integer
+        - type: 'null'
+        default: null
+        title: Inventory Safety Buffer
+      max_inventory_sync_lag_minutes:
+        anyOf:
+        - maximum: 1440
+          minimum: 1
+          type: integer
+        - type: 'null'
+        default: null
+        title: Max Inventory Sync Lag Minutes
+      max_launch_skus:
+        anyOf:
+        - maximum: 500
+          minimum: 1
+          type: integer
+        - type: 'null'
+        default: null
+        title: Max Launch Skus
+      max_supplier_cost_drift_pct:
+        anyOf:
+        - maximum: 100
+          minimum: 0
+          type: number
+        - type: 'null'
+        default: null
+        title: Max Supplier Cost Drift Pct
+      min_gross_margin_pct:
+        anyOf:
+        - maximum: 95
+          minimum: 0
+          type: number
+        - type: 'null'
+        default: null
+        title: Min Gross Margin Pct
+      min_net_margin_pct:
+        anyOf:
+        - maximum: 95
+          minimum: 0
+          type: number
+        - type: 'null'
+        default: null
+        title: Min Net Margin Pct
+      moq_sample_required:
+        anyOf:
+        - type: boolean
+        - type: 'null'
+        default: null
+        title: Moq Sample Required
+      refund_approval_threshold_usd:
+        anyOf:
+        - maximum: 100000
+          minimum: 0
+          type: integer
+        - type: 'null'
+        default: null
+        title: Refund Approval Threshold Usd
+      reserve_buffer_pct:
+        anyOf:
+        - maximum: 100
+          minimum: 0
+          type: number
+        - type: 'null'
+        default: null
+        title: Reserve Buffer Pct
+      seasonal_cutoff_month_day:
+        anyOf:
+        - pattern: ^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$
+          type: string
+        - type: 'null'
+        default: null
+        title: Seasonal Cutoff Month Day
+      separate_bom_required:
+        anyOf:
+        - type: boolean
+        - type: 'null'
+        default: null
+        title: Separate Bom Required
+      speed_to_lead_minutes:
+        anyOf:
+        - maximum: 1440
+          minimum: 1
+          type: integer
+        - type: 'null'
+        default: null
+        title: Speed To Lead Minutes
+      ttv_target_minutes:
+        anyOf:
+        - maximum: 1440
+          minimum: 1
+          type: integer
+        - type: 'null'
+        default: null
+        title: Ttv Target Minutes
+    title: DomainConstraints
+    type: object
+  Milestone:
+    additionalProperties: false
+    properties:
+      id:
+        pattern: ^[a-z][a-z0-9_]{2,63}$
+        title: Id
+        type: string
+      setup_area:
+        anyOf:
+        - type: string
+        - type: 'null'
+        default: null
+        title: Setup Area
+      skill:
+        anyOf:
+        - pattern: ^[a-z][a-z0-9_]{2,63}$
+          type: string
+        - type: 'null'
+        default: null
+        title: Skill
+      title:
+        maxLength: 200
+        minLength: 1
+        title: Title
+        type: string
+    required:
+    - id
+    - title
+    title: Milestone
+    type: object
+  ProviderChoice:
+    additionalProperties: false
+    properties:
+      also_uses:
+        items:
+          pattern: ^[a-z][a-z0-9_]{2,63}$
+          type: string
+        maxItems: 4
+        title: Also Uses
+        type: array
+      alternatives:
+        items:
+          pattern: ^[a-z][a-z0-9_]{2,63}$
+          type: string
+        maxItems: 6
+        title: Alternatives
+        type: array
+      primary:
+        pattern: ^[a-z][a-z0-9_]{2,63}$
+        title: Primary
+        type: string
+      why:
+        maxLength: 600
+        minLength: 1
+        title: Why
+        type: string
+    required:
+    - primary
+    - why
+    title: ProviderChoice
+    type: object
+  RiskWarning:
+    additionalProperties: false
+    properties:
+      detail:
+        maxLength: 600
+        minLength: 1
+        title: Detail
+        type: string
+      id:
+        pattern: ^[a-z][a-z0-9_]{2,63}$
+        title: Id
+        type: string
+      mitigation:
+        maxLength: 600
+        minLength: 1
+        title: Mitigation
+        type: string
+      severity:
+        enum:
+        - high
+        - medium
+        - low
+        title: Severity
+        type: string
+      title:
+        maxLength: 160
+        minLength: 1
+        title: Title
+        type: string
+    required:
+    - id
+    - severity
+    - title
+    - detail
+    - mitigation
+    title: RiskWarning
+    type: object
+  Roadmap:
+    additionalProperties: false
+    properties:
+      day_11_20:
+        items:
+          $ref: '#/$defs/Milestone'
+        maxItems: 8
+        minItems: 1
+        title: Day 11 20
+        type: array
+      day_1_3:
+        items:
+          $ref: '#/$defs/Milestone'
+        maxItems: 8
+        minItems: 1
+        title: Day 1 3
+        type: array
+      day_21_30:
+        items:
+          $ref: '#/$defs/Milestone'
+        maxItems: 8
+        minItems: 1
+        title: Day 21 30
+        type: array
+      day_4_10:
+        items:
+          $ref: '#/$defs/Milestone'
+        maxItems: 8
+        minItems: 1
+        title: Day 4 10
+        type: array
+    required:
+    - day_1_3
+    - day_4_10
+    - day_11_20
+    - day_21_30
+    title: Roadmap
+    type: object
+  SkillAffinity:
+    additionalProperties: false
+    properties:
+      skill:
+        enum:
+        - design
+        - writing
+        - coding
+        - sales_outreach
+        - operations
+        - community
+        - visual_craft
+        - cooking_food
+        title: Skill
+        type: string
+      weight:
+        maximum: 3
+        minimum: 1
+        title: Weight
+        type: integer
+    required:
+    - skill
+    - weight
+    title: SkillAffinity
+    type: object
+  TimeToRevenue:
+    additionalProperties: false
+    properties:
+      min:
+        maximum: 365
+        minimum: 1
+        title: Min
+        type: integer
+      typical:
+        maximum: 365
+        minimum: 1
+        title: Typical
+        type: integer
+    required:
+    - min
+    - typical
+    title: TimeToRevenue
+    type: object
+$id: https://gluons.app/schemas/business_archetype.json
+additionalProperties: false
+properties:
+  audience:
+    items:
+      enum:
+      - b2b
+      - b2c
+      type: string
+    maxItems: 2
+    minItems: 1
+    title: Audience
+    type: array
+  automation_triggers:
+    items:
+      $ref: '#/$defs/AutomationTrigger'
+    maxItems: 10
+    title: Automation Triggers
+    type: array
+  business_model:
+    enum:
+    - physical_goods
+    - digital_knowledge
+    - services_agency
+    - software_tools
+    title: Business Model
+    type: string
+  capital_tier_usd:
+    $ref: '#/$defs/CapitalTier'
+  category:
+    enum:
+    - commerce
+    - creator
+    - service
+    - software
+    - local
+    - marketplace
+    title: Category
+    type: string
+  compliance_and_tax_notes:
+    $ref: '#/$defs/ComplianceNotes'
+  display_name:
+    maxLength: 120
+    minLength: 3
+    title: Display Name
+    type: string
+  disqualifiers:
+    items:
+      $ref: '#/$defs/Disqualifier'
+    maxItems: 10
+    title: Disqualifiers
+    type: array
+  domain_constraints:
+    $ref: '#/$defs/DomainConstraints'
+  fulfillment_mode:
+    enum:
+    - digital
+    - dropship
+    - pod
+    - batch_manufacturing
+    - on_demand_service
+    - retainer_service
+    - local_dispatch
+    - multi_channel
+    title: Fulfillment Mode
+    type: string
+  fulfillment_risk:
+    enum:
+    - high
+    - medium
+    - low
+    title: Fulfillment Risk
+    type: string
+  id:
+    pattern: ^[a-z][a-z0-9_]{2,63}$
+    title: Id
+    type: string
+  interest_tags:
+    items:
+      pattern: ^[a-z][a-z0-9 -]{1,39}$
+      type: string
+    maxItems: 20
+    minItems: 1
+    title: Interest Tags
+    type: array
+  inventory_profile:
+    enum:
+    - none
+    - pod_or_dropship
+    - bulk_inventory
+    - local_service
+    title: Inventory Profile
+    type: string
+  question_chain_id:
+    pattern: ^[a-z][a-z0-9_]{2,63}$
+    title: Question Chain Id
+    type: string
+  recommended_providers:
+    additionalProperties:
+      $ref: '#/$defs/ProviderChoice'
+    minProperties: 1
+    title: Recommended Providers
+    type: object
+  required_setup_areas:
+    items:
+      type: string
+    maxItems: 13
+    minItems: 1
+    title: Required Setup Areas
+    type: array
+  risk_warnings:
+    items:
+      $ref: '#/$defs/RiskWarning'
+    maxItems: 10
+    minItems: 2
+    title: Risk Warnings
+    type: array
+  skill_affinities:
+    items:
+      $ref: '#/$defs/SkillAffinity'
+    maxItems: 8
+    minItems: 1
+    title: Skill Affinities
+    type: array
+  skill_bundle:
+    items:
+      pattern: ^[a-z][a-z0-9_]{2,63}$
+      type: string
+    maxItems: 12
+    minItems: 1
+    title: Skill Bundle
+    type: array
+  tagline:
+    maxLength: 240
+    minLength: 10
+    title: Tagline
+    type: string
+  thirty_day_roadmap:
+    $ref: '#/$defs/Roadmap'
+  time_to_first_revenue_days:
+    $ref: '#/$defs/TimeToRevenue'
+  version:
+    pattern: ^\d+\.\d+\.\d+$
+    title: Version
+    type: string
+  weekly_hours_min:
+    maximum: 80
+    minimum: 1
+    title: Weekly Hours Min
+    type: integer
+required:
+- id
+- version
+- display_name
+- tagline
+- category
+- business_model
+- audience
+- inventory_profile
+- fulfillment_risk
+- capital_tier_usd
+- time_to_first_revenue_days
+- weekly_hours_min
+- fulfillment_mode
+- skill_affinities
+- interest_tags
+- recommended_providers
+- required_setup_areas
+- question_chain_id
+- skill_bundle
+- domain_constraints
+- risk_warnings
+- compliance_and_tax_notes
+- thirty_day_roadmap
+title: Gluons business archetype
+type: object
