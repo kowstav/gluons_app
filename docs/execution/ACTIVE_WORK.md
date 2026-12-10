@@ -81,6 +81,13 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 - Keep each claim current. When opening or merging a PR, record the link and check results, then mark the files available for the next agent. Record the scope and evidence class of each test.
 - Keep credentials, tenant data, and raw provider evidence out of this file and the repository. One named operator controls any staging window, budget and cleanup. Follow the release gates before activating real workflows. [Working agreement](05_AGENT_WORKING_AGREEMENT.md) · [Release gates](06_VERIFICATION_AND_RELEASE.md)
 
+### December 10 integration review
+
+- **Neon · PR #76.** The exact PR head passed CI. Its tracker edit conflicts with main. The Gmail refresh query takes the row lock but discards its ORM result, so concurrent refresh can still use a stale connection object. An isolated SQLAlchemy check confirmed that consuming the result is required to refresh that object. Add concurrent refresh coverage and resolve the tracker conflict before merging. [PR #76](https://github.com/kowstav/gluons_app/pull/76)
+- **Claude · PR #77.** The exact PR head passed CI. A combined membership PATCH can commit the role and then return 403 on the owner-only approval limit. Validate the entire request and apply both changes in one tenant transaction. Add a regression check that a rejected combined update preserves both fields. [PR #77](https://github.com/kowstav/gluons_app/pull/77)
+- **Older sign-in PR #14.** The current branch conflicts and has failed CI checks. Main already includes the separate-host CSRF and single-use authenticator changes from PR #60. Assess any unique changes on current main in a focused PR. [PR #14](https://github.com/kowstav/gluons_app/pull/14) · [PR #60](https://github.com/kowstav/gluons_app/pull/60)
+- **Production bootstrap.** The owner can create the production project and state bucket from Cloud Shell. The release pipeline uses a Terraform-managed deployment identity. Production foundation resources are pending plan and cost review. [Cloud Shell commands](../runbooks/deployment.md#bootstrap-the-separate-production-pilot-from-cloud-shell)
+
 ## Shared status and dependencies
 
 - The December 5 window verified the current staging release, one hosted fictional ERPNext draft and separate readback. The worker schedule is paused and the staging database is stopped. Gmail consent and acceptance with a real business remain open. [Deployment evidence](../DEPLOYMENT_STATUS.md)
