@@ -78,8 +78,8 @@ def _connection_health(job: Job, worker_id: str) -> None:
 
 @handler("housekeeping.purge")
 def _housekeeping(job: Job, worker_id: str) -> None:
-    """Rows anyone can create without signing in: consent requests, installs and rate counts."""
-    from gluons import email_sign_in, passkey_sign_in, passkeys, ratelimit
+    """Rows anyone can create without signing in, and ended sign-ins past their retention."""
+    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, ratelimit
     from gluons.commerce.install import purge_stale as purge_installs
     from gluons.oauth.service import purge_stale as purge_oauth
     purge_oauth()
@@ -88,6 +88,7 @@ def _housekeeping(job: Job, worker_id: str) -> None:
     passkeys.purge_expired()
     passkey_sign_in.purge_expired()
     ratelimit.purge()
+    identity.purge_ended()
 
 
 @handler("organizations.purge")

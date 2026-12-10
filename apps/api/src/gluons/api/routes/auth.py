@@ -10,7 +10,7 @@ from gluons import email_sign_in, identity, passkey_sign_in, passkeys
 from gluons.api.deps import SessionDep, session_token
 from gluons.config import get_settings
 from gluons.core import GluonsError, new_secret_token
-from gluons.ratelimit import limited
+from gluons.ratelimit import client_address, limited
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -84,7 +84,7 @@ def login(body: LoginBody, request: Request, response: Response, _: None = limit
     issued = identity.login(
         body.email,
         body.password,
-        ip=request.client.host if request.client else None,
+        ip=client_address(request),
         user_agent=request.headers.get("user-agent"),
     )
     _set_cookies(response, issued)
@@ -108,7 +108,7 @@ def verify_email_code(body: EmailCodeVerifyBody, request: Request, response: Res
     if not browser or len(browser) != 43:
         raise GluonsError("EMAIL_CODE_INVALID", "That code is invalid or expired. Request a new code.", status=401)
     issued = email_sign_in.verify_code(body.challenge_id, browser, body.email, body.code,
-                                       ip=request.client.host if request.client else None,
+                                       ip=client_address(request),
                                        user_agent=request.headers.get("user-agent"))
     response.headers["Cache-Control"] = "no-store"
     response.delete_cookie(email_sign_in.BROWSER_COOKIE, path="/", secure=get_settings().hosted, httponly=True)
@@ -136,7 +136,7 @@ def passkey_sign_in_options(response: Response, _: None = limited("passkey_sign_
 def verify_passkey_sign_in(body: passkeys.Proof, request: Request, response: Response,
                            _: None = limited("passkey_sign_in_verify")) -> dict[str, Any]:
     issued = passkey_sign_in.finish(request.cookies.get(passkey_sign_in.BROWSER_COOKIE, ""), body,
-                                    ip=request.client.host if request.client else None,
+                                    ip=client_address(request),
                                     user_agent=request.headers.get("user-agent"))
     response.headers["Cache-Control"] = "no-store"
     response.delete_cookie(passkey_sign_in.BROWSER_COOKIE, path="/", secure=get_settings().hosted, httponly=True)
@@ -160,6 +160,9 @@ def session(view: SessionDep, response: Response) -> dict[str, Any]:
         "active_organization_id": view.active_tenant_id,
         "organizations": identity.list_organizations(view.user_id),
         "mfa_pending": view.mfa_pending,
+        # Lets the app send an owner to passkey or authenticator setup before a 403.
+        "second_factor": view.second_factor,
+        "owner_second_factor_required": get_settings().mfa_required_for_owners,
         "csrf_token": view.csrf_token,
         "environment": get_settings().env,
     }

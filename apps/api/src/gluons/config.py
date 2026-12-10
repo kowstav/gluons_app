@@ -141,6 +141,9 @@ def validate_for_environment(s: Settings) -> None:
         problems.append("GLUONS_KMS_KEY_NAME (or a non-default GLUONS_VAULT_KEK_B64) is required")
     if s.signing_key_b64 == DEV_SIGNING_KEY_B64:
         problems.append("GLUONS_SIGNING_KEY_B64 must not be the development key")
+    if s.mail_transport != "smtp":
+        # File mail stays inside the container, so sign-in codes and alerts would never arrive.
+        problems.append("GLUONS_MAIL_TRANSPORT must be smtp; file mail is never delivered")
     for name, url in (("GLUONS_PUBLIC_API_URL", s.public_api_url), ("GLUONS_PUBLIC_WEB_URL", s.public_web_url)):
         if not url.startswith("https://"):
             problems.append(f"{name} must be https")
