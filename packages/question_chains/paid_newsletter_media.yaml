@@ -1,0 +1,83 @@
+chain_id: paid_newsletter_media
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your paid newsletter
+summary: >-
+  The publishing engine, how the newsletter earns, what it cross-sells, how often it ships and whether each issue waits for your review.
+questions:
+  - id: q_publishing_engine
+    field: publishing_engine
+    prompt: Which platform will publish and send the newsletter?
+    input_type: single_choice
+    choices:
+      - id: beehiiv
+        label: beehiiv
+        description: Growth tools, referrals and an ad network built in.
+      - id: ghost
+        label: Ghost
+        description: Open-source publishing with paid memberships; you can self-host.
+    sets_plan_fields:
+      providers.email_and_messages: $answer
+
+  - id: q_monetization
+    field: monetization
+    prompt: How will the newsletter make money?
+    input_type: single_choice
+    choices:
+      - id: paid_tiers
+        label: Paid subscriptions
+      - id: sponsorships
+        label: Sponsorships and ads
+      - id: hybrid
+        label: Both
+    sets_plan_fields:
+      preferences.monetization: $answer
+
+  - id: q_cross_sell
+    field: cross_sell
+    prompt: Will the newsletter point readers to something else you sell?
+    input_type: single_choice
+    choices:
+      - id: lead_magnet
+        label: A free lead magnet that leads to a paid product
+      - id: saas_cross_sell
+        label: A software product or tool
+      - id: none
+        label: No, the newsletter is the product
+    sets_plan_fields:
+      preferences.cross_sell: $answer
+
+  - id: q_cadence
+    field: cadence
+    prompt: How often will you publish?
+    input_type: single_choice
+    choices:
+      - id: weekly
+        label: Weekly
+      - id: twice_weekly
+        label: Twice a week
+      - id: daily
+        label: Every weekday
+    sets_plan_fields:
+      preferences.cadence: $answer
+    risk_callouts:
+      - id: daily_cadence
+        when: {field: cadence, op: eq, value: daily}
+        severity: info
+        title: A daily newsletter is a daily deadline
+        message: Most solo writers start weekly and add issues once a backlog exists. The plan schedules drafts around the cadence you choose.
+        requires_acknowledgement: false
+
+  - id: q_editorial_approval
+    field: editorial_approval
+    prompt: Should every issue wait for your approval before it is sent?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.editorial_approval_required: $answer
+    risk_callouts:
+      - id: approval_still_needs_policy
+        when: {field: editorial_approval, op: eq, value: false}
+        severity: info
+        title: Sending still needs a signed policy
+        message: Turning off per-issue review only matters after you sign a policy that allows Gluons to send. Until then every send waits for you.
+        requires_acknowledgement: false

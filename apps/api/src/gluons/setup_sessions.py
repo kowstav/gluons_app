@@ -101,6 +101,10 @@ def _guided_item(org: Organization, setup_id: str, principal: Principal, *, acti
 
 def _view(item: dict[str, Any], connection: ConnectionSession | None = None, account: Connection | None = None) -> dict[str, Any]:
     view = {key: item.get(key) for key in ("id", "intent", "launch_plan_id", "status", "version", "created_at", "expires_at", "connection_session_id")}
+    if item.get("archetype_id"):
+        # A blueprint setup is limited to the archetype's own setup areas and chosen providers.
+        view.update(archetype_id=item["archetype_id"], setup_areas=list(item.get("setup_areas", [])),
+                    required_providers=dict(item.get("required_providers", {})))
     if connection is not None:
         status = "expired" if connection.expires_at <= utcnow() and connection.consumed_at is None else connection.status
         view["connection"] = {"id": connection.id, "provider": connection.provider, "status": status,
@@ -306,6 +310,35 @@ def _start(principal: Principal, intent: str, launch_plan_id: str | None, idempo
         audit.record(session, tenant_id=principal.tenant_id, category="organization", event_type="setup.created", actor=principal,
                      resource_type="setup_session", resource_id=item["id"], data={"intent": intent})
         return _render(session, item, principal)
+
+
+def create_blueprint_setup(session, principal: Principal, *, launch_plan_id: str, archetype_id: str,
+                           setup_areas: list[str], required_providers: dict[str, str]) -> dict[str, Any]:
+    """Adds a business_launch setup limited to one archetype's areas, inside the caller's transaction.
+
+    Re-materializing the same plan reuses its unexpired setup rather than adding another.
+    """
+    org = _org(session, principal, lock=True)
+    records = deepcopy(org.setup_sessions)
+    for item in records.values():
+        if (item.get("launch_plan_id") == launch_plan_id and item.get("archetype_id") == archetype_id
+                and item.get("created_by") == principal.user_id and _expiry(item) > utcnow()):
+            return item
+    if len(records) >= MAX_SESSIONS:
+        raise conflict("This business has reached its setup-session limit. Remove an expired setup first.")
+    now = utcnow()
+    item = {"id": new_id("set"), "intent": "business_launch", "launch_plan_id": launch_plan_id, "status": "in_progress",
+            "version": 1, "created_at": now.isoformat(), "expires_at": (now + timedelta(days=30)).isoformat(),
+            "created_by": principal.user_id, "connection_session_id": None, "reused_connection_id": None,
+            "reused_capabilities": [], "idempotency_hash": None, "request_hash": None, "link_hash": None,
+            "link_expires_at": None, "archetype_id": archetype_id, "setup_areas": list(setup_areas),
+            "required_providers": dict(required_providers)}
+    records[item["id"]] = item
+    org.setup_sessions = records
+    audit.record(session, tenant_id=principal.tenant_id, category="organization", event_type="setup.created", actor=principal,
+                 resource_type="setup_session", resource_id=item["id"],
+                 data={"intent": "business_launch", "archetype_id": archetype_id, "setup_areas": list(setup_areas)})
+    return item
 
 
 def get_guided(principal: Principal, setup_id: str) -> dict[str, Any]:

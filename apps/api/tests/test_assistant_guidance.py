@@ -16,7 +16,9 @@ def test_assistants_can_read_guides_with_existing_tools_and_no_business_mutation
     expected_tools = {
         "first_request": ("discover_automations", "inspect_automation", "create_automation", "start_trial", "get_task_evidence"),
         "change_settings": ("configure_automation", "configure_alert_setting", "set_budget", "set_task_policy", "set_skill_model"),
-        "start_business": ("start_workflow_setup", "answer_workflow_setup", "link_workflow_draft"),
+        "start_business": ("start_business_discovery", "start_workflow_setup", "answer_workflow_setup", "link_workflow_draft"),
+        "discover_business": ("get_business_discovery_state", "start_business_discovery", "answer_business_discovery",
+                              "get_business_archetype", "materialize_business_blueprint", "start_trial"),
         "delegate_workflow": ("prepare_workflow_gmail", "prepare_workflow_gmail_intake", "inspect_automation", "submit_service_dispatch_trial_case"),
         "run_and_combine": ("start_trial", "configure_trial_handoff", "policy_request_activation"),
         "monitor_and_recover": ("get_task_run", "get_alerts", "acknowledge_alert", "pause_task", "resume_task", "cancel_task"),

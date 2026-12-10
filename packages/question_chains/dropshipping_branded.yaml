@@ -1,0 +1,101 @@
+chain_id: dropshipping_branded
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your branded dropshipping store
+summary: >-
+  Supplier choice, a hard net margin floor, fraud controls and a clear statement descriptor are what keep a
+  dropshipping store out of chargebacks and payout holds.
+questions:
+  - id: q_supplier_source
+    field: supplier_source
+    prompt: Where will your products come from?
+    input_type: single_choice
+    choices:
+      - id: cjdropshipping
+        label: CJdropshipping
+        description: Gluons can read products, place draft orders and track shipments through its API.
+        sets_plan_fields:
+          providers.shipping_and_fulfillment: cjdropshipping
+      - id: private_agent
+        label: A private sourcing agent
+        description: Better unit costs at volume; no connector, so orders and tracking stay manual.
+    sets_plan_fields:
+      preferences.supplier_source: $answer
+    risk_callouts:
+      - id: private_agent_manual
+        when: {field: supplier_source, op: eq, value: private_agent}
+        severity: info
+        title: A private agent means manual order handling
+        message: Gluons has no connector for private agents, so it cannot verify supplier orders or tracking. Those steps stay with you.
+        requires_acknowledgement: false
+
+  - id: q_target_net_margin
+    field: target_net_margin
+    prompt: What net margin, in percent after product, shipping, fees and ad cost, must every product keep? The floor is 20%.
+    input_type: number
+    min: 20
+    max: 60
+    unit: percent
+    sets_plan_fields:
+      guardrails.min_net_margin_pct: $answer
+
+  - id: q_fraud_controls
+    field: fraud_controls
+    prompt: Will you turn on 3D Secure and your payment provider's fraud rules (such as Stripe Radar) before launch?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.fraud_controls: $answer
+    risk_callouts:
+      - id: fraud_controls_off
+        when: {field: fraud_controls, op: eq, value: false}
+        severity: critical
+        title: Dropshipping without fraud rules invites chargebacks
+        message: >-
+          Long delivery times and stolen cards drive disputes. A high dispute rate can freeze payouts or close the account.
+          Turn on 3D Secure and fraud rules before the first ad runs.
+
+  - id: q_descriptor_and_sla
+    field: descriptor_and_sla
+    prompt: Will your card statement show your store's name, and will you answer support emails within one business day?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.descriptor_and_sla: $answer
+    risk_callouts:
+      - id: unclear_descriptor
+        when: {field: descriptor_and_sla, op: eq, value: false}
+        severity: warning
+        title: Unrecognised charges become disputes
+        message: Customers who do not recognise a charge or cannot reach you file chargebacks instead of asking for refunds.
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will take your customers' payments?
+    input_type: single_choice
+    choices:
+      - id: stripe
+        label: Stripe
+      - id: razorpay
+        label: Razorpay (India)
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose Razorpay unless Stripe has already approved you.
+
+  - id: q_cart_recovery
+    field: cart_recovery
+    prompt: Where should abandoned-cart reminders be sent from?
+    input_type: single_choice
+    choices:
+      - id: klaviyo
+        label: Klaviyo email and SMS flows
+      - id: resend
+        label: Plain transactional email (Resend)
+    sets_plan_fields:
+      providers.email_and_messages: $answer

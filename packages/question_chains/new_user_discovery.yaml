@@ -1,0 +1,204 @@
+chain_id: new_user_discovery
+version: 1.0.0
+stage: discovery
+title: Find the right business to start
+summary: >-
+  Stage 0 for owners without a launch plan. A few fixed questions build a discovery profile,
+  Gluons ranks the business archetypes deterministically, and the owner picks one to plan in detail.
+questions:
+  - id: q_primary_intent
+    field: primary_intent
+    prompt: Do you already have a specific business in mind, would you like Gluons to suggest the best fit for you, or are you bringing an existing business onto Gluons?
+    input_type: single_choice
+    choices:
+      - id: known_idea
+        label: I already know what I want to start
+        description: Pick the business type and go straight to its setup questions.
+      - id: explore
+        label: Suggest the best fit for me
+        description: Answer a few questions and compare the three best-fitting business types.
+      - id: existing_business
+        label: I already run a business
+        description: Pick the closest business type. You can also hand off an existing workflow with start_workflow_setup.
+
+  - id: q_known_archetype
+    field: known_archetype
+    prompt: Which of these business types is closest to the one you want to run?
+    input_type: single_choice
+    dynamic_choices: archetypes
+    selects_archetype: true
+    when: {field: primary_intent, op: in, value: [known_idea, existing_business]}
+
+  - id: q_tax_country
+    field: country
+    prompt: Which country are you a tax resident in? Answer with its two-letter code, such as US, GB, DE or IN.
+    help: Gluons suggests the country saved in your Business Passport when there is one. Tax residency decides payment providers and export paperwork.
+    input_type: text
+    format: country_code
+    max_length: 2
+    suggest_from: passport_country
+    sets_plan_fields:
+      profile.country: $answer
+      plan.country: $answer
+
+  - id: q_country_and_market
+    field: target_market
+    prompt: Where will most of your customers be?
+    input_type: single_choice
+    choices:
+      - id: domestic
+        label: In my own country
+      - id: us_eu_global
+        label: Abroad, mainly the US, EU or worldwide
+      - id: both
+        label: Both at home and abroad
+    sets_plan_fields:
+      profile.target_market: $answer
+    risk_callouts:
+      - id: india_cross_border_paperwork
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: target_market, op: in, value: [us_eu_global, both]}
+        severity: info
+        title: Selling abroad from India needs export paperwork
+        message: >-
+          Export of services and digital goods is usually zero-rated under GST only with a Letter of Undertaking (LUT) filed for the year,
+          and foreign receipts need bank inward remittance records (e-FIRA/FIRC). Physical exports also need an IEC, an AD code registration
+          and shipping bills. This is general guidance, not tax advice; confirm with a chartered accountant.
+        requires_acknowledgement: false
+
+  - id: q_starting_capital
+    field: capital_band
+    prompt: How much money can you put into the business before it earns anything?
+    input_type: single_choice
+    when: {field: primary_intent, op: eq, value: explore}
+    choices:
+      - id: under_250
+        label: Under $250
+        sets_plan_fields: {plan.budget_usd: 250}
+      - id: "250_1000"
+        label: $250 to $1,000
+        sets_plan_fields: {plan.budget_usd: 1000}
+      - id: "1000_5000"
+        label: $1,000 to $5,000
+        sets_plan_fields: {plan.budget_usd: 5000}
+      - id: 5000_plus
+        label: More than $5,000
+        sets_plan_fields: {plan.budget_usd: 5000}
+    sets_plan_fields:
+      profile.capital_band: $answer
+
+  - id: q_weekly_hours
+    field: weekly_hours
+    prompt: How many hours a week can you work on it?
+    input_type: single_choice
+    when: {field: primary_intent, op: eq, value: explore}
+    choices:
+      - id: under_10
+        label: Under 10 hours a week
+      - id: "10_25"
+        label: 10 to 25 hours a week
+      - id: 25_plus
+        label: More than 25 hours a week
+    sets_plan_fields:
+      profile.weekly_hours: $answer
+
+  - id: q_strengths
+    field: strengths
+    prompt: What are you good at? Choose up to four.
+    input_type: multi_choice
+    min_selected: 1
+    max_selected: 4
+    when: {field: primary_intent, op: eq, value: explore}
+    choices:
+      - id: writing
+        label: Writing and content
+      - id: design
+        label: Visual design and fashion
+      - id: coding
+        label: Coding and technical work
+      - id: sales_outreach
+        label: Talking to people and selling
+      - id: visual_craft
+        label: Hands-on craft and making things
+      - id: cooking_food
+        label: Cooking and food
+      - id: operations
+        label: Operations and logistics
+      - id: community
+        label: Building and running a community
+    sets_plan_fields:
+      profile.strengths: $answer
+
+  - id: q_business_model_preference
+    field: business_model_preference
+    prompt: What kind of business appeals to you most?
+    input_type: single_choice
+    when: {field: primary_intent, op: eq, value: explore}
+    choices:
+      - id: physical_goods
+        label: Physical products
+      - id: digital_knowledge
+        label: Digital products, courses or media
+      - id: services_agency
+        label: Services or an agency
+      - id: software_tools
+        label: Software or tools
+      - id: open
+        label: Open to whatever fits best
+    sets_plan_fields:
+      profile.business_model_preference: $answer
+
+  - id: q_customer_type
+    field: audience
+    prompt: Who do you want to sell to?
+    input_type: single_choice
+    when: {field: primary_intent, op: eq, value: explore}
+    choices:
+      - id: b2c
+        label: Consumers
+      - id: b2b
+        label: Businesses
+      - id: both
+        label: Both
+    sets_plan_fields:
+      profile.audience: $answer
+
+  - id: q_risk_and_ops_style
+    field: inventory_appetite
+    prompt: How hands-on do you want to be with stock and delivery?
+    input_type: single_choice
+    when: {field: primary_intent, op: eq, value: explore}
+    choices:
+      - id: none
+        label: No inventory and no shipping at all
+      - id: pod_or_dropship
+        label: Partners print or ship for me
+        description: Print-on-demand or dropshipping; you never hold stock.
+      - id: bulk_inventory
+        label: I can hold a small capsule of stock and manage suppliers and couriers
+      - id: local_service
+        label: Hands-on local work in the field, a kitchen or on deliveries
+    sets_plan_fields:
+      profile.inventory_appetite: $answer
+
+  - id: q_select_archetype
+    field: selected_archetype
+    prompt: These are the three best fits for what you told Gluons. Which one do you want to plan in detail?
+    help: Scores rank options for this conversation; they are not revenue predictions. Open any option's full breakdown before choosing.
+    input_type: single_choice
+    dynamic_choices: recommendations
+    selects_archetype: true
+    when: {field: primary_intent, op: eq, value: explore}
+    choices:
+      - id: choose_other
+        label: None of these; let me pick another business type
+
+  - id: q_pick_other_archetype
+    field: other_archetype
+    prompt: Which business type do you want to plan instead?
+    input_type: single_choice
+    dynamic_choices: archetypes
+    selects_archetype: true
+    when: {field: selected_archetype, op: eq, value: choose_other}

@@ -1,0 +1,118 @@
+chain_id: print_on_demand_merch
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your print-on-demand merch shop
+summary: >-
+  The print partner, sales channel, a physical sample, the holiday cutoff and honest return wording are the
+  decisions that separate a working merch shop from refunds and bad reviews.
+questions:
+  - id: q_pod_partner
+    field: pod_partner
+    prompt: Which print-on-demand partner will make and ship your products?
+    input_type: single_choice
+    choices:
+      - id: printful
+        label: Printful
+        description: In-house production; consistent quality, higher base cost.
+      - id: printify
+        label: Printify
+        description: A network of print providers; lower base cost, quality varies by provider.
+    sets_plan_fields:
+      providers.shipping_and_fulfillment: $answer
+
+  - id: q_primary_channel
+    field: primary_channel
+    prompt: Where will you sell?
+    input_type: single_choice
+    choices:
+      - id: shopify
+        label: My own Shopify store
+        sets_plan_fields:
+          providers.web_and_storefront: shopify
+      - id: etsy
+        label: Etsy
+        sets_plan_fields:
+          providers.marketplaces: etsy
+      - id: both
+        label: Both Shopify and Etsy
+        sets_plan_fields:
+          providers.web_and_storefront: shopify
+          providers.marketplaces: etsy
+    sets_plan_fields:
+      preferences.primary_channel: $answer
+    risk_callouts:
+      - id: etsy_commercial_access
+        when: {field: primary_channel, op: in, value: [etsy, both]}
+        severity: info
+        title: Etsy API access needs Etsy's approval
+        message: Etsy reviews apps before granting commercial API access. Until then, Gluons works from the simulator and you list items in Etsy yourself.
+        requires_acknowledgement: false
+
+  - id: q_sample_ordered
+    field: sample_ordered
+    prompt: Will you order a physical sample of every product before you list it?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.sample_ordered: $answer
+    risk_callouts:
+      - id: no_sample
+        when: {field: sample_ordered, op: eq, value: false}
+        severity: warning
+        title: Mockups hide print and colour problems
+        message: Colours, print placement and fabric often differ from the mockup. A sample is the cheapest way to avoid a wave of returns.
+
+  - id: q_seasonal_cutoff
+    field: seasonal_cutoff_accepted
+    prompt: Will you stop promising holiday delivery after 30 November, when print queues and carriers slow down?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.seasonal_cutoff_accepted: $answer
+      guardrails.seasonal_cutoff_month_day: "11-30"
+    risk_callouts:
+      - id: cutoff_stays
+        when: {field: seasonal_cutoff_accepted, op: eq, value: false}
+        severity: warning
+        title: The holiday cutoff stays in the plan
+        message: Late holiday orders that arrive after the holiday are the largest source of print-on-demand refunds. Gluons keeps the 30 November cutoff in promotion drafts.
+
+  - id: q_custom_goods_disclosure
+    field: custom_goods_disclosure
+    prompt: Will your shop say clearly which items are personalised to the customer's order and so cannot be returned for a change of mind?
+    help: >-
+      In the EU (Consumer Rights Directive Art. 16(c)) and the UK, goods made to the customer's specification or clearly personalised can be exempt
+      from the 14-day withdrawal right. Standard designs printed on demand are usually not exempt. This is general guidance, not legal advice.
+    input_type: boolean
+    sets_plan_fields:
+      preferences.custom_goods_disclosure: $answer
+    risk_callouts:
+      - id: withdrawal_right_applies
+        when:
+          all:
+            - {field: custom_goods_disclosure, op: eq, value: false}
+            - any:
+                - {field: target_market, op: in, value: [us_eu_global, both]}
+                - {field: country, op: in, value: [AT, BE, BG, HR, CY, CZ, DK, EE, FI, FR, DE, GR, IE, IT, LV, LT, LU, MT, NL, PL, PT, RO, SK, SI, ES, SE, GB]}
+        severity: warning
+        title: EU and UK buyers keep their 14-day withdrawal right
+        message: Without clear wording, treat every EU and UK order as returnable within 14 days and price that into your margin.
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will take payments on your own store?
+    input_type: single_choice
+    choices:
+      - id: stripe
+        label: Stripe
+      - id: razorpay
+        label: Razorpay (India)
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose Razorpay unless Stripe has already approved you.

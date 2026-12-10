@@ -1,0 +1,133 @@
+chain_id: online_courses_community
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your online course or community
+summary: >-
+  Format, platform, pricing, who handles sales tax and what happens to access after a refund. Platforms without
+  an API are called out before you commit to them.
+questions:
+  - id: q_course_format
+    field: course_format
+    prompt: What will people pay for?
+    input_type: single_choice
+    choices:
+      - id: cohort_live
+        label: A live cohort course with fixed dates
+      - id: self_paced
+        label: A self-paced recorded course
+      - id: community_membership
+        label: An ongoing paid community
+    sets_plan_fields:
+      preferences.course_format: $answer
+      plan.product_category: $answer
+
+  - id: q_platform
+    field: course_platform
+    prompt: Which platform will host the course or community?
+    input_type: single_choice
+    choices:
+      - id: teachable
+        label: Teachable
+        description: Courses with an API Gluons can read back, including enrolments.
+      - id: circle
+        label: Circle
+        description: Community-first, with an admin API for members and access.
+      - id: skool_manual_bridge
+        label: Skool
+        description: No public API. Works only through a Zapier bridge you run.
+    sets_plan_fields:
+      providers.courses_and_community: $answer
+    risk_callouts:
+      - id: skool_no_api
+        when: {field: course_platform, op: eq, value: skool_manual_bridge}
+        severity: warning
+        title: "Skool: Zapier bridge only, no public API"
+        message: >-
+          Gluons cannot connect to Skool directly. Data moves only through a Zapier bridge on a paid Zapier plan that you set up,
+          and Gluons cannot read back member access to prove a change happened. Teachable and Circle support verified access changes.
+
+  - id: q_skool_bridge_acceptance
+    field: skool_bridge_decision
+    prompt: Do you want to keep Skool with a Zapier bridge, or switch to a platform Gluons can verify?
+    input_type: single_choice
+    when: {field: course_platform, op: eq, value: skool_manual_bridge}
+    choices:
+      - id: accept_zapier_bridge
+        label: Keep Skool with a Zapier bridge
+        description: Access changes stay unverified and are marked as manual in the plan.
+      - id: switch_teachable
+        label: Switch to Teachable
+        sets_plan_fields:
+          providers.courses_and_community: teachable
+      - id: switch_circle
+        label: Switch to Circle
+        sets_plan_fields:
+          providers.courses_and_community: circle
+    sets_plan_fields:
+      preferences.skool_bridge_decision: $answer
+
+  - id: q_pricing_model
+    field: pricing_model
+    prompt: How will you charge?
+    input_type: single_choice
+    choices:
+      - id: one_time
+        label: A one-time price
+      - id: subscription
+        label: A monthly or yearly subscription
+    sets_plan_fields:
+      preferences.pricing_model: $answer
+
+  - id: q_tax_handling
+    field: tax_handling
+    prompt: Which company should take payments and handle sales tax and VAT?
+    input_type: single_choice
+    choices:
+      - id: lemon_squeezy
+        label: Lemon Squeezy (merchant of record)
+        description: Lemon Squeezy is the seller and handles sales tax and VAT for you.
+      - id: paddle
+        label: Paddle (merchant of record)
+        description: Paddle is the seller and handles sales tax and VAT for you.
+      - id: stripe
+        label: Stripe
+        description: You are the seller and register for sales tax and VAT yourself.
+      - id: razorpay
+        label: Razorpay (India)
+        description: For learners paying in India.
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: stripe_cross_border_tax
+        when:
+          all:
+            - {field: tax_handling, op: eq, value: stripe}
+            - {field: target_market, op: in, value: [us_eu_global, both]}
+        severity: info
+        title: With Stripe, foreign sales tax and VAT are yours to register and file
+        message: Selling digital courses abroad can create VAT or sales tax obligations in the buyer's country. A merchant of record takes that on for a higher fee.
+        requires_acknowledgement: false
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: tax_handling, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Use Lemon Squeezy or Paddle for global learners, or Razorpay at home.
+
+  - id: q_refund_revocation
+    field: refund_revocation
+    prompt: When a learner is refunded, should Gluons prepare the access removal and confirm it actually happened?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.refund_revocation: $answer
+      guardrails.access_revocation_readback_required: true
+    risk_callouts:
+      - id: refund_keeps_access
+        when: {field: refund_revocation, op: eq, value: false}
+        severity: warning
+        title: Refunded learners may keep access
+        message: >-
+          Without a revocation step, refunded learners can keep the course. The readback requirement stays in the plan;
+          it only matters once you approve a policy that lets Gluons change access.

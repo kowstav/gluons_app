@@ -1,0 +1,87 @@
+chain_id: digital_products_templates
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your digital products and templates shop
+summary: >-
+  What you sell, whether licence keys are needed, who acts as merchant of record and where launch traffic comes from.
+questions:
+  - id: q_asset_types
+    field: asset_types
+    prompt: What will you sell? Choose all that apply.
+    input_type: multi_choice
+    min_selected: 1
+    max_selected: 4
+    choices:
+      - id: templates
+        label: Templates and spreadsheets
+      - id: notion_figma_packs
+        label: Notion or Figma packs
+      - id: code_ui_kits
+        label: Code or UI kits
+      - id: ebooks
+        label: Ebooks and guides
+    sets_plan_fields:
+      preferences.asset_types: $answer
+
+  - id: q_license_keys
+    field: license_keys
+    prompt: Do your products need licence keys, for example to limit seats or activations?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.license_keys: $answer
+
+  - id: q_mor_choice
+    field: mor_choice
+    prompt: Which merchant of record will sell for you and handle sales tax and VAT?
+    input_type: single_choice
+    choices:
+      - id: lemon_squeezy
+        label: Lemon Squeezy
+        description: Built for digital products, with licence keys and file delivery.
+      - id: paddle
+        label: Paddle
+        description: Built for software and subscriptions.
+    sets_plan_fields:
+      providers.receive_payments: $answer
+
+  - id: q_distribution
+    field: distribution
+    prompt: Where will launch traffic come from?
+    input_type: single_choice
+    choices:
+      - id: beehiiv
+        label: My own newsletter on beehiiv
+        sets_plan_fields:
+          providers.email_and_messages: beehiiv
+      - id: gumroad_import_to_ls
+        label: An existing Gumroad audience moving to Lemon Squeezy
+      - id: shopify_digital
+        label: A Shopify store with digital downloads
+        sets_plan_fields:
+          providers.web_and_storefront: shopify
+    sets_plan_fields:
+      preferences.distribution: $answer
+    risk_callouts:
+      - id: no_gumroad_connector
+        when: {field: distribution, op: eq, value: gumroad_import_to_ls}
+        severity: info
+        title: Gluons has no Gumroad connector
+        message: Re-list the products in Lemon Squeezy yourself. Gluons will not read Gumroad sales or customers.
+        requires_acknowledgement: false
+
+  - id: q_price_point
+    field: price_point_usd
+    prompt: What will your main product cost, in US dollars?
+    input_type: number
+    min: 1
+    max: 2000
+    unit: USD
+    sets_plan_fields:
+      preferences.price_point_usd: $answer
+    risk_callouts:
+      - id: very_low_price
+        when: {field: price_point_usd, op: lte, value: 4}
+        severity: info
+        title: Payment fees take a large share of very cheap products
+        message: Merchant-of-record fees include a fixed amount per order, so a product under $5 keeps much less of its price. Bundles raise the order value.
+        requires_acknowledgement: false

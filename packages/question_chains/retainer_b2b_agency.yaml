@@ -1,0 +1,71 @@
+chain_id: retainer_b2b_agency
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your B2B retainer agency
+summary: >-
+  A niche, a retainer price, a reporting rhythm, where workflow alerts go and where scope is written down.
+questions:
+  - id: q_niche_vertical
+    field: niche_vertical
+    prompt: Which kind of client will you serve? For example, "dental clinics" or "B2B SaaS startups".
+    input_type: text
+    max_length: 120
+    sets_plan_fields:
+      preferences.niche_vertical: $answer
+      plan.product_category: $answer
+
+  - id: q_retainer_price
+    field: retainer_price_usd
+    prompt: What will one client pay per month, in US dollars?
+    input_type: number
+    min: 300
+    max: 100000
+    unit: USD per month
+    sets_plan_fields:
+      preferences.retainer_price_usd: $answer
+
+  - id: q_reporting_cadence
+    field: reporting_cadence
+    prompt: How often will clients get a results report?
+    input_type: single_choice
+    choices:
+      - id: weekly
+        label: Weekly
+      - id: biweekly
+        label: Every two weeks
+      - id: monthly_roi
+        label: Monthly, with return on spend
+    sets_plan_fields:
+      preferences.reporting_cadence: $answer
+
+  - id: q_alert_channel
+    field: alert_channel
+    prompt: Where should Gluons alert you when a client workflow needs attention?
+    input_type: single_choice
+    choices:
+      - id: slack
+        label: Slack
+        sets_plan_fields:
+          providers.alerts_and_escalations: slack
+      - id: telegram
+        label: Telegram
+        sets_plan_fields:
+          providers.alerts_and_escalations: telegram
+      - id: email
+        label: Email
+    sets_plan_fields:
+      preferences.alert_channel: $answer
+
+  - id: q_scope_source
+    field: scope_source
+    prompt: Where are contracts and scope written down?
+    input_type: single_choice
+    choices:
+      - id: notion
+        label: Notion
+        sets_plan_fields:
+          providers.business_records: notion
+      - id: documents_elsewhere
+        label: Signed documents stored elsewhere
+    sets_plan_fields:
+      preferences.scope_source: $answer

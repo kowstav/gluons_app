@@ -103,44 +103,60 @@ def create(
             seconds = trigger.get("seconds", 3600)
             if type(seconds) is not int or seconds < 1:
                 raise validation_failed("Interval trigger seconds must be a positive integer.")
-    skill = get_registry().get(skill_id)
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        if plan_id is not None:
-            plan = session.get(Plan, plan_id)
-            if plan is None:
-                raise not_found("Plan")
-            if plan.skill_id != skill.slug:
-                raise validation_failed("That plan is for a different skill.")
-        automation = Automation(
-            id=new_id("aut"),
-            tenant_id=principal.tenant_id,
-            plan_id=plan_id,
-            skill_id=skill.slug,
-            skill_version=skill.version,
-            name=name or skill.title,
-            risk_tier=skill.risk_tier,
-            config=config or {},
-            trigger=trigger or {},
-            monthly_budget_usd=monthly_budget_usd,
-            mode="shadow",
-            status="draft",
-            created_by=principal.actor_id,
-            created_via=principal.via,
-        )
-        session.add(automation)
-        session.flush()
-        transition_automation(automation, "ready")
-        audit.record(
-            session,
-            tenant_id=principal.tenant_id,
-            category="automation",
-            event_type="automation.created",
-            actor=principal,
-            resource_type="automation",
-            resource_id=automation.id,
-            data={"skill_id": skill.slug, "skill_version": skill.version, "via": principal.via},
-        )
-        return serialize(automation)
+        return serialize(create_in_session(session, principal, skill_id=skill_id, name=name, plan_id=plan_id, config=config,
+                                           monthly_budget_usd=monthly_budget_usd, trigger=trigger))
+
+
+def create_in_session(
+    session: Session,
+    principal: Principal,
+    *,
+    skill_id: str,
+    name: str | None = None,
+    plan_id: str | None = None,
+    config: dict[str, Any] | None = None,
+    monthly_budget_usd: Decimal | float | None = None,
+    trigger: dict[str, Any] | None = None,
+) -> Automation:
+    """Creates a ready automation inside the caller's transaction, so a larger setup commits as one unit."""
+    skill = get_registry().get(skill_id)
+    if plan_id is not None:
+        plan = session.get(Plan, plan_id)
+        if plan is None:
+            raise not_found("Plan")
+        if plan.skill_id != skill.slug:
+            raise validation_failed("That plan is for a different skill.")
+    automation = Automation(
+        id=new_id("aut"),
+        tenant_id=principal.tenant_id,
+        plan_id=plan_id,
+        skill_id=skill.slug,
+        skill_version=skill.version,
+        name=name or skill.title,
+        risk_tier=skill.risk_tier,
+        config=config or {},
+        trigger=trigger or {},
+        monthly_budget_usd=monthly_budget_usd,
+        mode="shadow",
+        status="draft",
+        created_by=principal.actor_id,
+        created_via=principal.via,
+    )
+    session.add(automation)
+    session.flush()
+    transition_automation(automation, "ready")
+    audit.record(
+        session,
+        tenant_id=principal.tenant_id,
+        category="automation",
+        event_type="automation.created",
+        actor=principal,
+        resource_type="automation",
+        resource_id=automation.id,
+        data={"skill_id": skill.slug, "skill_version": skill.version, "via": principal.via},
+    )
+    return automation
 
 
 def get(principal: Principal, automation_id: str) -> dict[str, Any]:

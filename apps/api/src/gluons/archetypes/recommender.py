@@ -179,24 +179,25 @@ def payment_rail(country: str, business_model: str, target_market: str, payment_
     return {"rail": "direct_processor", "providers": ["stripe"], "why": "A direct processor fits domestic sales."}
 
 
-def _advisory(profile: DiscoveryProfile, ranked: list[Archetype]) -> dict[str, Any] | None:
-    if profile.country != "IN" and profile.target_market == "domestic":
+def advisory(country: str, target_market: str, payment_preference: str, ranked: list[Archetype]) -> dict[str, Any] | None:
+    """Cross-border and India-specific obligations for the given archetypes. General guidance, not tax advice."""
+    if country != "IN" and target_market == "domestic":
         return None
-    rails = {a.id: payment_rail(profile.country, a.business_model, profile.target_market, profile.payment_preference) for a in ranked}
-    if profile.country != "IN":
-        return {"country": profile.country, "cross_border": True, "payment_rails": rails,
+    rails = {a.id: payment_rail(country, a.business_model, target_market, payment_preference) for a in ranked}
+    if country != "IN":
+        return {"country": country, "cross_border": True, "payment_rails": rails,
                 "obligations": ["Check VAT/GST collection duties in each destination before the first sale.",
                                 "Customs duties and restricted goods rules apply to physical exports."],
                 "basis": "general_guidance_not_tax_advice"}
     physical = any(a.business_model == "physical_goods" for a in ranked)
     obligations = []
-    if profile.target_market != "domestic":
+    if target_market != "domestic":
         obligations.append("Digital and service exports: GST registration and an annual LUT to export without IGST; keep e-FIRA "
                            "records for every foreign remittance.")
         if physical:
             obligations.append("Physical exports: Importer Exporter Code (IEC), AD Code registration at the shipping port, and shipping bills.")
     obligations.append("Food businesses need FSSAI registration or a licence before selling.")
-    return {"country": "IN", "cross_border": profile.target_market != "domestic", "payment_rails": rails,
+    return {"country": "IN", "cross_border": target_market != "domestic", "payment_rails": rails,
             "obligations": obligations, "basis": "general_guidance_not_tax_advice",
             "notice": "Confirm registrations with a qualified chartered accountant before trading."}
 
@@ -274,7 +275,7 @@ def recommend(profile: DiscoveryProfile, catalog: ArchetypeCatalog, *, limit: in
         },
         "excluded": [{"archetype_id": a.id, "blocked_reasons": s["blocked_reasons"]}
                      for a, s in scored if s["blocked_reasons"]],
-        "india_global_advisory": _advisory(profile, [a for a, _ in top]),
+        "india_global_advisory": advisory(profile.country, profile.target_market, profile.payment_preference, [a for a, _ in top]),
         "scoring": {"method": "deterministic_weighted", "version": SCORING_VERSION, "weights": dict(WEIGHTS), "max_score": 100},
         "evidence": {"basis": "owner_stated_preferences", "measured": False,
                      "notice": "Fit scores rank options for discussion. They are not revenue or success predictions."},

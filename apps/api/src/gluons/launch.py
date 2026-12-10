@@ -135,6 +135,9 @@ def start(principal: Principal, plan_id: str, expected_version: int) -> dict[str
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         plan = _load(session, plan_id, lock=True)
         check_version(plan.version, expected_version)
+        if plan.archetype_id is not None:
+            # Blueprint plans move forward through their own setup session and automations.
+            raise conflict("This plan came from a business blueprint. Continue it from its setup and automations.")
         if plan.branch_status in {"PAUSED", "CANCELLED"}:
             raise conflict("This plan has been paused or cancelled.")
         if plan.state.get("started"):

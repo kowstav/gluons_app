@@ -8,7 +8,8 @@ from gluons.config import REPO_ROOT, get_settings
 from gluons.core import fingerprint, not_found
 
 GuideId = Literal[
-    "first_request", "change_settings", "start_business", "delegate_workflow", "run_and_combine", "monitor_and_recover",
+    "first_request", "change_settings", "start_business", "discover_business", "delegate_workflow", "run_and_combine",
+    "monitor_and_recover",
 ]
 
 

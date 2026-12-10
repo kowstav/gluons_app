@@ -1,0 +1,113 @@
+chain_id: micro_saas_subscription
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your micro-SaaS
+summary: >-
+  Pricing, the billing and tax layer, the activation moment, failed-payment handling and an honest cancel flow.
+questions:
+  - id: q_pricing_tiers
+    field: pricing_tiers
+    prompt: How will you price the product?
+    input_type: single_choice
+    choices:
+      - id: single_plan
+        label: One plan
+      - id: good_better_best
+        label: Three tiers
+      - id: usage_based
+        label: Pay for what you use
+    sets_plan_fields:
+      preferences.pricing_tiers: $answer
+
+  - id: q_billing_layer
+    field: billing_layer
+    prompt: Which company will bill customers and handle sales tax and VAT?
+    input_type: single_choice
+    choices:
+      - id: paddle
+        label: Paddle (merchant of record)
+      - id: lemon_squeezy
+        label: Lemon Squeezy (merchant of record)
+      - id: stripe
+        label: Stripe Billing
+        description: You are the seller and register for sales tax and VAT yourself.
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: stripe_cross_border_tax
+        when:
+          all:
+            - {field: billing_layer, op: eq, value: stripe}
+            - {field: target_market, op: in, value: [us_eu_global, both]}
+        severity: info
+        title: With Stripe, foreign sales tax and VAT are yours to register and file
+        message: Selling software abroad can create VAT or sales tax obligations in each customer's country. A merchant of record takes that on for a higher fee.
+        requires_acknowledgement: false
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: billing_layer, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Paddle or Lemon Squeezy can bill global customers for you.
+
+  - id: q_activation_metric
+    field: activation_metric
+    prompt: What does a new user do that shows the product worked for them? For example, "sends the first invoice".
+    input_type: text
+    max_length: 120
+    sets_plan_fields:
+      preferences.activation_metric: $answer
+
+  - id: q_ttv_minutes
+    field: ttv_minutes
+    prompt: How many minutes should it take a new user to reach that moment? Gluons recommends five or fewer.
+    input_type: number
+    min: 1
+    max: 120
+    unit: minutes
+    sets_plan_fields:
+      guardrails.ttv_target_minutes: $answer
+    risk_callouts:
+      - id: slow_activation
+        when: {field: ttv_minutes, op: gte, value: 16}
+        severity: info
+        title: Slow activation shows up as churn
+        message: Users who do not reach value in their first session rarely come back. Onboarding emails in the plan aim at this target.
+        requires_acknowledgement: false
+
+  - id: q_dunning_policy
+    field: dunning_policy
+    prompt: When a renewal payment fails, what should happen?
+    input_type: single_choice
+    choices:
+      - id: grace_7_then_downgrade
+        label: Retry for 7 days, then move to a free plan
+        sets_plan_fields:
+          guardrails.dunning_grace_days: 7
+      - id: grace_7_then_cancel
+        label: Retry for 7 days, then cancel
+        sets_plan_fields:
+          guardrails.dunning_grace_days: 7
+      - id: grace_14_then_cancel
+        label: Retry for 14 days, then cancel
+        sets_plan_fields:
+          guardrails.dunning_grace_days: 14
+    sets_plan_fields:
+      preferences.dunning_policy: $answer
+
+  - id: q_cancel_flow
+    field: cancel_flow_compliant
+    prompt: Will customers be able to cancel online, in about as many steps as it took to sign up?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.cancel_flow_compliant: $answer
+    risk_callouts:
+      - id: hard_to_cancel
+        when: {field: cancel_flow_compliant, op: eq, value: false}
+        severity: critical
+        title: Hard-to-cancel subscriptions break consumer rules
+        message: >-
+          Several US states, including California, require online cancellation for subscriptions bought online, and EU and UK consumer
+          rules expect an easy exit. Payment providers also treat cancellation complaints as disputes. This is general guidance, not legal advice.

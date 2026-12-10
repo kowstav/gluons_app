@@ -14,9 +14,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import EmailStr, Field
 
-from gluons import alert_routing, approvals, assistant_guides, billing, setup_guidance, setup_sessions, tasks
+from gluons import alert_routing, approvals, assistant_guides, billing, discovery_sessions, setup_guidance, setup_sessions, tasks
 from gluons.api.deps import idempotent
-from gluons.archetypes import recommender
+from gluons.archetypes import materializer, recommender
 from gluons.archetypes import service as archetype_service
 from gluons.authz import Principal
 from gluons.config import get_settings
@@ -76,7 +76,9 @@ def create_server() -> MCPServer:
                      "For advanced settings or configuration changes, use the change_settings guide and make the change through a supported tool. "
                      "Find the user's business outcome and ask only the question that changes the next step. "
                      "Use inspect_automation to check the skill, then take the supported step the user requested, such as saving a draft or running a shadow trial. "
-                     "For starting a business or handing off work, use start_workflow_setup and follow its current question. "
+                     "When the owner has no launch plan or asks for business ideas or how to start a business, call start_business_discovery "
+                     "and ask only the returned question.prompt with its question.choices, verbatim and in order. "
+                     "For handing off existing work, use start_workflow_setup and follow its current question. "
                      "Read the operating instructions for the user's intent with get_assistant_guide. "
                      "Explain the returned decision plan and setup areas in chat. Ask for rules before planning delegated choices. "
                      "Resume saved setup with list_workflow_setups. Use registered Gluons skills and existing task IDs. "
@@ -124,6 +126,11 @@ def create_server() -> MCPServer:
         return _call(archetype_service.list_archetypes)
 
     @server.tool(annotations={"readOnlyHint": True})
+    def get_business_archetype(archetype_id: Id) -> dict[str, Any]:
+        """Show one business archetype in full: capital breakdown, stack, guardrails, risks and 30-day roadmap."""
+        return _call(lambda p: archetype_service.get_archetype(p, archetype_id))
+
+    @server.tool(annotations={"readOnlyHint": True})
     def recommend_businesses(
         capital_band: recommender.CapitalBand, weekly_hours: recommender.HoursBand,
         country: Annotated[str, Field(pattern=r"^[A-Za-z]{2}$")], target_market: recommender.TargetMarket = "domestic",
@@ -144,6 +151,45 @@ def create_server() -> MCPServer:
                    "inventory_appetite": inventory_appetite, "payment_preference": payment_preference,
                    "interest_tags": interest_tags or []}
         return _call(lambda p: archetype_service.recommend_for(p, profile))
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    def start_business_discovery(idempotency_key: Key, archetype_id: Id | None = None) -> dict[str, Any]:
+        """Start server-controlled business discovery for the owner. Nothing is authorized.
+
+        Ask the owner exactly question.prompt and offer only question.choices. Pass archetype_id only
+        when the owner already named one of the business types from list_business_archetypes.
+        """
+        return _mutate("start_business_discovery", idempotency_key, {"archetype_id": archetype_id},
+                       lambda p: discovery_sessions.start(p, archetype_id=archetype_id))
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    def answer_business_discovery(discovery_session_id: Id, question_id: Id,
+                                  answer: str | int | float | bool | Annotated[list[str], Field(max_length=20)],
+                                  expected_version: Version,
+                                  acknowledge: Annotated[list[str], Field(max_length=6)] | None = None) -> dict[str, Any]:
+        """Record the owner's answer to the current question only; any other question is refused with the one to ask.
+
+        If the result asks for acknowledgement, show each callout to the owner and resubmit with acknowledge
+        only when the owner accepts the risk.
+        """
+        return _call(lambda p: discovery_sessions.answer(p, discovery_session_id, question_id=question_id, value=answer,
+                                                         expected_version=expected_version, acknowledge=acknowledge))
+
+    @server.tool(annotations={"readOnlyHint": True})
+    def get_business_discovery_state(discovery_session_id: Id | None = None) -> dict[str, Any]:
+        """Return the current discovery question and progress. Without an id, the owner's latest open discovery."""
+        if discovery_session_id:
+            return _call(lambda p: discovery_sessions.get_state(p, discovery_session_id))
+        return _call(lambda p: {"discovery": discovery_sessions.latest_open(p)})
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    def materialize_business_blueprint(discovery_session_id: Id, idempotency_key: Key) -> dict[str, Any]:
+        """Create the launch plan, a setup limited to the chosen providers and paused automations from a finished discovery.
+
+        Automations stay off until the owner signs a policy in Gluons Web. Offer the returned shadow dry run first.
+        """
+        return _mutate("materialize_business_blueprint", idempotency_key, {"id": discovery_session_id},
+                       lambda p: materializer.materialize(p, discovery_session_id))
 
     @server.tool(annotations={"readOnlyHint": True})
     def list_workflow_setups() -> dict[str, Any]:

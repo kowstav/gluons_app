@@ -53,7 +53,9 @@ DATASETS: dict[str, tuple[type, str | None, tuple[str, ...]]] = {
     "messages": (m.ChannelMessage, "created_at", ("id", "thread_id", "channel", "direction", "sender", "recipient", "status", "classification", "created_at")),
     "notifications": (m.Notification, "created_at", ("id", "kind", "severity", "resource_type", "resource_id", "recipient_role", "deliver_after", "escalate_after", "escalated_at", "acknowledged_at", "acknowledged_by", "read_at", "delivered_at", "created_at")),
     "calls": (m.Call, "started_at", ("id", "phone_route_id", "provider", "conversation_id", "caller", "status", "duration_seconds", "cost_usd", "run_id", "is_test", "started_at", "ended_at")),
-    "launch_plans": (m.LaunchPlan, "created_at", ("id", "country", "product_category", "budget_usd", "fulfillment_model", "stage", "branch_status", "created_by", "created_via", "created_at", "updated_at", "version")),
+    "launch_plans": (m.LaunchPlan, "created_at", ("id", "country", "product_category", "budget_usd", "fulfillment_model", "stage", "branch_status", "created_by", "created_via", "created_at", "updated_at", "version", "archetype_id", "discovery_session_id")),
+    # The owner's own discovery answers. Free-text answers were screened for credentials when given.
+    "discovery_sessions": (m.DiscoverySession, "created_at", ("id", "principal_id", "created_via", "stage", "chain_id", "chain_version", "archetype_id", "current_question_id", "answers_json", "warnings_acknowledged_json", "recommended_archetypes_json", "status", "launch_plan_id", "expires_at", "created_at", "updated_at", "version")),
     "suppliers": (m.Supplier, "created_at", ("id", "plan_id", "name", "contact_email", "status", "evidence_date", "first_contact_approved_at", "created_at")),
     "supplier_quotes": (m.SupplierQuote, "created_at", ("id", "supplier_id", "product", "unit_cost_minor", "currency", "moq", "lead_time_days", "shipping_minor", "duties_minor", "status", "created_at")),
     "audit": (m.AuditEvent, "created_at", ("id", "seq", "category", "event_type", "actor_kind", "actor_id", "resource_type", "resource_id", "decision", "prev_hash", "hash", "created_at")),
@@ -196,7 +198,8 @@ def export_page(principal: Principal, dataset: str, *, cursor: str | None = None
                                                for consent in row["passport_consents"]]
             if dataset == "setup_sessions":
                 keys = ("id", "intent", "launch_plan_id", "status", "version", "created_at", "expires_at", "created_by",
-                        "connection_session_id", "reused_connection_id", "reused_capabilities")
+                        "connection_session_id", "reused_connection_id", "reused_capabilities", "archetype_id", "setup_areas",
+                        "required_providers")
                 record["setup_sessions"] = [
                     {key: item.get(key) for key in keys} |
                     {key: item[key] for key in ("answers", "workflow_artifact") if key in item}

@@ -4,7 +4,8 @@ Organization -> User/Role -> Connection -> SkillVersion -> Automation -> Run -> 
 
 `tenant_id` always references organizations.id and is never accepted from a request
 body: it comes from the authenticated principal. Row level security is applied in
-migration 0002 to every table listed in TENANT_TABLES.
+migration 0002 to the initial tables and by each later migration to the table it creates;
+TENANT_TABLES lists them all.
 """
 from __future__ import annotations
 
@@ -1211,6 +1212,35 @@ class LaunchPlan(Base):
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _created()
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    # Set only for plans materialized from a business archetype; older plans keep NULL.
+    archetype_id: Mapped[str | None] = mapped_column(String(64))
+    discovery_session_id: Mapped[str | None] = mapped_column(String(40), index=True)
+
+
+class DiscoverySession(Base):
+    """Server-held cursor through the discovery and archetype question chains."""
+
+    __tablename__ = "discovery_sessions"
+    __table_args__ = (Index("ix_discovery_sessions_owner_status", "tenant_id", "principal_id", "status"),)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    tenant_id: Mapped[str] = _tenant()
+    principal_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_via: Mapped[str] = mapped_column(String(20), nullable=False, server_default="web")
+    stage: Mapped[str] = mapped_column(String(30), nullable=False, server_default="discovery")
+    chain_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    chain_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    archetype_id: Mapped[str | None] = mapped_column(String(64))
+    current_question_id: Mapped[str | None] = mapped_column(String(64))
+    answers_json: Mapped[list] = _json("[]")
+    warnings_acknowledged_json: Mapped[list] = _json("[]")
+    recommended_archetypes_json: Mapped[dict] = _json()
+    status: Mapped[str] = mapped_column(String(30), nullable=False, server_default="in_progress")
+    launch_plan_id: Mapped[str | None] = mapped_column(String(40))
+    materialization: Mapped[dict] = _json()
+    expires_at: Mapped[datetime] = _ts(nullable=False)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _created()
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
 
 
 class LaunchEvidence(Base):
@@ -1261,8 +1291,9 @@ class SupplierQuote(Base):
     created_at: Mapped[datetime] = _created()
 
 
-# Every table that row level security must cover. A test asserts this list is complete.
-TENANT_TABLES: tuple[str, ...] = (
+# Tables created by the first schema migration. Migrations 0002 and 0007 secure exactly
+# these; a table added later is secured by the migration that creates it.
+INITIAL_TENANT_TABLES: tuple[str, ...] = (
     "memberships",
     "invitations",
     "assist_sessions",
@@ -1304,3 +1335,5 @@ TENANT_TABLES: tuple[str, ...] = (
     "suppliers",
     "supplier_quotes",
 )
+# Every table that row level security must cover. A test asserts this list is complete.
+TENANT_TABLES: tuple[str, ...] = (*INITIAL_TENANT_TABLES, "discovery_sessions")

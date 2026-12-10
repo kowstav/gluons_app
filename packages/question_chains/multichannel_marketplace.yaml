@@ -1,0 +1,118 @@
+chain_id: multichannel_marketplace
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your multichannel marketplace business
+summary: >-
+  Channels, one source of truth for stock, a safety buffer, an automatic stockout pause and who ships the orders.
+  Overselling across channels is the failure this plan is built to prevent.
+questions:
+  - id: q_channels
+    field: channels
+    prompt: Which channels will you sell on? Choose at least two.
+    input_type: multi_choice
+    min_selected: 2
+    max_selected: 4
+    choices:
+      - id: shopify
+        label: My own Shopify store
+      - id: etsy
+        label: Etsy
+      - id: amazon_sp_api
+        label: Amazon
+      - id: tiktok_shop
+        label: TikTok Shop
+    sets_plan_fields:
+      providers.marketplaces: $answer
+    risk_callouts:
+      - id: amazon_eventbridge
+        when: {field: channels, op: contains, value: amazon_sp_api}
+        severity: warning
+        title: "Amazon SP-API: EventBridge required"
+        message: >-
+          Amazon sends order and inventory notifications through Amazon EventBridge, which you set up in your own AWS account,
+          and the app needs Amazon's developer approval. Until both are in place Gluons uses the simulator for Amazon.
+      - id: tiktok_app_review
+        when: {field: channels, op: contains, value: tiktok_shop}
+        severity: info
+        title: TikTok Shop needs an approved app
+        message: TikTok Shop grants API access only to reviewed apps in supported regions. Until then Gluons uses the simulator for TikTok Shop.
+        requires_acknowledgement: false
+
+  - id: q_hub_source
+    field: sku_source_of_truth
+    prompt: Which system holds the true stock count for every SKU?
+    input_type: single_choice
+    choices:
+      - id: shopify
+        label: Shopify
+      - id: erpnext
+        label: ERPNext
+        sets_plan_fields:
+          providers.business_records: erpnext
+    sets_plan_fields:
+      preferences.sku_source_of_truth: $answer
+
+  - id: q_safety_buffer
+    field: safety_buffer_units
+    prompt: How many units per SKU should be held back from the marketplaces as a safety buffer? The minimum is 3.
+    input_type: number
+    min: 3
+    max: 50
+    unit: units
+    sets_plan_fields:
+      guardrails.inventory_safety_buffer: $answer
+
+  - id: q_stockout_killswitch
+    field: stockout_killswitch
+    prompt: When a SKU falls to its safety buffer, should Gluons prepare a pause of that listing on every channel for you to approve?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.stockout_killswitch: $answer
+    risk_callouts:
+      - id: oversell_risk
+        when: {field: stockout_killswitch, op: eq, value: false}
+        severity: warning
+        title: Overselling hurts marketplace standing
+        message: Cancelled orders from overselling count against your seller metrics, and repeated cancellations can suspend a listing or account.
+
+  - id: q_fulfillment_choice
+    field: fulfillment_choice
+    prompt: Who will pack and ship marketplace orders?
+    input_type: single_choice
+    choices:
+      - id: fba
+        label: Amazon (FBA) or another marketplace's fulfillment
+        sets_plan_fields:
+          plan.fulfillment_model: 3pl
+      - id: fbm
+        label: I ship them myself
+        sets_plan_fields:
+          plan.fulfillment_model: inventory
+      - id: third_party_3pl
+        label: A third-party warehouse (3PL)
+        sets_plan_fields:
+          plan.fulfillment_model: 3pl
+    sets_plan_fields:
+      preferences.fulfillment_choice: $answer
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will take payments on your own store?
+    input_type: single_choice
+    when: {field: channels, op: contains, value: shopify}
+    choices:
+      - id: stripe
+        label: Stripe
+      - id: razorpay
+        label: Razorpay (India)
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose Razorpay unless Stripe has already approved you.
