@@ -50,11 +50,11 @@ variable "credit_limited_pilot" {
 
   validation {
     condition = !var.credit_limited_pilot || (
-      var.region == "us-central1" && !var.enable_load_balancer &&
+      var.region == "us-central1" && !var.enable_load_balancer && !var.enable_static_egress &&
       var.api_host == "" && var.web_host == "" && var.billing_account == "" &&
       var.worker_invoker_iam_check
     )
-    error_message = "The credit-limited pilot requires us-central1, Cloud Run origins, owner-managed budgets, and IAM on the private worker."
+    error_message = "The credit-limited pilot keeps load balancer, Cloud Armor and static NAT out, and requires us-central1, Cloud Run origins, owner-managed budgets, and IAM on the private worker."
   }
 }
 variable "pilot_database_running" {

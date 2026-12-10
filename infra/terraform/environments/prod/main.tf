@@ -64,11 +64,11 @@ variable "private_pilot" {
 
   validation {
     condition = !var.private_pilot || (
-      !var.enable_load_balancer && var.api_host == "" && var.web_host == "" &&
+      !var.enable_load_balancer && !var.enable_static_egress && var.api_host == "" && var.web_host == "" &&
       var.billing_account == "" && var.worker_invoker_iam_check &&
       (var.pilot_database_running || !var.worker_wake_enabled)
     )
-    error_message = "The private pilot uses Cloud Run origins, owner-managed billing alerts, and IAM on the worker. Turn off the schedule before stopping the database."
+    error_message = "The private pilot keeps load balancer, Cloud Armor and static NAT out, and uses Cloud Run origins, owner-managed billing alerts, and IAM on the worker. Turn off the schedule before stopping the database."
   }
 }
 variable "pilot_database_running" {

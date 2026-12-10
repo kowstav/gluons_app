@@ -12,6 +12,7 @@ terraform {
 
 variable "prefix" { type = string }
 variable "region" { type = string }
+variable "project_number" { type = string }
 variable "service_accounts" {
   type        = map(string)
   description = "Service account email by workload name."
@@ -163,7 +164,27 @@ resource "google_kms_crypto_key_iam_member" "vault_user" {
   member        = "serviceAccount:${var.service_accounts[each.value]}"
 }
 
+# Dedicated KMS key for temporary media staging objects so Cloud Storage never holds IAM grants
+# on the provider credential vault key.
+resource "google_kms_crypto_key" "media_staging" {
+  name            = "media-staging"
+  key_ring        = google_kms_key_ring.vault.id
+  rotation_period = "7776000s"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_kms_crypto_key_iam_member" "media_staging_gcs" {
+  crypto_key_id = google_kms_crypto_key.media_staging.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:service-${var.project_number}@gs-project-accounts.iam.gserviceaccount.com"
+}
+
 output "kms_key_id" { value = google_kms_crypto_key.vault.id }
+output "media_kms_key_id" { value = google_kms_crypto_key.media_staging.id }
+output "media_kms_key_name" { value = google_kms_crypto_key.media_staging.name }
 output "mounted_env" {
   description = "Env var to secret id, by workload."
   value       = local.mounted_env

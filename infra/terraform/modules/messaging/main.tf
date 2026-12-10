@@ -51,6 +51,14 @@ locals {
     "webhooks-marketplaces",
   ]
 
+  webhook_topics = toset([
+    "webhooks-payments",
+    "webhooks-commerce",
+    "webhooks-creator",
+    "webhooks-logistics",
+    "webhooks-marketplaces",
+  ])
+
   # Least privilege by queue and topic, not across the project.
   enqueuers = {
     "model-work:api"               = { queue = "model-work", account = "api" }
@@ -215,10 +223,52 @@ resource "google_pubsub_subscription_iam_member" "agent_forwards_dead_letters" {
   member       = local.pubsub_agent
 }
 
+resource "google_pubsub_subscription" "webhook_worker" {
+  for_each                   = local.webhook_topics
+  name                       = "${var.prefix}-${each.key}-worker"
+  topic                      = google_pubsub_topic.event[each.key].id
+  ack_deadline_seconds       = 60
+  message_retention_duration = "604800s"
+
+  expiration_policy {
+    ttl = ""
+  }
+
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.event["dead-letters"].id
+    max_delivery_attempts = 5
+  }
+
+  retry_policy {
+    minimum_backoff = "10s"
+    maximum_backoff = "600s"
+  }
+}
+
+resource "google_pubsub_subscription_iam_member" "webhook_worker_subscriber" {
+  for_each     = local.webhook_topics
+  subscription = google_pubsub_subscription.webhook_worker[each.key].name
+  role         = "roles/pubsub.subscriber"
+  member       = "serviceAccount:${var.service_accounts["worker"]}"
+}
+
+resource "google_pubsub_subscription_iam_member" "agent_forwards_webhook_dead_letters" {
+  for_each     = local.webhook_topics
+  subscription = google_pubsub_subscription.webhook_worker[each.key].name
+  role         = "roles/pubsub.subscriber"
+  member       = local.pubsub_agent
+}
+
 output "queue_ids" {
   value = { for name, queue in google_cloud_tasks_queue.queue : name => queue.id }
 }
 output "topic_ids" {
   value = { for name, topic in google_pubsub_topic.event : name => topic.id }
+}
+output "webhook_subscription_names" {
+  value = { for name, sub in google_pubsub_subscription.webhook_worker : name => sub.name }
+}
+output "webhook_dead_letter_max_attempts" {
+  value = 5
 }
 output "gmail_topic_id" { value = google_pubsub_topic.gmail.id }

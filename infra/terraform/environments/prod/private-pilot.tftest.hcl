@@ -67,3 +67,14 @@ run "stopped_database_rejects_worker_schedule" {
 
   expect_failures = [var.private_pilot]
 }
+
+run "private_pilot_rejects_static_egress" {
+  command = plan
+
+  variables {
+    private_pilot        = true
+    enable_static_egress = true
+  }
+
+  expect_failures = [var.private_pilot]
+}

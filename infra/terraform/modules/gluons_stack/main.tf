@@ -100,6 +100,7 @@ module "security" {
   source            = "../security"
   prefix            = local.prefix
   region            = var.region
+  project_number    = data.google_project.current.number
   service_accounts  = module.identities.emails
   populated_secrets = var.populated_secrets
   depends_on        = [google_project_service.required]
@@ -113,8 +114,9 @@ module "storage" {
   service_accounts             = module.identities.emails
   evidence_retention_days      = var.evidence_retention_days
   export_retention_days        = var.export_retention_days
+  media_kms_key_id             = module.security.media_kms_key_id
   media_staging_retention_days = var.media_staging_retention_days
-  depends_on                   = [google_project_service.required]
+  depends_on                   = [google_project_service.required, module.security]
 }
 
 module "messaging" {

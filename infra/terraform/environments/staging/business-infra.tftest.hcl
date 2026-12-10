@@ -34,8 +34,13 @@ run "business_infra_staging_baseline" {
   }
 
   assert {
-    condition     = output.gluons.media_staging_bucket == "gluons-fictional-staging-test-gluons-staging-media-staging"
-    error_message = "Staging media bucket must be provisioned with environment naming."
+    condition     = output.gluons.webhook_subscription_names["webhooks-payments"] == "gluons-staging-webhooks-payments-worker" && output.gluons.webhook_subscription_names["webhooks-commerce"] == "gluons-staging-webhooks-commerce-worker" && output.gluons.webhook_subscription_names["webhooks-creator"] == "gluons-staging-webhooks-creator-worker" && output.gluons.webhook_subscription_names["webhooks-logistics"] == "gluons-staging-webhooks-logistics-worker" && output.gluons.webhook_subscription_names["webhooks-marketplaces"] == "gluons-staging-webhooks-marketplaces-worker" && output.gluons.webhook_dead_letter_max_attempts == 5
+    error_message = "Every webhook topic must have a worker consumer subscription wired to the dead-letters topic after 5 attempts."
+  }
+
+  assert {
+    condition     = output.gluons.media_staging_bucket == "gluons-fictional-staging-test-gluons-staging-media-staging" && output.gluons.media_kms_key_name == "media-staging" && output.gluons.media_staging_encrypted
+    error_message = "Staging media bucket must be provisioned with dedicated KMS encryption."
   }
 
   assert {
@@ -78,4 +83,26 @@ run "static_egress_opt_in" {
     condition     = output.gluons.egress_static_ip_name == "gluons-staging-egress"
     error_message = "Enabling static egress must allocate a Cloud NAT static IP."
   }
+}
+
+run "credit_limited_pilot_rejects_static_egress" {
+  command = plan
+
+  variables {
+    credit_limited_pilot = true
+    enable_static_egress = true
+  }
+
+  expect_failures = [var.credit_limited_pilot]
+}
+
+run "credit_limited_pilot_rejects_load_balancer" {
+  command = plan
+
+  variables {
+    credit_limited_pilot = true
+    enable_load_balancer = true
+  }
+
+  expect_failures = [var.credit_limited_pilot]
 }
