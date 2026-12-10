@@ -2,6 +2,24 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Business engine integration (2026-12-10)
+
+Claude, `claude/business-engine` at `7d3ae12`: discovery and blueprint slices, Amazon in simulation only, the shared provider adapter, signed provider webhook ingress (migration `0023`), merged with PR #77 at `0607d31`, PR #76 at `3179eae` and `main` at `e5df384`.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator | **1144 passed**, 0 failed, 0 skipped |
+| PR #77 branch backend suite after the atomic membership fix | Passed, 0 failed |
+| Ruff across `apps/api` | Passed |
+| Traceability | 86 requirements, 0 problems |
+| Alembic | Single head `0023_provider_webhooks`; the migration test installs fresh, downgrades to `0021` and upgrades again |
+| `tsc --noEmit` in `apps/web` | Passed (no web files changed by this work) |
+| Playwright | Not run: this round changed no web files |
+
+Provider webhook and adapter tests are **provider-double** tests: deliveries are signed locally with each provider's documented scheme and served by the offline simulators. They prove Gluons' verification, routing, deduplication, dispatch, retention and redaction, not any provider integration. No provider account was contacted.
+
+Problems found and fixed during this round: Klaviyo's `Klaviyo-Webhook-Id` names the subscription, so using it as the event key would have merged every delivery; Razorpay's event id and Lemon Squeezy's event name headers are unsigned, so events are keyed only on signed content; refusing a changed redelivery would have made providers retry for days, so it is acknowledged as a duplicate; SQL errors carried bound parameters (webhook payloads) into tracebacks, so engines now hide them; owner-written and blueprint provider triggers used different validation. Known gap: Shopify checkout events still arrive on the Shopify route, which does not yet hand them to `provider_event` automations (ADR-046).
+
 ## Backend production-readiness audit (2026-12-10)
 
 Claude, uncommitted work on `claude/production-readiness` based on `main` at `4c1b226`. Details: [CLAUDE_PROGRESS.md](execution/CLAUDE_PROGRESS.md).
