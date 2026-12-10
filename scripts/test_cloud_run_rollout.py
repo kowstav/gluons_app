@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import cloud_run_rollout as rollout
 
@@ -53,6 +53,28 @@ class CloudRun:
 
 
 class RolloutTest(unittest.TestCase):
+    def test_redesign_smoke_checks_pages_and_the_signed_out_proxy_boundary(self) -> None:
+        api = "https://api-prod.run.app"
+        web = "https://web-prod.run.app"
+
+        def probe(args, **_options):
+            status = "401" if args[-1].endswith("/v1/auth/session") else "200"
+            return Mock(returncode=0, stdout=status)
+
+        with patch.object(rollout.subprocess, "run", side_effect=probe) as curl:
+            rollout.smoke_public_routes(api, web)
+        self.assertEqual([call.args[0][-1] for call in curl.call_args_list], [
+            f"{api}/ready", f"{api}/v1/auth/session", f"{web}/", f"{web}/live", f"{web}/insights", f"{web}/api/v1/auth/session",
+        ])
+
+    def test_release_fails_a_public_session_route_and_omits_proxy_for_custom_web_origins(self) -> None:
+        with (patch.object(rollout.subprocess, "run", return_value=Mock(returncode=0, stdout="200")) as curl,
+              patch.object(rollout.time, "sleep"),
+              self.assertRaisesRegex(RuntimeError, "/v1/auth/session.*expected HTTP 401")):
+            rollout.smoke_public_routes("https://api.example.com", "https://app.example.com")
+        self.assertEqual(curl.call_count, 20)
+        self.assertNotIn("https://app.example.com/api/v1/auth/session", [call.args[0][-1] for call in curl.call_args_list])
+
     def test_production_requires_a_separate_project_and_hostnames(self) -> None:
         staging = json.dumps(rollout.check_target(
             "staging", "gluons-staging", "https://stage-api.example.com/", "https://stage.example.com",
