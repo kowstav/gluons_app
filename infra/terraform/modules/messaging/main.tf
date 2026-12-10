@@ -93,7 +93,7 @@ locals {
     "webhooks-logistics:webhooks"    = { topic = "webhooks-logistics", account = "webhooks" }
     "webhooks-marketplaces:webhooks" = { topic = "webhooks-marketplaces", account = "webhooks" }
   }
-  publishers = var.enable_business_engine_infra ? merge(local.baseline_publishers, local.business_engine_publishers) : local.baseline_publishers
+  publishers   = var.enable_business_engine_infra ? merge(local.baseline_publishers, local.business_engine_publishers) : local.baseline_publishers
   pubsub_agent = "serviceAccount:service-${var.project_number}@gcp-sa-pubsub.iam.gserviceaccount.com"
   tasks_agent  = "serviceAccount:service-${var.project_number}@gcp-sa-cloudtasks.iam.gserviceaccount.com"
 }
