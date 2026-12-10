@@ -71,6 +71,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-07 / EX-09 · Redesign staging preview · `codex/ex09-redesign-staging-evidence` | All five staging services serve the scanned `4c1b226` redesign. The public pages, daily operational counts, $0 shadow fixture and focused Gmail owner link passed hosted checks. Codex operates the owner preview through the 17:45 IST cutoff and records shutdown. The worker schedule stays paused. Claude and Gemini can continue independent source work. [Deployment evidence](../DEPLOYMENT_STATUS.md#redesigned-workspace-staging-preview-on-december-10-2026) · [Coordination PR](https://github.com/kowstav/gluons_app/pull/74) |
 
+| Codex | EX-09 · Redesign release smoke guard · `codex/ex09-redesign-smoke-guard` | Claim `scripts/cloud_run_rollout.py`, its offline tests and the deployment runbook. The staged Feed, Live, Insights and signed-out session checks are now covered by the normal deployment smoke path. Ten offline checks passed. Check CI in the separate PR. This file claim ends at merge. [PR #75](https://github.com/kowstav/gluons_app/pull/75) |
+
 ## Working together
 
 - Codex, Claude and Gemini use this file as the shared handoff. Add or update your row before editing. Include your branch, file claim, latest commit or PR, checks and results, and the next step someone else can take. Release the claim when you hand off or merge.
