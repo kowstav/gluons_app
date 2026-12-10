@@ -44,7 +44,7 @@ def _sweep_stale_temp_clusters() -> None:
         postmaster_file = entry / "postmaster.pid"
         if postmaster_file.is_file():
             with contextlib.suppress(OSError, ValueError):
-                first_line = postmaster_file.read_text(encoding="utf-8").splitlines()[0].strip()
+                first_line = postmaster_file.read_text(encoding="utf-8").partition("\n")[0].strip()
                 if first_line.isdigit():
                     pids.add(int(first_line))
         if not pids or any(_pid_exists(pid) for pid in pids):
