@@ -222,9 +222,10 @@ def set_budget(principal: Principal, monthly_budget_usd: Decimal | float | int |
         check_version(row.version, expected_version)
         before = row.monthly_budget_usd
         if before is not None and amount > before and not principal.can("billing:manage"):
+            review_path = f"/tasks/{automation_id}/budget" if automation_id else "/costs"
             raise GluonsError("OWNER_WEB_REQUIRED", "Only the owner can raise a budget, in Gluons Web.", status=403,
                               details={"current_usd": str(before), "requested_usd": str(amount),
-                                       "web_url": _web("/settings/billing")})
+                                       "web_url": _web(review_path)})
         row.monthly_budget_usd = amount
         row.version += 1
         audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="budget.changed", actor=principal,

@@ -1182,6 +1182,7 @@ def test_assistant_can_tighten_a_budget_but_never_raise_one(mcp_url, world):
                                                    "idempotency_key": "raise-budget-1"}))
     assert payload(lowered)["monthly_budget_usd"] == "20.00"
     assert error_code(raised) == "OWNER_WEB_REQUIRED"
+    assert f"/tasks/{automation['id']}/budget" in raised.content[0].text
     with tenant_tx(world.tenant_id) as db:
         assert db.get(Automation, automation["id"]).monthly_budget_usd == Decimal("20.00")
     # The first ceiling on an unlimited budget is a tightening; the owner can raise it on the web.

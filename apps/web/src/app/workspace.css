@@ -113,6 +113,9 @@ a.feed-post-title:hover { text-decoration: underline; }
 .metric-track, .metric-track > span { display: block; height: 7px; border-radius: 7px; }
 .metric-track { background: #e7f1e9; }
 .metric-track > span { background: #468762; }
+.task-budget { margin-bottom: 16px; padding: 14px 17px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.task-budget summary { cursor: pointer; color: var(--green); font-size: 13px; font-weight: 650; }
+.task-budget form { max-width: 350px; padding-top: 13px; }
 
 @media (max-width: 600px) {
   .social-top, .social-nav { width: calc(100% - 24px); }
