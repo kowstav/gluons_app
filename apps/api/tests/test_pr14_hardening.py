@@ -114,6 +114,7 @@ def test_rate_limits_stay_off_after_reload_in_test_and_enforced_in_hosted(monkey
             ratelimit.hit_key("email_code_destination", test_key)
 
         monkeypatch.setenv("GLUONS_ENV", "staging")
+        monkeypatch.setenv("GLUONS_MAIL_TRANSPORT", "smtp")
         monkeypatch.setenv("GLUONS_RATE_LIMITS_ENABLED", "false")
         monkeypatch.setenv("GLUONS_PUBLIC_API_URL", "https://api.example.com")
         monkeypatch.setenv("GLUONS_PUBLIC_WEB_URL", "https://web.example.com")
