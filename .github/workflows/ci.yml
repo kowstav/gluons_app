@@ -5,7 +5,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, 'codex/**']
+    branches: [main, 'codex/**', 'neon/**']
   workflow_dispatch:
 
 permissions:
@@ -38,9 +38,9 @@ jobs:
       - name: Install
         run: python -m pip install -c requirements.lock -e "apps/api[dev,dev-postgres,mcp,optimization,documents]"
       - name: Ruff
-        run: python -m ruff check apps/api
-      - name: Test release rollout guardrails offline
-        run: python -m unittest discover -s scripts -p test_cloud_run_rollout.py
+        run: python -m ruff check apps/api scripts/evidence_gate.py scripts/test_evidence_gate.py
+      - name: Test rollout and evidence separation guardrails offline
+        run: python -m unittest discover -s scripts -p "test_*.py"
       - name: Traceability matrix is valid and current
         run: |
           python scripts/check_traceability.py
@@ -219,3 +219,7 @@ jobs:
         if: matrix.environment == 'prod'
         working-directory: infra/terraform/environments/prod
         run: terraform test -filter=private-pilot.tftest.hcl
+      - name: Verify the business engine infrastructure with a mocked provider
+        if: matrix.environment == 'staging'
+        working-directory: infra/terraform/environments/staging
+        run: terraform test -filter=business-infra.tftest.hcl

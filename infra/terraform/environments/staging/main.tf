@@ -39,6 +39,14 @@ variable "enable_load_balancer" {
   type    = bool
   default = false
 }
+variable "enable_static_egress" {
+  type    = bool
+  default = false
+}
+variable "enable_business_engine_infra" {
+  type    = bool
+  default = false
+}
 variable "credit_limited_pilot" {
   type        = bool
   default     = false
@@ -46,11 +54,11 @@ variable "credit_limited_pilot" {
 
   validation {
     condition = !var.credit_limited_pilot || (
-      var.region == "us-central1" && !var.enable_load_balancer &&
+      var.region == "us-central1" && !var.enable_load_balancer && !var.enable_static_egress &&
       var.api_host == "" && var.web_host == "" && var.billing_account == "" &&
       var.worker_invoker_iam_check
     )
-    error_message = "The credit-limited pilot requires us-central1, Cloud Run origins, owner-managed budgets, and IAM on the private worker."
+    error_message = "The credit-limited pilot keeps load balancer, Cloud Armor and static NAT out, and requires us-central1, Cloud Run origins, owner-managed budgets, and IAM on the private worker."
   }
 }
 variable "pilot_database_running" {
@@ -111,20 +119,22 @@ module "gluons" {
   plain_env         = var.plain_env
   populated_secrets = var.populated_secrets
 
-  database_tier              = var.credit_limited_pilot ? "db-g1-small" : "db-custom-2-7680"
-  database_high_availability = false
-  database_disk_size_gb      = var.credit_limited_pilot ? 10 : 20
-  database_disk_autoresize   = !var.credit_limited_pilot
-  database_activation_policy = var.credit_limited_pilot && !var.pilot_database_running ? "NEVER" : "ALWAYS"
-  backup_retained_count      = var.credit_limited_pilot ? 2 : 14
-  log_retention_days         = var.credit_limited_pilot ? 2 : 7
-  deletion_protection        = true
-  evidence_retention_days    = 90
-  export_retention_days      = 14
-  max_instances              = var.credit_limited_pilot ? 1 : 3
-  use_run_app_origins        = var.credit_limited_pilot
-  enable_load_balancer       = var.enable_load_balancer
-  worker_invoker_iam_check   = var.worker_invoker_iam_check
+  database_tier                = var.credit_limited_pilot ? "db-g1-small" : "db-custom-2-7680"
+  database_high_availability   = false
+  database_disk_size_gb        = var.credit_limited_pilot ? 10 : 20
+  database_disk_autoresize     = !var.credit_limited_pilot
+  database_activation_policy   = var.credit_limited_pilot && !var.pilot_database_running ? "NEVER" : "ALWAYS"
+  backup_retained_count        = var.credit_limited_pilot ? 2 : 14
+  log_retention_days           = var.credit_limited_pilot ? 2 : 7
+  deletion_protection          = true
+  evidence_retention_days      = 90
+  export_retention_days        = 14
+  max_instances                = var.credit_limited_pilot ? 1 : 3
+  use_run_app_origins          = var.credit_limited_pilot
+  enable_load_balancer         = var.enable_load_balancer
+  enable_static_egress         = var.enable_static_egress
+  enable_business_engine_infra = var.enable_business_engine_infra
+  worker_invoker_iam_check     = var.worker_invoker_iam_check
 
   github_repository     = var.github_repository
   alert_email           = var.alert_email

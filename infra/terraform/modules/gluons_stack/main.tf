@@ -34,25 +34,31 @@ locals {
   worker_wake_audience = "https://${local.prefix}-worker.gluons.internal/wake"
   gmail_push_audience  = "https://${local.prefix}-webhooks.gluons.internal${var.gmail_push_path}"
 
-  runtime_env = merge(var.plain_env, {
-    # config.py knows only staging and production as hosted, so dev runs with staging rules.
-    GLUONS_ENV            = var.environment == "dev" ? "staging" : var.environment
-    GLUONS_PUBLIC_API_URL = local.api_url
-    GLUONS_PUBLIC_WEB_URL = local.web_url
-    # Direct Cloud Run ingress has a different proxy chain from the external load balancer.
-    GLUONS_TRUSTED_PROXY_HOPS         = var.use_run_app_origins ? "0" : "2"
-    GLUONS_ALLOWED_WEB_ORIGINS        = local.web_url
-    GLUONS_GCP_PROJECT_ID             = var.project_id
-    GLUONS_GCP_REGION                 = var.region
-    GLUONS_KMS_KEY_NAME               = module.security.kms_key_id
-    GLUONS_ARTIFACTS_BUCKET           = module.storage.evidence_bucket
-    GLUONS_PUBSUB_EVENTS_TOPIC        = module.messaging.topic_ids["state-events"]
-    GLUONS_MAIL_TRANSPORT             = "smtp"
-    GLUONS_GMAIL_PUBSUB_TOPIC         = module.messaging.gmail_topic_id
-    GLUONS_GMAIL_PUSH_AUDIENCE        = local.gmail_push_audience
-    GLUONS_GMAIL_PUSH_SERVICE_ACCOUNT = module.identities.emails["pubsub-push"]
-    GLUONS_LOG_FORMAT                 = "json"
-  })
+  runtime_env = merge(
+    var.plain_env,
+    {
+      # config.py knows only staging and production as hosted, so dev runs with staging rules.
+      GLUONS_ENV            = var.environment == "dev" ? "staging" : var.environment
+      GLUONS_PUBLIC_API_URL = local.api_url
+      GLUONS_PUBLIC_WEB_URL = local.web_url
+      # Direct Cloud Run ingress has a different proxy chain from the external load balancer.
+      GLUONS_TRUSTED_PROXY_HOPS         = var.use_run_app_origins ? "0" : "2"
+      GLUONS_ALLOWED_WEB_ORIGINS        = local.web_url
+      GLUONS_GCP_PROJECT_ID             = var.project_id
+      GLUONS_GCP_REGION                 = var.region
+      GLUONS_KMS_KEY_NAME               = module.security.kms_key_id
+      GLUONS_ARTIFACTS_BUCKET           = module.storage.evidence_bucket
+      GLUONS_PUBSUB_EVENTS_TOPIC        = module.messaging.topic_ids["state-events"]
+      GLUONS_MAIL_TRANSPORT             = "smtp"
+      GLUONS_GMAIL_PUBSUB_TOPIC         = module.messaging.gmail_topic_id
+      GLUONS_GMAIL_PUSH_AUDIENCE        = local.gmail_push_audience
+      GLUONS_GMAIL_PUSH_SERVICE_ACCOUNT = module.identities.emails["pubsub-push"]
+      GLUONS_LOG_FORMAT                 = "json"
+    },
+    var.enable_business_engine_infra ? {
+      GLUONS_MEDIA_STAGING_BUCKET = module.storage.media_staging_bucket
+    } : {},
+  )
 }
 
 data "google_project" "current" {
@@ -72,10 +78,11 @@ module "identities" {
 }
 
 module "network" {
-  source     = "../network"
-  prefix     = local.prefix
-  region     = var.region
-  depends_on = [google_project_service.required]
+  source               = "../network"
+  prefix               = local.prefix
+  region               = var.region
+  enable_static_egress = var.enable_static_egress
+  depends_on           = [google_project_service.required]
 }
 
 module "database" {
@@ -95,36 +102,42 @@ module "database" {
 }
 
 module "security" {
-  source            = "../security"
-  prefix            = local.prefix
-  region            = var.region
-  service_accounts  = module.identities.emails
-  populated_secrets = var.populated_secrets
-  depends_on        = [google_project_service.required]
+  source                       = "../security"
+  prefix                       = local.prefix
+  region                       = var.region
+  project_number               = data.google_project.current.number
+  service_accounts             = module.identities.emails
+  populated_secrets            = var.populated_secrets
+  enable_business_engine_infra = var.enable_business_engine_infra
+  depends_on                   = [google_project_service.required]
 }
 
 module "storage" {
-  source                  = "../storage"
-  project_id              = var.project_id
-  prefix                  = local.prefix
-  region                  = var.region
-  service_accounts        = module.identities.emails
-  evidence_retention_days = var.evidence_retention_days
-  export_retention_days   = var.export_retention_days
-  depends_on              = [google_project_service.required]
+  source                       = "../storage"
+  project_id                   = var.project_id
+  prefix                       = local.prefix
+  region                       = var.region
+  service_accounts             = module.identities.emails
+  evidence_retention_days      = var.evidence_retention_days
+  export_retention_days        = var.export_retention_days
+  media_kms_key_id             = module.security.media_kms_key_id
+  media_staging_retention_days = var.media_staging_retention_days
+  enable_business_engine_infra = var.enable_business_engine_infra
+  depends_on                   = [google_project_service.required, module.security]
 }
 
 module "messaging" {
-  source              = "../messaging"
-  prefix              = local.prefix
-  region              = var.region
-  project_number      = data.google_project.current.number
-  service_accounts    = module.identities.emails
-  service_account_ids = module.identities.ids
-  enable_gmail_push   = var.deploy_services
-  gmail_push_endpoint = var.deploy_services ? "${module.services.backend_urls["webhooks"]}${var.gmail_push_path}" : ""
-  gmail_push_audience = local.gmail_push_audience
-  depends_on          = [google_project_service.required]
+  source                       = "../messaging"
+  prefix                       = local.prefix
+  region                       = var.region
+  project_number               = data.google_project.current.number
+  service_accounts             = module.identities.emails
+  service_account_ids          = module.identities.ids
+  enable_gmail_push            = var.deploy_services
+  gmail_push_endpoint          = var.deploy_services ? "${module.services.backend_urls["webhooks"]}${var.gmail_push_path}" : ""
+  gmail_push_audience          = local.gmail_push_audience
+  enable_business_engine_infra = var.enable_business_engine_infra
+  depends_on                   = [google_project_service.required]
 }
 
 module "services" {
@@ -153,13 +166,14 @@ module "services" {
 }
 
 module "edge" {
-  count                 = local.load_balancer_on ? 1 : 0
-  source                = "../edge"
-  prefix                = local.prefix
-  region                = var.region
-  api_host              = var.api_host
-  web_host              = var.web_host
-  rate_limit_per_minute = var.rate_limit_per_minute
+  count                         = local.load_balancer_on ? 1 : 0
+  source                        = "../edge"
+  prefix                        = local.prefix
+  region                        = var.region
+  api_host                      = var.api_host
+  web_host                      = var.web_host
+  rate_limit_per_minute         = var.rate_limit_per_minute
+  webhook_rate_limit_per_minute = var.webhook_rate_limit_per_minute
   service_names = {
     api      = module.services.backend_names["api"]
     mcp      = module.services.backend_names["mcp"]
@@ -178,19 +192,20 @@ module "ci_identity" {
 }
 
 module "observability" {
-  source                = "../observability"
-  project_id            = var.project_id
-  project_number        = data.google_project.current.number
-  prefix                = local.prefix
-  billing_account       = var.billing_account
-  monthly_budget_usd    = var.monthly_budget_usd
-  alert_email           = var.alert_email
-  notification_channels = var.notification_channels
-  api_host              = var.api_host
-  web_host              = var.web_host
-  deploy_services       = var.deploy_services
-  worker_wake_enabled   = var.worker_wake_enabled
-  depends_on            = [google_project_service.required]
+  source                       = "../observability"
+  project_id                   = var.project_id
+  project_number               = data.google_project.current.number
+  prefix                       = local.prefix
+  billing_account              = var.billing_account
+  monthly_budget_usd           = var.monthly_budget_usd
+  alert_email                  = var.alert_email
+  notification_channels        = var.notification_channels
+  api_host                     = var.api_host
+  web_host                     = var.web_host
+  deploy_services              = var.deploy_services
+  worker_wake_enabled          = var.worker_wake_enabled
+  enable_business_engine_infra = var.enable_business_engine_infra
+  depends_on                   = [google_project_service.required]
 }
 
 # Vertex AI has no per-model IAM, so this is the one project-level grant in the stack. It is

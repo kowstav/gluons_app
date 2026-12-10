@@ -1,0 +1,128 @@
+# Real third-party provider sandbox verification ONLY.
+# Never mixes results with GitHub simulation artifacts. Manual trigger only, in the owner-configured
+# `provider-sandbox` GitHub environment.
+#
+# Working real-sandbox workflows in Release 1:
+#   - erpnext_disposable: self-hosted upstream Frappe/ERPNext container + approval + readback + revocation proof
+#   - stripe_test_sandbox: first real external API sandbox proof (uses GLUONS_STRIPE_SANDBOX_KEY sk_test_*,
+#     creates one inactive product active=false, reads it back with livemode=false, verifies 401 fail-closed)
+#
+# Placeholders (fail closed; awaiting connector implementation and sandbox credentials):
+#   - *_placeholder options exist so the remaining provider slots stay visible without faking proof.
+#
+# Release 1 keeps AWS out: Amazon marketplace events run in `.github/workflows/simulation.yml` (`simulator` class).
+name: Provider Sandbox Proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Real non-AWS sandbox target (use erpnext_disposable or stripe_test_sandbox; *_placeholder targets are not wired yet)
+        type: choice
+        required: true
+        default: erpnext_disposable
+        options:
+          - erpnext_disposable
+          - stripe_test_sandbox
+          - paddle_sandbox_placeholder
+          - lemon_squeezy_placeholder
+          - razorpay_placeholder
+          - calcom_placeholder
+          - klaviyo_placeholder
+          - printful_placeholder
+          - shippo_placeholder
+          - beehiiv_placeholder
+
+permissions:
+  contents: read
+
+jobs:
+  real-sandbox-check:
+    runs-on: ubuntu-24.04
+    environment: provider-sandbox
+    timeout-minutes: 25
+    env:
+      GLUONS_TEST_CLUSTER: provider-sandbox-proof
+      COMPOSE_PROJECT_NAME: gluons-real-sandbox
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
+          cache: pip
+          cache-dependency-path: requirements.lock
+
+      - name: Install pinned Gluons dependencies
+        run: python -m pip install -c requirements.lock -e 'apps/api[dev,dev-postgres,mcp,optimization,documents]'
+
+      - name: Run disposable upstream ERPNext proof (create, readback, and revocation)
+        working-directory: apps/api
+        env:
+          PYTHONPATH: tests
+        if: inputs.provider == 'erpnext_disposable'
+        run: |
+          file="$RUNNER_TEMP/erpnext.yml"
+          curl --fail --silent --show-error --location \
+            "https://raw.githubusercontent.com/frappe/frappe_docker/27a8dcc3b8452721b131c3404be7a3558ad0a3da/pwd.yml" -o "$file"
+          sed -i 's/"8080:8080"/"127.0.0.1:18086:8080"/' "$file"
+          docker compose -f "$file" up -d frontend create-site db redis-cache redis-queue
+          site=$(docker compose -f "$file" ps --all --quiet create-site)
+          test "$(timeout 360 docker wait "$site")" = 0
+          for var in GLUONS_ERP_PROOF_KEY GLUONS_ERP_PROOF_SECRET GLUONS_ERP_PROOF_READ_KEY GLUONS_ERP_PROOF_READ_SECRET; do
+            value=$(openssl rand -hex 16)
+            echo "::add-mask::$value"
+            echo "$var=$value" >> "$GITHUB_ENV"
+          done
+          docker compose -f "$file" exec -T -e GLUONS_ERP_PROOF_KEY -e GLUONS_ERP_PROOF_SECRET \
+            -e GLUONS_ERP_PROOF_READ_KEY -e GLUONS_ERP_PROOF_READ_SECRET \
+            backend env/bin/python - < ../../scripts/erpnext_proof_seed.py
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 2 \
+            http://127.0.0.1:18086/api/method/ping >/dev/null
+          python -m pytest -q tests/erpnext_provider_sandbox.py::test_one_approved_draft_is_read_back_from_real_erpnext
+          docker compose -f "$file" exec -T -e GLUONS_ERP_PROOF_KEY \
+            backend env/bin/python - revoke-writer < ../../scripts/erpnext_proof_seed.py
+          python -m pytest -q tests/erpnext_provider_sandbox.py::test_revoked_credential_leaves_approved_order_waiting
+          docker compose -f "$file" down --volumes --remove-orphans
+
+      - name: Run Stripe test-mode real external sandbox proof
+        working-directory: apps/api
+        env:
+          PYTHONPATH: tests
+          GLUONS_STRIPE_SANDBOX_KEY: ${{ secrets.GLUONS_STRIPE_SANDBOX_KEY }}
+        if: inputs.provider == 'stripe_test_sandbox'
+        run: |
+          if [[ -z "${GLUONS_STRIPE_SANDBOX_KEY:-}" ]]; then
+            echo "Set GLUONS_STRIPE_SANDBOX_KEY (sk_test_...) in the provider-sandbox GitHub environment." >&2
+            exit 1
+          fi
+          python -m pytest -q tests/stripe_provider_sandbox.py tests/test_stripe_sandbox_guards.py
+
+      - name: Reject placeholder target without faking sandbox proof
+        if: inputs.provider != 'erpnext_disposable' && inputs.provider != 'stripe_test_sandbox'
+        run: |
+          echo "Placeholder target '${{ inputs.provider }}' is not yet wired for real sandbox verification." >&2
+          echo "Use 'erpnext_disposable' or 'stripe_test_sandbox', or implement the connector sandbox suite first. Simulation results in simulation.yml remain strictly separate." >&2
+          exit 1
+
+      - name: Emit and validate separated real_sandbox evidence manifest
+        if: success() && (inputs.provider == 'erpnext_disposable' || inputs.provider == 'stripe_test_sandbox')
+        run: |
+          mode=$([[ "${{ inputs.provider }}" == "erpnext_disposable" ]] && echo "disposable_upstream_container" || echo "external_provider_test_api")
+          python scripts/evidence_gate.py record-sandbox \
+            --commit-sha "${{ github.sha }}" \
+            --provider "${{ inputs.provider }}" \
+            --target-mode "$mode" \
+            --gateway-verified \
+            --independent-provider-evidence verified \
+            --out "$RUNNER_TEMP/real-sandbox-evidence.json"
+          python scripts/evidence_gate.py validate "$RUNNER_TEMP/real-sandbox-evidence.json" --expected-class real_sandbox
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && (inputs.provider == 'erpnext_disposable' || inputs.provider == 'stripe_test_sandbox')
+        with:
+          name: real-sandbox-evidence-${{ inputs.provider }}
+          path: ${{ runner.temp }}/real-sandbox-evidence.json
+          retention-days: 30
