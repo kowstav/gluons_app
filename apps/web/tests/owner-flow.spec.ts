@@ -47,58 +47,58 @@ test("a new owner signs in with a code and no password", async ({ page }) => {
 });
 
 test("Feed groups updates, Live pauses work and Insights shows recorded progress", async ({ page }, testInfo) => {
-+  await signInByEmail(page, `feed-${crypto.randomUUID()}@example.com`);
-+  await page.getByLabel("Business name", { exact: true }).fill("Fictional Feed Studio");
-+  await page.getByRole("button", { name: "Create business workspace" }).click();
-+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
-+  const created_at = new Date().toISOString();
-+  const update = { kind: "order_received", severity: "action", title: "New order", created_at,
-+    read: false, acknowledged: false, escalated: false, link: "/approvals" };
-+  await page.route("**/v1/notifications*", route => route.fulfill({ json: new URL(route.request().url()).searchParams.has("before")
-+    ? { notifications: [{ ...update, id: "ntf_c", body: "Third order details" }], next_cursor: null }
-+    : { notifications: [{ ...update, id: "ntf_a", body: "First order details" },
-+      { ...update, id: "ntf_b", body: "Second order details" }], next_cursor: "ntf_b" } }));
-+  await page.getByRole("button", { name: "Refresh feed" }).click();
-+  const post = page.getByRole("button", { name: /New order/ });
-+  await expect(post).toHaveCount(1);
-+  await expect(post).toContainText("×2");
-+  await post.click();
-+  await page.getByRole("button", { name: "Next notification" }).click();
-+  await expect(page.getByText("Second order details", { exact: true })).toBeVisible();
-+  await page.getByRole("button", { name: "Load older updates" }).click();
-+  await expect(post).toContainText("×3");
-+  await page.getByRole("button", { name: "Next notification" }).click();
-+  await expect(page.getByText("Third order details", { exact: true })).toBeVisible();
-+  await expect(page.getByRole("navigation").getByRole("link", { name: "Connections", exact: true })).toBeHidden();
-+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-+  await page.screenshot({ path: testInfo.outputPath("feed.png"), fullPage: true });
-+
-+  let paused = false;
-+  await page.route("**/v1/automations", route => route.fulfill({ json: { automations: [{
-+    id: "aut_fixture", name: "Order intake", mode: "live", status: paused ? "paused" : "active", version: 3,
-+  }] } }));
-+  await page.route("**/v1/automations/aut_fixture/pause", route => {
-+    expect(route.request().postDataJSON()).toEqual({ expected_version: 3 });
-+    paused = true;
-+    return route.fulfill({ json: { disclosure: "An action already in progress may still finish." } });
-+  });
-+  await navigate(page, "Live");
-+  await page.getByRole("button", { name: "Stop new work for Order intake" }).click();
-+  await expect(page.getByRole("status")).toContainText("Order intake paused.");
-+  await expect(page.getByRole("heading", { name: "No work running" })).toBeVisible();
-+
-+  await page.route("**/v1/reports/operational?*", route => route.fulfill({ json: {
-+    period_start: new Date(Date.now() - 86400000).toISOString(), run_counts: { completed: 3, waiting_approval: 1 },
-+    daily_runs_utc: { [created_at.slice(0, 10)]: 4 }, verified_actions_by_environment: { sandbox: 2 },
-+    denominators: { runs: 4, verified_actions: 2 }, pending_approvals: 1,
-+  } }));
-+  await navigate(page, "Insights");
-+  await expect(page.getByRole("heading", { name: "Run activity" })).toBeVisible();
-+  await page.getByRole("button", { name: /: 4 runs$/ }).click();
-+  await expect(page.getByRole("heading", { name: "Verified actions by environment" })).toBeVisible();
-+  await expect(page.getByText("sandbox", { exact: true })).toBeVisible();
-+  await page.screenshot({ path: testInfo.outputPath("insights.png"), fullPage: true });
-+});
+  await signInByEmail(page, `feed-${crypto.randomUUID()}@example.com`);
+  await page.getByLabel("Business name", { exact: true }).fill("Fictional Feed Studio");
+  await page.getByRole("button", { name: "Create business workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
+  const created_at = new Date().toISOString();
+  const update = { kind: "order_received", severity: "action", title: "New order", created_at,
+    read: false, acknowledged: false, escalated: false, link: "/approvals" };
+  await page.route("**/v1/notifications*", route => route.fulfill({ json: new URL(route.request().url()).searchParams.has("before")
+    ? { notifications: [{ ...update, id: "ntf_c", body: "Third order details" }], next_cursor: null }
+    : { notifications: [{ ...update, id: "ntf_a", body: "First order details" },
+      { ...update, id: "ntf_b", body: "Second order details" }], next_cursor: "ntf_b" } }));
+  await page.getByRole("button", { name: "Refresh feed" }).click();
+  const post = page.getByRole("button", { name: /New order/ });
+  await expect(post).toHaveCount(1);
+  await expect(post).toContainText("×2");
+  await post.click();
+  await page.getByRole("button", { name: "Next notification" }).click();
+  await expect(page.getByText("Second order details", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Load older updates" }).click();
+  await expect(post).toContainText("×3");
+  await page.getByRole("button", { name: "Next notification" }).click();
+  await expect(page.getByText("Third order details", { exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Connections", exact: true })).toBeHidden();
+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("feed.png"), fullPage: true });
+
+  let paused = false;
+  await page.route("**/v1/automations", route => route.fulfill({ json: { automations: [{
+    id: "aut_fixture", name: "Order intake", mode: "live", status: paused ? "paused" : "active", version: 3,
+  }] } }));
+  await page.route("**/v1/automations/aut_fixture/pause", route => {
+    expect(route.request().postDataJSON()).toEqual({ expected_version: 3 });
+    paused = true;
+    return route.fulfill({ json: { disclosure: "An action already in progress may still finish." } });
+  });
+  await navigate(page, "Live");
+  await page.getByRole("button", { name: "Stop new work for Order intake" }).click();
+  await expect(page.getByRole("status")).toContainText("Order intake paused.");
+  await expect(page.getByRole("heading", { name: "No work running" })).toBeVisible();
+
+  await page.route("**/v1/reports/operational?*", route => route.fulfill({ json: {
+    period_start: new Date(Date.now() - 86400000).toISOString(), run_counts: { completed: 3, waiting_approval: 1 },
+    daily_runs_utc: { [created_at.slice(0, 10)]: 4 }, verified_actions_by_environment: { sandbox: 2 },
+    denominators: { runs: 4, verified_actions: 2 }, pending_approvals: 1,
+  } }));
+  await navigate(page, "Insights");
+  await expect(page.getByRole("heading", { name: "Run activity" })).toBeVisible();
+  await page.getByRole("button", { name: /: 4 runs$/ }).click();
+  await expect(page.getByRole("heading", { name: "Verified actions by environment" })).toBeVisible();
+  await expect(page.getByText("sandbox", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("insights.png"), fullPage: true });
+});
 
 test("a reloaded browser can write without reading the API's CSRF cookie", async ({ page, context }) => {
   await signInByEmail(page, `csrf-${crypto.randomUUID()}@example.com`);
@@ -423,8 +423,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await previousBusinessTab.goto("/business-setup");
   await expect(previousBusinessTab.getByRole("listitem").filter({ hasText: `Synthetic Brand ${id}` })).toBeVisible();
 
-  if (await menu.isVisible()) await menu.click();
-  await page.locator(".workspace-selector").click();
+  await page.getByRole("button", { name: "Switch business" }).click();
   await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
   await page.getByLabel("Business name", { exact: true }).fill(`Second Business ${id}`);
   await page.getByLabel("Country code", { exact: true }).fill("US");
@@ -442,8 +441,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.reload();
   await expect(page.getByRole("button", { name: "Start a new setup", exact: true })).toBeVisible();
   await expect(page.getByLabel("Choose saved setup")).toHaveCount(0);
-  if (await menu.isVisible()) await menu.click();
-  await page.locator(".workspace-selector").click();
+  await page.getByRole("button", { name: "Switch business" }).click();
   await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(`Test Business ${id}`) }).click();
   await expect(page.getByRole("heading", { name: "Feed" })).toBeVisible();
