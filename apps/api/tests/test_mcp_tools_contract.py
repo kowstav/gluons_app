@@ -372,7 +372,8 @@ def test_workflow_answers_check_scope_version_tenant_and_relevant_questions(mcp_
     assert guidance["authorization"] == "none"
 
 
-def test_chat_gmail_handoff_is_scoped_and_resumable_without_provider_access(mcp_url, world, monkeypatch):
+@pytest.mark.parametrize("prepare_in_browser", [False, True])
+def test_chat_gmail_handoff_is_scoped_and_resumable_without_provider_access(mcp_url, world, monkeypatch, prepare_in_browser):
     monkeypatch.setattr(google, "configured", lambda: True)
     setup = _start_workflow(mcp_url, world, "delegate_workflow")
     _, results = session(mcp_url, world, *_answers(setup, (
@@ -385,17 +386,35 @@ def test_chat_gmail_handoff_is_scoped_and_resumable_without_provider_access(mcp_
     )))
     ready = payload(results[-1])
     assert ready["guidance"]["status"] == "needs_connection"
+    read = ("get_workflow_setup", {"setup_id": setup["id"]})
     call = ("prepare_workflow_gmail", {"setup_id": setup["id"], "expected_version": ready["version"],
                                       "idempotency_key": "request-gmail-intake"})
-    _, [no_scope] = session(mcp_url, world, call, scopes="gluons.read gluons.plan")
+    _, [fallback, no_scope] = session(mcp_url, world, read, call, scopes="gluons.read gluons.plan")
     assert error_code(no_scope) == "FORBIDDEN"
-    _, [handoff, replay] = session(mcp_url, world, call, call)
-    handoff = payload(handoff)
-    assert handoff == payload(replay)
+    fallback = payload(fallback)
+    fallback_path = f"/connect/gmail/{setup['id']}"
+    assert fallback["next_actions"][0]["owner_url"].endswith(fallback_path)
+    assert "prepare_workflow_gmail" not in fallback["guidance"]["next_tools"]
+    if prepare_in_browser:
+        with TestClient(create_app()) as browser:
+            headers = signed_in_org(browser, world) | {"Idempotency-Key": "browser-gmail-fallback"}
+            path = f"/v1/setup-sessions/{setup['id']}"
+            saved = browser.get(path, headers=headers).json()
+            assert saved["next_actions"][0]["owner_url"] == fallback_path
+            body = {"provider": "gmail", "capabilities": ["read_order_messages"], "expected_version": saved["version"]}
+            opened = browser.post(f"{path}/connection/request", headers=headers, json=body)
+            assert opened.status_code == 200
+            assert browser.post(f"{path}/connection/request", headers=headers, json=body).json() == opened.json()
+        _, [handoff] = session(mcp_url, world, read)
+        handoff = payload(handoff)
+    else:
+        _, [handoff, replay] = session(mcp_url, world, call, call)
+        handoff = payload(handoff)
+        assert handoff == payload(replay)
     assert handoff["next_actions"][0]["owner_url"].startswith("http")
     assert handoff["next_actions"][0]["owner_url"].endswith(f"/setup/{handoff['connection']['id']}")
     assert not any(scope.endswith(".send") for scope in handoff["connection"]["requested_scopes"])
-    _, [resumed] = session(mcp_url, world, ("get_workflow_setup", {"setup_id": setup["id"]}))
+    _, [resumed] = session(mcp_url, world, read)
     assert payload(resumed) == handoff
     with tenant_tx(world.tenant_id) as db:
         saved = db.get(ConnectionSession, handoff["connection"]["id"])
