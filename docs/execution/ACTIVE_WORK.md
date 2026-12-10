@@ -69,6 +69,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-07 / EX-05 · Feed-first workspace and assistant settings · `codex/ex07-feed-and-assistant` | Claim `console.tsx`, `workspace.tsx`, `workspace.css`, launch detail and owner browser tests, notification paging in `tasks.py` and `oversight.py`, run reporting in `reports.py`, and MCP guides and budget handoffs. Feed, Live, Insights and the hidden Advanced menu are implemented. `first_request` and `change_settings` use supported actions and owner approvals. The PR head is the handoff commit. Check its GitHub results and resolve any failing checks before merging. This file claim ends at merge. Verify the hosted app in the next approved staging window. [PR #73](https://github.com/kowstav/gluons_app/pull/73) |
 
+| Codex | EX-07 / EX-09 · Redesign staging preview · `codex/ex09-redesign-staging-evidence` | Own the approved staging preview for `4c1b226`. GitHub builds and scans the pinned images. Verify five exact service revisions, the web shell and authorized MCP behavior. Keep the worker schedule paused. Record verification and database shutdown in `DEPLOYMENT_STATUS.md`. Claude and Gemini can continue their independent source work. [Redesign PR](https://github.com/kowstav/gluons_app/pull/73) |
+
 ## Working together
 
 - Codex, Claude and Gemini use this file as the shared handoff. Add or update your row before editing. Include your branch, file claim, latest commit or PR, checks and results, and the next step someone else can take. Release the claim when you hand off or merge.
