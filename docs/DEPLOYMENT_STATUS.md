@@ -1,5 +1,11 @@
 # Deployment status
 
+## Redesigned workspace staging preview on December 10, 2026
+
+The owner approved a bounded preview within the ₹900 staging cap. The window began at 17:05 IST with a shutdown request scheduled for 17:45 and a 17:50 deadline. GitHub built and scanned `4c1b226`. Staging promoted the exact API and web image digests on all five Cloud Run services and kept the prior traffic splits for rollback. The release reused the existing schema and skill records. [Exact main CI](https://github.com/kowstav/gluons_app/actions/runs/48532728904) · [Image publication and scans](https://github.com/kowstav/gluons_app/actions/runs/48536889042)
+
+The hosted API health route and Feed, Live and Insights returned HTTP 200. The published web stylesheet contained the new workspace, notification cards, reporting layout and Advanced controls. The synthetic Gmail return reached the authenticated web proxy. The recurring worker schedule stayed paused.
+
 ## Protected production environment on December 10, 2026
 
 GitHub has a `production` deployment environment with `kowstav`, the repository owner, as its required reviewer. A branch rule restricts deployment to `main`. The environment has no cloud target variables yet. The deployment workflow checks that production uses a different Google Cloud project and different public hosts from the staging job in the same release before it authenticates to Google Cloud. Provisioning and a supervised production canary still require an approved project and resource plan.
