@@ -1,5 +1,15 @@
 # Deployment status
 
+## Staging release and Gmail rehearsal on December 10, 2026
+
+The first staging build stopped at the API image scan when it found an outdated glibc package in the pinned base. No workload changed during that run. Both Python runtime images now pin Debian's patched glibc. All checks passed on `6f9b202`, and GitHub built and scanned its staging API and web images. [Failed scan](https://github.com/kowstav/gluons_app/actions/runs/48487094743) · [Debian advisory](https://security-tracker.debian.org/tracker/DSA-6693-1) · [Main CI](https://github.com/kowstav/gluons_app/actions/runs/48488243579) · [Scanned images](https://github.com/kowstav/gluons_app/actions/runs/48488752817)
+
+GitHub reran the fictional business suite and upstream ERPNext sandbox on `89efad6`. The sandbox verified one approved fictional draft through an independent reader and rejected a new draft after revoking the writer. The later release commit changes the runtime packages and tracking record. [Simulation](https://github.com/kowstav/gluons_app/actions/runs/48487303080) · [ERPNext sandbox](https://github.com/kowstav/gluons_app/actions/runs/48487295639)
+
+All five staging Cloud Run services shifted to their exact `6f9b202` revisions after verifying that each container digest came from the corresponding scanned GitHub image. Staging reused the existing schema and skill set. The hosted synthetic callback returned the encrypted ticket to the web proxy, and that proxy required an authenticated owner session. The worker schedule stayed paused for the rehearsal.
+
+The approved window ran from 11:54:26 to 12:20:20 IST with a ₹50 planning allowance. The database became ready at 12:15:57 IST. The hosted assistant's two connection-start calls returned `INVALID_ARGUMENT`, so the owner received the direct Gluons web handoff. The assistant could list connections, but returned no Gmail account during the window. The callback request count after database readiness was zero. The teardown watchdog stopped Cloud SQL, and a separate inspection verified activation policy `NEVER` and scheduler state `PAUSED`. Real Gmail consent, label-scoped intake, and billing reconciliation remain open.
+
 ## Gmail callback session fix on December 5, 2026
 
 The consent-window preflight found that the Google callback on the API origin returned HTTP 401. The staging browser session belongs to the web origin, where the same-origin API proxy signs the owner in. The database was stopped early, and the worker schedule stayed paused. No test mailbox consent was completed in this window.

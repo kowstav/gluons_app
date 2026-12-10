@@ -237,7 +237,11 @@ def _render(session, item: dict[str, Any], principal: Principal, *,
                   "verify_account": "Verify the account and required access"}
         result["next_actions"] = [] if action is None else [{"code": action, "label": labels[action], "owner_url": "/connections"}]
     if item["intent"] in setup_guidance.GUIDED_INTENTS:
-        if not setup_guidance.needs_gmail(item) and result["status"] != "expired":
+        if setup_guidance.needs_gmail(item):
+            for step in result["next_actions"]:
+                if step["code"] in {"connect_provider", "restart_connection", "reconnect_account"}:
+                    step["owner_url"] = f"/connect/gmail/{item['id']}"
+        elif result["status"] != "expired":
             result["next_actions"] = []
         if principal.kind == "assistant":
             origin = get_settings().public_web_url.rstrip("/")
@@ -253,6 +257,9 @@ def _render(session, item: dict[str, Any], principal: Principal, *,
         result["guidance"] = setup_guidance.view(
             current_org, item, result, confirmed_connections=connections, linked_state=_linked_state(session, item),
         )
+        if principal.kind == "assistant" and "connections:manage" not in principal.permissions():
+            result["guidance"]["next_tools"] = [tool for tool in result["guidance"]["next_tools"]
+                                                if tool != "prepare_workflow_gmail"]
     return result
 
 

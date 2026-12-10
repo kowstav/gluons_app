@@ -66,6 +66,34 @@ test("an ERPNext setup link opens a focused owner handoff", async ({ page }) => 
   await expect(page.getByLabel("API secret")).toHaveCount(0);
 });
 
+test("a chat link prepares only read-only Gmail access in the owner browser", async ({ page }) => {
+  await signInByEmail(page, `gmail-setup-${crypto.randomUUID()}@example.com`);
+  await page.getByLabel("Business name", { exact: true }).fill("Fictional Order Workshop");
+  await page.getByRole("button", { name: "Create business workspace" }).click();
+  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  const id = `set_${"a".repeat(24)}`;
+  const connection = `cns_${"b".repeat(24)}`;
+  const submitted: unknown[] = [];
+  await page.route(`**/v1/setup-sessions/${id}`, route => route.fulfill({ json: {
+    version: 3, guidance: { status: "needs_connection" },
+    next_actions: [{ code: "connect_provider", owner_url: `/connect/gmail/${id}` }],
+  } }));
+  await page.route(`**/v1/setup-sessions/${id}/connection/request`, async route => {
+    submitted.push(route.request().postDataJSON());
+    await route.fulfill({ json: {
+      version: 4, guidance: { status: "needs_connection" },
+      next_actions: [{ code: "continue_connection", owner_url: `/setup/${connection}` }],
+    } });
+  });
+  await page.goto(`/connect/gmail/${id}`);
+  await expect(page.getByRole("heading", { name: "Connect Gmail to your workflow" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
+  expect(submitted).toEqual([]);
+  await page.getByRole("button", { name: "Prepare Gmail connection" }).click();
+  await expect(page.getByRole("link", { name: "Continue Gmail setup" })).toHaveAttribute("href", `/setup/${connection}`);
+  expect(submitted).toEqual([{ expected_version: 3, provider: "gmail", capabilities: ["read_order_messages"] }]);
+});
+
 test("a Gmail intake handoff shows exact labels and requires a fresh review after an edit", async ({ page }) => {
   await signInByEmail(page, `gmail-review-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Business name", { exact: true }).fill("Fictional Food Supply");

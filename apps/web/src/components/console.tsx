@@ -9,6 +9,7 @@ import { api, ApiError, Approval, AuditEvent, Automation, Organization, Row, Ses
 import Icon, { Brand } from "./icon";
 import SetupRoom from "./setup-room";
 import GmailIntakeReview from "./gmail-intake-review";
+import GmailSetup from "./gmail-setup";
 import { AnomalyPanel, AssistedSetup, BusinessLaunch, ChannelOperations, ChannelRecords, ConnectionNotice, DataRights, NativeAssistant, ProviderConnect, ShopifyClaim, TrialEvidence } from "./operations";
 
 const nav = [
@@ -56,6 +57,9 @@ export default function Console() {
   if (pathname === "/connect/erpnext") return <ErpnextSetupStart organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
   const erpSetup = /^\/connect\/erpnext\/(cns_[a-f0-9]{24})$/.exec(pathname)?.[1];
   if (erpSetup) return <ErpnextHandoff key={`${erpSetup}:${session.active_organization_id}`} id={erpSetup} organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
+  const gmailConnection = /^\/connect\/gmail\/(set_[a-f0-9]{24})$/.exec(pathname)?.[1];
+  if (gmailConnection) return <GmailSetup key={`${gmailConnection}:${session.active_organization_id}`} id={gmailConnection}
+    organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
   const gmailSetup = /^\/connect\/gmail-intake\/(set_[a-f0-9]{24})$/.exec(pathname)?.[1];
   if (gmailSetup) return <GmailIntakeReview key={`${gmailSetup}:${session.active_organization_id}`} id={gmailSetup}
     organizationId={session.active_organization_id} organizationName={org?.name || ""}
