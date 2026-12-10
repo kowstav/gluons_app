@@ -455,3 +455,21 @@ def test_two_owners_cannot_demote_each_other_at_once(world, monkeypatch):
         owners = session.execute(select(func.count()).select_from(Membership).where(
             Membership.tenant_id == world.tenant_id, Membership.role == "owner", Membership.removed_at.is_(None))).scalar_one()
     assert owners == 1
+
+
+def test_an_owner_elsewhere_cannot_change_members_of_this_business(world):
+    """The memberships policy shows a caller's own rows in other businesses; changes still stay in one business."""
+    other = World.create("Elsewhere Owner")
+    add_member(world.tenant_id, other.user_id, "viewer")
+    viewer_id, _ = make_user()
+    add_member(world.tenant_id, viewer_id, "viewer")
+    own_row = _membership(world.tenant_id, other.user_id)
+    target = _membership(world.tenant_id, viewer_id)
+    before = (_member_state(world.tenant_id, other.user_id), _member_state(world.tenant_id, viewer_id))
+    for member_id in (own_row.id, target.id):
+        with pytest.raises(GluonsError) as caught:
+            identity.update_member(other.owner, member_id, role="owner", approval_tier_limit="R4")
+        assert caught.value.status == 404
+        with pytest.raises(GluonsError):
+            identity.remove_member(other.owner, member_id)
+    assert (_member_state(world.tenant_id, other.user_id), _member_state(world.tenant_id, viewer_id)) == before
