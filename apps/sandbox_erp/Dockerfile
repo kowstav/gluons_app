@@ -11,9 +11,10 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/opt/venv/bin:$PATH SANDBO
 WORKDIR /app
 RUN useradd --create-home --uid 10001 simulator && mkdir /data && chown simulator:simulator /data
 COPY --from=build /opt/venv /opt/venv
-# Pin the Debian compression and OpenSSL security updates and remove runtime pip.
+# Pin the Debian runtime security updates and remove runtime pip.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
+       'libc6=2.41-12+deb13u6' 'libc-bin=2.41-12+deb13u6' \
        'zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1' 'libzstd1=1.5.7+dfsg-1+deb13u1' \
        'libssl3t64=3.5.10-1~deb13u1' 'openssl=3.5.10-1~deb13u1' \
        'openssl-provider-legacy=3.5.10-1~deb13u1' \
