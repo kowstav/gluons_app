@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from gluons import audit, events, queue, run_log
+from gluons import policy as policy_mod
 from gluons.authz import Principal, Role
 from gluons.core import GluonsError, conflict, new_id, not_found, utcnow, validation_failed
 from gluons.db.models import (
@@ -95,6 +96,13 @@ def create(
     principal.require("automations:write")
     from gluons.assist import require_active
     require_active(principal)
+    if trigger is not None:
+        if not isinstance(trigger, dict):
+            raise validation_failed("Automation trigger must be a JSON object.")
+        if trigger.get("kind") == "interval":
+            seconds = trigger.get("seconds", 3600)
+            if type(seconds) is not int or seconds < 1:
+                raise validation_failed("Interval trigger seconds must be a positive integer.")
     skill = get_registry().get(skill_id)
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         if plan_id is not None:
@@ -243,6 +251,10 @@ def readiness(session: Session, automation: Automation, mode: str) -> list[dict[
         missing.append({"kind": "policy", "detail": "An owner must sign an action policy."})
     elif policy.mode != mode:
         missing.append({"kind": "policy", "detail": f"The signed policy covers {policy.mode} mode, not {mode}."})
+    elif policy.expires_at is not None and policy.expires_at <= utcnow():
+        missing.append({"kind": "policy", "detail": "The signed action policy has expired. Sign a new policy."})
+    elif not policy_mod.signature_valid(policy):
+        missing.append({"kind": "policy", "detail": "The signed action policy signature is invalid."})
 
     bound = dict(automation.config.get("connections") or {})
     for requirement in skill.connectors:

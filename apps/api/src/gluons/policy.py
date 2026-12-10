@@ -119,12 +119,18 @@ def _resource_violations(policy: AutomationPolicy, action: ActionSpec, resources
     rules = policy.resource_filters.get(action.name) or {}
     violations: list[str] = []
     allowed = rules.get("allowed_recipients")
-    recipient = resources.get("recipient")
-    if allowed is not None and recipient not in allowed:
-        violations.append("RECIPIENT_NOT_ALLOWED")
+    raw_recipient = resources.get("recipient")
+    recipient_norm = str(raw_recipient).strip().lower() if raw_recipient is not None else ""
+    if allowed is not None:
+        allowed_norm = {str(item).strip().lower() for item in allowed}
+        if not recipient_norm or recipient_norm not in allowed_norm:
+            violations.append("RECIPIENT_NOT_ALLOWED")
     domains = rules.get("allowed_recipient_domains")
-    if domains is not None and (not recipient or str(recipient).rsplit("@", 1)[-1].lower() not in domains):
-        violations.append("RECIPIENT_DOMAIN_NOT_ALLOWED")
+    if domains is not None:
+        domains_norm = {str(item).strip().lower().lstrip("@") for item in domains}
+        domain = recipient_norm.rsplit("@", 1)[1] if "@" in recipient_norm else ""
+        if not domain or domain not in domains_norm:
+            violations.append("RECIPIENT_DOMAIN_NOT_ALLOWED")
     if rules.get("recipient_must_be_verified_customer") and not resources.get("recipient_verified"):
         violations.append("RECIPIENT_NOT_VERIFIED_CUSTOMER")
     if rules.get("requires_verified_order") and not resources.get("order_verified"):

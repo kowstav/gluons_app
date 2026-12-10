@@ -262,11 +262,21 @@ def list_connections(principal: Principal) -> list[dict]:
 def get_credential(session: Any, tenant_id: str, connection: Connection) -> dict:
     if connection.status != "connected" or connection.disconnected_at or not connection.credential_ref:
         raise GluonsError("CONNECTION_REQUIRED", "Reconnect this account in Gluons.", status=409)
-    credential = vault.read(session, tenant_id, connection.credential_ref)
-    if connection.provider == "gmail" and connection.token_expires_at and connection.token_expires_at <= utcnow() + timedelta(seconds=30):
+    if connection.provider != "gmail" or not (connection.token_expires_at and connection.token_expires_at <= utcnow() + timedelta(seconds=30)):
+        return vault.read(session, tenant_id, connection.credential_ref)
+    locked = session.scalar(
+        select(Connection)
+        .where(Connection.id == connection.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None or locked.status != "connected" or locked.disconnected_at or not locked.credential_ref:
+        raise GluonsError("CONNECTION_REQUIRED", "Reconnect this account in Gluons.", status=409)
+    credential = vault.read(session, tenant_id, locked.credential_ref)
+    if locked.token_expires_at and locked.token_expires_at <= utcnow() + timedelta(seconds=30):
         credential = google.refresh(credential)
-        vault.replace(session, tenant_id, connection.credential_ref, credential)
-        connection.token_expires_at = utcnow() + timedelta(seconds=int(credential.get("expires_in", 3600)))
+        vault.replace(session, tenant_id, locked.credential_ref, credential)
+        locked.token_expires_at = utcnow() + timedelta(seconds=int(credential.get("expires_in", 3600)))
     return credential
 
 
@@ -300,7 +310,7 @@ def verify_connection(principal: Principal, connection_id: str) -> dict:
         except (GluonsError, httpx.HTTPError) as exc:
             failure = exc if isinstance(exc, GluonsError) else GluonsError("EXTERNAL_UNAVAILABLE", "Google is unavailable.", status=502)
             if failure.code in ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_IDENTITY_UNVERIFIED"):
-                row.status = "needs_reconnect"
+                row.status = "needs_reauth"
             row.status_detail = failure.message
         result = _connection(row)
     if failure:

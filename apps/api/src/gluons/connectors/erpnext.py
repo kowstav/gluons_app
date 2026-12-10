@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import date, timedelta
+from contextlib import closing
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -27,6 +28,7 @@ from gluons.actions import (
     register_action,
     register_connector,
 )
+from gluons.core import utcnow
 from gluons.net import GuardedClient
 
 SALES_ORDER = quote("Sales Order")
@@ -102,57 +104,57 @@ class ErpOrderConnector:
         return {"would_create": "Sales Order", "document": _document(payload), "environment": ctx.environment}
 
     def execute(self, ctx: ConnectorContext, payload: BaseModel, idempotency_key: str) -> ProviderResult:
-        client = self.client(ctx)
-        response = self._send(
-            lambda: client.post(
-                self._url(ctx, f"/api/resource/{SALES_ORDER}"), headers=self._headers(ctx), json=_document(payload)
-            ),
-            ambiguous_statuses=() if ctx.environment == "simulator" else (408, 502, 503),
-        )
-        document = _response_data(response)
-        if not isinstance(document, dict) or not isinstance(document.get("name"), str) or not document["name"]:
-            raise ProviderError("ambiguous", "ERP did not confirm a sales order identifier.")
-        return ProviderResult(
-            provider_object_id=document["name"],
-            receipt={"doctype": "Sales Order", "name": document["name"], "docstatus": document.get("docstatus")},
-            request_id=response.headers.get("X-Frappe-Request-Id"),
-        )
+        with closing(self.client(ctx)) as client:
+            response = self._send(
+                lambda: client.post(
+                    self._url(ctx, f"/api/resource/{SALES_ORDER}"), headers=self._headers(ctx), json=_document(payload)
+                ),
+                ambiguous_statuses=() if ctx.environment == "simulator" else (408, 502, 503),
+            )
+            document = _response_data(response)
+            if not isinstance(document, dict) or not isinstance(document.get("name"), str) or not document["name"]:
+                raise ProviderError("ambiguous", "ERP did not confirm a sales order identifier.")
+            return ProviderResult(
+                provider_object_id=document["name"],
+                receipt={"doctype": "Sales Order", "name": document["name"], "docstatus": document.get("docstatus")},
+                request_id=response.headers.get("X-Frappe-Request-Id"),
+            )
 
     def lookup(self, ctx: ConnectorContext, payload: BaseModel, idempotency_key: str) -> ProviderResult | None:
-        client = self.client(ctx)
-        response = self._send(
-            lambda: client.get(
-                self._url(ctx, f"/api/resource/{SALES_ORDER}"),
-                headers=self._headers(ctx),
-                params={"filters": json.dumps([["po_no", "=", payload.reference]]), "limit_page_length": 2},
-            ),
-            reconciling=True,
-        )
-        rows = _response_data(response)
-        if not isinstance(rows, list):
-            raise ProviderError("ambiguous", "ERP did not return a readable order lookup.")
-        if not rows:
-            if ctx.environment == "simulator":
-                return None
-            raise ProviderError("ambiguous", "ERP lookup found no order yet. Reconcile the uncertain attempt before retrying a write.")
-        if len(rows) != 1:
-            raise ProviderError("ambiguous", "ERP lookup found multiple orders with the same reference. Reconcile before proceeding.")
-        if not isinstance(rows[0], dict) or not isinstance(rows[0].get("name"), str) or not rows[0]["name"]:
-            raise ProviderError("ambiguous", "ERP did not return a readable sales order identifier.")
-        return ProviderResult(provider_object_id=rows[0]["name"], receipt={"recovered_by_lookup": True, "name": rows[0]["name"]})
+        with closing(self.client(ctx)) as client:
+            response = self._send(
+                lambda: client.get(
+                    self._url(ctx, f"/api/resource/{SALES_ORDER}"),
+                    headers=self._headers(ctx),
+                    params={"filters": json.dumps([["po_no", "=", payload.reference]]), "limit_page_length": 2},
+                ),
+                reconciling=True,
+            )
+            rows = _response_data(response)
+            if not isinstance(rows, list):
+                raise ProviderError("ambiguous", "ERP did not return a readable order lookup.")
+            if not rows:
+                if ctx.environment == "simulator":
+                    return None
+                raise ProviderError("ambiguous", "ERP lookup found no order yet. Reconcile the uncertain attempt before retrying a write.")
+            if len(rows) != 1:
+                raise ProviderError("ambiguous", "ERP lookup found multiple orders with the same reference. Reconcile before proceeding.")
+            if not isinstance(rows[0], dict) or not isinstance(rows[0].get("name"), str) or not rows[0]["name"]:
+                raise ProviderError("ambiguous", "ERP did not return a readable sales order identifier.")
+            return ProviderResult(provider_object_id=rows[0]["name"], receipt={"recovered_by_lookup": True, "name": rows[0]["name"]})
 
     def verify(self, ctx: ConnectorContext, payload: BaseModel, result: ProviderResult) -> Readback:
-        client = self.client(ctx)
         name = quote(result.provider_object_id or "", safe="")
-        try:
-            response = self._send(
-                lambda: client.get(self._url(ctx, f"/api/resource/{SALES_ORDER}/{name}"), headers=self._headers(ctx))
-            )
-        except ProviderError as exc:
-            if exc.status == 404:
-                return Readback(found=False, matches=False, mismatches=("order not found in ERP",))
-            raise
-        document = _response_data(response)
+        with closing(self.client(ctx)) as client:
+            try:
+                response = self._send(
+                    lambda: client.get(self._url(ctx, f"/api/resource/{SALES_ORDER}/{name}"), headers=self._headers(ctx))
+                )
+            except ProviderError as exc:
+                if exc.status == 404:
+                    return Readback(found=False, matches=False, mismatches=("order not found in ERP",))
+                raise
+            document = _response_data(response)
         if not isinstance(document, dict):
             raise ProviderError("ambiguous", "ERP did not return a readable sales order.")
         mismatches: list[str] = []
@@ -179,12 +181,13 @@ class ErpOrderConnector:
 
 
 def _document(payload: CreateErpOrder) -> dict[str, Any]:
-    delivery = payload.delivery_date or (date.today() + timedelta(days=1)).isoformat()  # noqa: DTZ011
+    today = utcnow().date()
+    delivery = payload.delivery_date or (today + timedelta(days=1)).isoformat()
     return {
         "doctype": "Sales Order",
         "customer": payload.customer,
         "po_no": payload.reference,
-        "transaction_date": date.today().isoformat(),  # noqa: DTZ011
+        "transaction_date": today.isoformat(),
         "delivery_date": delivery,
         "currency": payload.currency,
         "items": [
