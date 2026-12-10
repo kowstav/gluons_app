@@ -14,7 +14,7 @@ export class ApiError extends Error {
   constructor(public code: string, message: string, public status: number) { super(message); }
 }
 
-export async function api<T = Record<string, unknown>>(path: string, options: { method?: string; body?: unknown; idempotent?: boolean; idempotencyKey?: string; expectedOrganization?: string } = {}): Promise<T> {
+export async function api<T = Record<string, unknown>>(path: string, options: { method?: string; body?: unknown; idempotent?: boolean; idempotencyKey?: string; expectedOrganization?: string; signal?: AbortSignal } = {}): Promise<T> {
   const method = options.method || "GET";
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (options.expectedOrganization) headers["X-Expected-Organization"] = options.expectedOrganization;
@@ -25,8 +25,11 @@ export async function api<T = Record<string, unknown>>(path: string, options: { 
     if (options.idempotent || options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey || crypto.randomUUID();
   }
   let response: Response;
-  try { response = await fetch(`${API_URL}${path}`, { method, headers, credentials: "include", cache: "no-store", body: options.body === undefined ? undefined : JSON.stringify(options.body) }); }
-  catch { throw new ApiError("API_UNAVAILABLE", "Cannot reach Gluons API. Check that the backend is running and try again.", 0); }
+  try { response = await fetch(`${API_URL}${path}`, { method, headers, credentials: "include", cache: "no-store", signal: options.signal, body: options.body === undefined ? undefined : JSON.stringify(options.body) }); }
+  catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError("API_UNAVAILABLE", "Cannot reach Gluons API. Check that the backend is running and try again.", 0);
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (path === "/v1/auth/session" && response.status === 401) sessionCsrfToken = undefined;
