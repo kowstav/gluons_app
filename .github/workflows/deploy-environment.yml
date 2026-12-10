@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy ${{ inputs.environment }}
+    name: ${{ inputs.images_only && 'Publish images to' || 'Deploy' }} ${{ inputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: ${{ inputs.environment }}
@@ -97,7 +97,7 @@ jobs:
       - name: Scan the pushed API image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.REPOSITORY }}/api:${{ env.TAG }}
+          image-ref: ${{ env.REPOSITORY }}/api@${{ steps.api_image.outputs.digest }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
@@ -105,7 +105,7 @@ jobs:
       - name: Scan the pushed web image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.REPOSITORY }}/web:${{ env.TAG }}
+          image-ref: ${{ env.REPOSITORY }}/web@${{ steps.web_image.outputs.digest }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
@@ -117,8 +117,9 @@ jobs:
         run: |
           {
             echo '### Scanned images'
+            printf '\nSource commit: `%s`\n' "$GITHUB_SHA"
             printf '\n- API: `%s/api@%s`\n- Web: `%s/web@%s`\n' "$REPOSITORY" "$API_DIGEST" "$REPOSITORY" "$WEB_DIGEST"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Migrate
         if: ${{ !inputs.images_only }}

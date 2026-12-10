@@ -1,8 +1,8 @@
 # Manual only. No push, tag or schedule can deploy.
 #
-# Staging runs first. Production can only follow in the same run, for the same commit, after
-# staging passed, the operator typed the confirmation, and a reviewer approved the protected
-# `production` GitHub environment. See docs/runbooks/deployment.md for setup and verification.
+# A production canary follows a successful staging rollout of the same commit, explicit
+# confirmation, and protected environment review. Production image publication also requires
+# review and can run before production Cloud Run services exist.
 name: Deploy
 
 on:
@@ -10,6 +10,10 @@ on:
     inputs:
       staging_images_only:
         description: Build, scan, and publish staging images for the first Terraform deployment
+        type: boolean
+        default: false
+      production_images_only:
+        description: Build, scan, and publish production images without deploying either environment
         type: boolean
         default: false
       promote_to_production:
@@ -51,20 +55,26 @@ jobs:
             echo "This commit needs a successful push CI run before deployment."
             exit 1
           fi
-      - name: Require a configured production reviewer before starting a promotion
-        if: ${{ !inputs.staging_images_only && inputs.promote_to_production && inputs.confirm_production == 'DEPLOY PRODUCTION' }}
+      - name: Reject mixed production image and rollout modes
+        if: ${{ inputs.production_images_only && (inputs.staging_images_only || inputs.promote_to_production) }}
+        run: |
+          echo "Select production image publication on its own."
+          exit 1
+      - name: Require a configured production reviewer
+        if: ${{ inputs.production_images_only || (!inputs.staging_images_only && inputs.promote_to_production && inputs.confirm_production == 'DEPLOY PRODUCTION') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! reviewed=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
             --jq 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length) > 0)') ||
             [[ "$reviewed" != true ]]; then
-            echo "Configure at least one required reviewer in the GitHub production environment before promotion."
+            echo "Configure at least one required reviewer in the GitHub production environment."
             exit 1
           fi
 
   staging:
     needs: verify
+    if: ${{ !inputs.production_images_only }}
     uses: ./.github/workflows/deploy-environment.yml
     permissions:
       contents: read
@@ -74,9 +84,46 @@ jobs:
       canary_percent: 100
       images_only: ${{ inputs.staging_images_only }}
 
+  staging-image-target:
+    name: Verify staging target configuration
+    needs: verify
+    if: ${{ inputs.production_images_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: staging
+    outputs:
+      target: ${{ steps.target.outputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the configured staging target without cloud authentication
+        id: target
+        env:
+          DEPLOY_ENVIRONMENT: staging
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          PREFIX: ${{ vars.GLUONS_PREFIX }}
+          PUBLIC_API_URL: ${{ vars.GLUONS_PUBLIC_API_URL }}
+          PUBLIC_WEB_URL: ${{ vars.GLUONS_PUBLIC_WEB_URL }}
+        run: python3 scripts/cloud_run_rollout.py --check-target
+
+  production-images:
+    needs: staging-image-target
+    if: ${{ inputs.production_images_only }}
+    uses: ./.github/workflows/deploy-environment.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: production
+      canary_percent: 0
+      images_only: true
+      staging_target: ${{ needs.staging-image-target.outputs.target }}
+
   production:
     needs: staging
-    if: ${{ !inputs.staging_images_only && inputs.promote_to_production && inputs.confirm_production == 'DEPLOY PRODUCTION' }}
+    if: ${{ !inputs.production_images_only && !inputs.staging_images_only && inputs.promote_to_production && inputs.confirm_production == 'DEPLOY PRODUCTION' }}
     uses: ./.github/workflows/deploy-environment.yml
     permissions:
       contents: read
