@@ -114,26 +114,49 @@ export function Feed({ organizationId, timeZone, canAcknowledge }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const requestSeq = useRef(0);
+  const abortController = useRef<AbortController | null>(null);
+  const activeOrg = useRef(organizationId);
+  activeOrg.current = organizationId;
   const load = useCallback(async (before?: string) => {
+    const seq = ++requestSeq.current;
+    abortController.current?.abort();
+    const controller = new AbortController();
+    abortController.current = controller;
     setLoading(true);
     setError("");
     try {
       const query = before ? `?before=${encodeURIComponent(before)}` : "";
-      const page = await api<FeedPage>(`/v1/notifications${query}`, { expectedOrganization: organizationId });
+      const page = await api<FeedPage>(`/v1/notifications${query}`, { expectedOrganization: organizationId, signal: controller.signal });
+      if (seq !== requestSeq.current) return;
       setEntries(existing => {
         if (!before) return page.notifications;
         const seen = new Set(existing.map(entry => entry.id));
         return [...existing, ...page.notifications.filter(entry => !seen.has(entry.id))];
       });
       setCursor(page.next_cursor);
-    } catch (err) { setError((err as Error).message); }
-    finally { setLoading(false); }
+    } catch (err) {
+      if (seq !== requestSeq.current || (err instanceof DOMException && err.name === "AbortError")) return;
+      setError((err as Error).message);
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
   }, [organizationId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    setEntries([]);
+    setCursor(null);
+    setError("");
+    void load();
+    return () => {
+      requestSeq.current++;
+      abortController.current?.abort();
+    };
+  }, [load]);
 
   async function act(entry: Notice, action: "read" | "acknowledge") {
     await api(`/v1/notifications/${encodeURIComponent(entry.id)}/${action}`,
       { method: "POST", expectedOrganization: organizationId });
+    if (activeOrg.current !== organizationId) return;
     setEntries(existing => existing.map(item => item.id !== entry.id ? item
       : { ...item, read: action === "read" || item.read, acknowledged: action === "acknowledge" || item.acknowledged }));
   }

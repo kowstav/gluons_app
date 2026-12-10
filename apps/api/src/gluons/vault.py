@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from functools import lru_cache
 from typing import Any, Protocol
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -62,11 +63,20 @@ class GcpKmsKeyProvider:
         return response.plaintext
 
 
+@lru_cache(maxsize=4)
+def _provider_for(kms_key_name: str | None, kek_bytes: bytes | None) -> KeyProvider:
+    if kms_key_name:
+        return GcpKmsKeyProvider(kms_key_name)
+    assert kek_bytes is not None
+    return LocalKeyProvider(kek_bytes)
+
+
 def key_provider(settings: Settings | None = None) -> KeyProvider:
+    """Reused across calls so Cloud KMS channels are not rebuilt on every credential read."""
     settings = settings or get_settings()
     if settings.kms_key_name:
-        return GcpKmsKeyProvider(settings.kms_key_name)
-    return LocalKeyProvider(settings.key_bytes(settings.vault_kek_b64))
+        return _provider_for(settings.kms_key_name, None)
+    return _provider_for(None, settings.key_bytes(settings.vault_kek_b64))
 
 
 def _aad(scope: str, secret_id: str) -> bytes:

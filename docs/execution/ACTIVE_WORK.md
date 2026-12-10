@@ -76,6 +76,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Redesign release smoke guard · `codex/ex09-redesign-smoke-guard` | Claim `scripts/cloud_run_rollout.py`, its offline tests and the deployment runbook. The staged Feed, Live, Insights and signed-out session checks are now covered by the normal deployment smoke path. Ten offline checks and all GitHub checks passed. Merged and verified on main. The file claim is released. [PR #75](https://github.com/kowstav/gluons_app/pull/75) |
 
+| Neon | Release reconciliation, hosted rate-limit guard, Feed race & Playwright cleanup · Ready for review · `neon/towards-prod-p0-p1` | Claim `apps/api/src/gluons/{api/app.py,devdb.py,ratelimit.py,vault.py}`, `apps/api/tests/test_pr14_hardening.py`, `docs/execution/PR14_RECONCILIATION.md`, `apps/web/src/{lib/api.ts,components/workspace.tsx}`, `apps/web/tests/{feed-race.spec.ts,start_api.py}`. Forward-ported unique PR #14 body-limit/security-headers/vault-cache hardenings, kept rate limits enforced in hosted environments even when `rate_limits_enabled` is false, fixed Feed request-order/`AbortController` and business-switch races, and switched Playwright E2E API to per-run temp PostgreSQL cleanup with stale-cluster sweep. |
+
 ## Working together
 
 - Codex, Claude and Gemini use this file as the shared handoff. Add or update your row before editing. Include your branch, file claim, latest commit or PR, checks and results, and the next step someone else can take. Release the claim when you hand off or merge.

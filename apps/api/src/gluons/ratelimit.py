@@ -51,7 +51,8 @@ def hit(name: str, request: Request) -> None:
 
 
 def hit_key(name: str, key: str) -> None:
-    if not get_settings().rate_limits_enabled:
+    settings = get_settings()
+    if not settings.hosted and not settings.rate_limits_enabled:
         return
     limit, window = LIMITS[name]
     now = utcnow()
