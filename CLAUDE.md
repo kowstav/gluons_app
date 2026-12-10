@@ -9,6 +9,8 @@ Gluons lets an owner run real business automations from ChatGPT, Claude or Gluon
 
 Resume work from: `docs/IMPLEMENTATION_STATUS.md`, `docs/BLUEPRINT_TRACEABILITY.md`, `docs/EXTERNAL_DEPENDENCIES.md`, `docs/TEST_RESULTS.md`, `docs/DEPLOYMENT_STATUS.md`.
 
+Codex, Claude and Gemini coordinate file claims, verification and handoffs in [the shared work tracker](docs/execution/ACTIVE_WORK.md). Read and update it before working in shared areas.
+
 Local startup: `.venv/Scripts/python.exe scripts/dev.py` after installing API extras
 and `npm ci --prefix apps/web`. See root README. Worker authority uses explicit RLS
 policies after migration 0007; legacy BYPASSRLS references below are superseded by

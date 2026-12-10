@@ -69,7 +69,11 @@ def _submit_trial_case(automation_id: str, skill_id: str, payload: dict[str, Any
 def create_server() -> MCPServer:
     server = MCPServer(
         "Gluons", version="0.1.0", token_verifier=TokenVerifier(),
-        instructions="For starting a business or handing off work, use start_workflow_setup and follow its current question. "
+        instructions="For a first-time, broad or unusual request, read get_assistant_guide with first_request. "
+                     "For advanced settings or configuration changes, use the change_settings guide and make the change through a supported tool. "
+                     "Find the user's business outcome and ask only the question that changes the next step. "
+                     "Use inspect_automation to check the skill, then take the supported step the user requested, such as saving a draft or running a shadow trial. "
+                     "For starting a business or handing off work, use start_workflow_setup and follow its current question. "
                      "Read the operating instructions for the user's intent with get_assistant_guide. "
                      "Explain the returned decision plan and setup areas in chat. Ask for rules before planning delegated choices. "
                      "Resume saved setup with list_workflow_setups. Use registered Gluons skills and existing task IDs. "
@@ -84,7 +88,7 @@ def create_server() -> MCPServer:
 
     @server.tool(annotations={"readOnlyHint": True})
     def get_assistant_guide(guide_id: assistant_guides.GuideId) -> dict[str, str]:
-        """Read Gluons' instructions for starting a business, handing off work, running and combining tasks or monitoring and recovery."""
+        """Read Gluons' instructions for first requests, new businesses, handoff, running tasks and recovery."""
         return _call(lambda p: assistant_guides.read(p, guide_id))
 
     @server.tool(annotations={"readOnlyHint": True})

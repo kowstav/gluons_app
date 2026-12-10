@@ -2,10 +2,18 @@ import { expect, test, Page } from "@playwright/test";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
+async function openAccount(page: Page) {
+  const account = page.locator("details.account-menu");
+  if (await account.getAttribute("open") === null) await account.locator("summary.social-account").click();
+}
+
 async function navigate(page: Page, name: string) {
-  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
-  if (await menu.isVisible()) await menu.click();
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name, exact: true }).click();
+  const link = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name, exact: true });
+  if (await link.isVisible()) { await link.click(); return; }
+  await openAccount(page);
+  const advanced = page.locator("details.advanced-menu");
+  if (await advanced.getAttribute("open") === null) await advanced.locator("summary").click();
+  await advanced.getByRole("link", { name, exact: true }).click();
 }
 
 async function mailBody(email: string, subject: string): Promise<string> {
@@ -41,6 +49,61 @@ test("a new owner signs in with a code and no password", async ({ page }) => {
   await signInByEmail(page, `code-${crypto.randomUUID()}@example.com`);
 });
 
+test("Feed groups updates, Live pauses work and Insights shows recorded progress", async ({ page }, testInfo) => {
+  await signInByEmail(page, `feed-${crypto.randomUUID()}@example.com`);
+  await page.getByLabel("Business name", { exact: true }).fill("Fictional Feed Studio");
+  await page.getByRole("button", { name: "Create business workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
+  const created_at = new Date().toISOString();
+  const update = { kind: "order_received", severity: "action", title: "New order", created_at,
+    read: false, acknowledged: false, escalated: false, link: "/approvals" };
+  await page.route("**/v1/notifications*", route => route.fulfill({ json: new URL(route.request().url()).searchParams.has("before")
+    ? { notifications: [{ ...update, id: "ntf_c", body: "Third order details" }], next_cursor: null }
+    : { notifications: [{ ...update, id: "ntf_a", body: "First order details" },
+      { ...update, id: "ntf_b", body: "Second order details" }], next_cursor: "ntf_b" } }));
+  await page.getByRole("button", { name: "Refresh feed" }).click();
+  const post = page.getByRole("button", { name: /New order/ });
+  await expect(post).toHaveCount(1);
+  await expect(post).toContainText("×2");
+  await post.click();
+  await page.getByRole("button", { name: "Next notification" }).click();
+  await expect(page.getByText("Second order details", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Load older updates" }).click();
+  await expect(post).toContainText("×3");
+  await page.getByRole("button", { name: "Next notification" }).click();
+  await expect(page.getByText("Third order details", { exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Feed", "Live", "Insights"]);
+  await expect(page.locator("details.advanced-menu")).toBeHidden();
+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("feed.png"), fullPage: true });
+
+  let paused = false;
+  await page.route("**/v1/automations", route => route.fulfill({ json: { automations: [{
+    id: "aut_fixture", name: "Order intake", mode: "live", status: paused ? "paused" : "active", version: 3,
+  }] } }));
+  await page.route("**/v1/automations/aut_fixture/pause", route => {
+    expect(route.request().postDataJSON()).toEqual({ expected_version: 3 });
+    paused = true;
+    return route.fulfill({ json: { disclosure: "An action already in progress may still finish." } });
+  });
+  await navigate(page, "Live");
+  await page.getByRole("button", { name: "Stop new work for Order intake" }).click();
+  await expect(page.getByRole("status")).toContainText("Order intake paused.");
+  await expect(page.getByRole("heading", { name: "No work running" })).toBeVisible();
+
+  await page.route("**/v1/reports/operational?*", route => route.fulfill({ json: {
+    period_start: new Date(Date.now() - 86400000).toISOString(), run_counts: { completed: 3, waiting_approval: 1 },
+    daily_runs_utc: { [created_at.slice(0, 10)]: 4 }, verified_actions_by_environment: { sandbox: 2 },
+    denominators: { runs: 4, verified_actions: 2 }, pending_approvals: 1,
+  } }));
+  await navigate(page, "Insights");
+  await expect(page.getByRole("heading", { name: "Run activity" })).toBeVisible();
+  await page.getByRole("button", { name: /: 4 runs$/ }).click();
+  await expect(page.getByRole("heading", { name: "Verified actions by environment" })).toBeVisible();
+  await expect(page.getByText("sandbox", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("insights.png"), fullPage: true });
+});
+
 test("a reloaded browser can write without reading the API's CSRF cookie", async ({ page, context }) => {
   await signInByEmail(page, `csrf-${crypto.randomUUID()}@example.com`);
   await context.clearCookies({ name: "gluons_csrf" });
@@ -49,14 +112,14 @@ test("a reloaded browser can write without reading the API's CSRF cookie", async
   expect((await context.cookies()).some(cookie => cookie.name === "gluons_csrf")).toBe(false);
   await page.getByLabel("Business name", { exact: true }).fill("Fictional Cross-Host Business");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
 });
 
 test("an ERPNext setup link opens a focused owner handoff", async ({ page }) => {
   await signInByEmail(page, `erp-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Business name", { exact: true }).fill("ERP QA Workshop");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   await page.goto("/connect/erpnext");
   await page.getByRole("button", { name: "Start ERPNext setup" }).click();
   await expect(page).toHaveURL(/\/connect\/erpnext\/cns_[a-f0-9]{24}$/);
@@ -70,7 +133,7 @@ test("a chat link prepares only read-only Gmail access in the owner browser", as
   await signInByEmail(page, `gmail-setup-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Business name", { exact: true }).fill("Fictional Order Workshop");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   const id = `set_${"a".repeat(24)}`;
   const connection = `cns_${"b".repeat(24)}`;
   const submitted: unknown[] = [];
@@ -98,7 +161,7 @@ test("a Gmail intake handoff shows exact labels and requires a fresh review afte
   await signInByEmail(page, `gmail-review-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Business name", { exact: true }).fill("Fictional Food Supply");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   const id = `set_${"a".repeat(24)}`;
   let review = {
     status: "awaiting_owner", version: 3, account_display: "orders@example.invalid",
@@ -147,7 +210,7 @@ test("a passkey signs only the reviewed spending allowance", async ({ page, cont
   await signInByEmail(page, `passkey-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Business name", { exact: true }).fill("Passkey QA Business");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   await page.goto("/security");
   await page.getByRole("button", { name: "Add a passkey", exact: true }).click();
   await expect(page.getByText("Passkey enrolled for sign-in and spending approvals.")).toBeVisible();
@@ -202,12 +265,11 @@ test("browser-bound passkey signs in and fresh email proof recovers access", asy
   await signInByEmail(page, email);
   await page.getByLabel("Business name", { exact: true }).fill("Fictional Recovery Business");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   await page.goto("/security");
   await page.getByRole("button", { name: "Add a passkey", exact: true }).click();
   await expect(page.getByText("Passkey enrolled for sign-in and spending approvals.")).toBeVisible();
-  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
-  if (await menu.isVisible()) await menu.click();
+  await openAccount(page);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
 
@@ -283,10 +345,10 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.getByLabel("Industry", { exact: true }).fill("Food distribution");
   await page.getByLabel("Country code", { exact: true }).fill("IN");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
-  await expect(page.getByText("0", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "All updates", exact: true })).toBeVisible();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath("business-pulse.png"), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("workspace-feed.png"), fullPage: true });
 
   await navigate(page, "Business setup");
   await expect(page.getByRole("heading", { name: "Business setup", exact: true })).toBeVisible();
@@ -346,8 +408,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await expect(page.getByText("Configure the provider integration", { exact: true })).toBeVisible();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("business-setup.png"), fullPage: true });
-  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
-  if (await menu.isVisible()) await menu.click();
+  await openAccount(page);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole("button", { name: "Use a password", exact: true }).click();
@@ -356,7 +417,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(`Test Business ${id}`) }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   await navigate(page, "Business setup");
   await expect(page.getByText("Configure the provider integration", { exact: true })).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: `Synthetic Brand ${id}` })).toBeVisible();
@@ -366,13 +427,13 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await previousBusinessTab.goto("/business-setup");
   await expect(previousBusinessTab.getByRole("listitem").filter({ hasText: `Synthetic Brand ${id}` })).toBeVisible();
 
-  if (await menu.isVisible()) await menu.click();
-  await page.locator(".workspace-selector").click();
+  await openAccount(page);
+  await page.getByRole("button", { name: "Switch business" }).click();
   await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
   await page.getByLabel("Business name", { exact: true }).fill(`Second Business ${id}`);
   await page.getByLabel("Country code", { exact: true }).fill("US");
   await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   await navigate(page, "Business setup");
   await expect(page).toHaveURL(/\/business-setup$/);
   await expect(page.getByRole("heading", { name: "Business setup", exact: true })).toBeVisible();
@@ -385,11 +446,11 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.reload();
   await expect(page.getByRole("button", { name: "Start a new setup", exact: true })).toBeVisible();
   await expect(page.getByLabel("Choose saved setup")).toHaveCount(0);
-  if (await menu.isVisible()) await menu.click();
-  await page.locator(".workspace-selector").click();
+  await openAccount(page);
+  await page.getByRole("button", { name: "Switch business" }).click();
   await expect(page.getByRole("heading", { name: "Choose your business.", exact: true })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(`Test Business ${id}`) }).click();
-  await expect(page.getByRole("heading", { name: "A clearer view. A calmer day." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
   await navigate(page, "Business setup");
   await expect(page.getByRole("listitem").filter({ hasText: `Synthetic Brand ${id}` })).toBeVisible();
   await expect(page.getByLabel("Choose saved setup").locator("option")).toHaveCount(2);

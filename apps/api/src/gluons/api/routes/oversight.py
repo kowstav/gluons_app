@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -175,8 +175,9 @@ def resolve_incident(incident_id: str, body: ResolveIncident, principal: Princip
 
 
 @router.get("/notifications")
-def notifications(principal: PrincipalDep, unread_only: bool = False) -> dict[str, Any]:
-    return {"notifications": tasks.list_notifications(principal, unread_only=unread_only)}
+def notifications(principal: PrincipalDep, unread_only: bool = False,
+                  before: str | None = Query(default=None, min_length=1, max_length=64)) -> dict[str, Any]:
+    return tasks.notification_page(principal, unread_only=unread_only, before=before)
 
 
 @router.post("/notifications/{notification_id}/read")

@@ -22,10 +22,15 @@ function LaunchReadiness({ value }: { value: unknown }) {
   return <div><h3>Launch readiness</h3><p>Current status: {String(readiness.status || "blocked").replaceAll("_", " ")}. A connected store alone does not verify a launch.</p><p className="small-print">This reflects the last time the plan was loaded. Select the plan again to refresh it.</p><ul className="plain-list">{Object.entries(checks).map(([key, item]) => <li key={key}><strong>{key.replaceAll("_", " ")}:</strong> {String(item.status || "blocked").replaceAll("_", " ")}{item.next_action ? ` — ${String(item.next_action)}` : ""}{Array.isArray(item.recent_individual_receipts) && item.recent_individual_receipts.length ? readbackSummary(item.recent_individual_receipts, key) : ""}{item.provider_observation && typeof item.provider_observation === "object" ? ` (Shopify reports ${String((item.provider_observation as Row).provider_status).replaceAll("_", " ")} in ${String((item.provider_observation as Row).environment)}. KYC and live payments remain unverified.)` : ""}</li>)}</ul></div>;
 }
 
-export function BusinessLaunch({ can }: { can: (p: string) => boolean }) {
+export function BusinessLaunch({ can, planId }: { can: (p: string) => boolean; planId?: string }) {
   const action = useAction(); const [plans, setPlans] = useState<Row[]>([]); const [selected, setSelected] = useState<Row | null>(null);
   const load = useCallback(async () => { const data = await api<{ plans: Row[] }>("/v1/business-launch/plans"); setPlans(data.plans); }, []);
-  useEffect(() => { action.run(load); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void action.run(async () => {
+      await load();
+      if (planId) setSelected(await api<Row>(`/v1/business-launch/plans/${encodeURIComponent(planId)}`));
+    });
+  }, [load, planId]); // eslint-disable-line react-hooks/exhaustive-deps
   async function create(event: FormEvent<HTMLFormElement>) { event.preventDefault(); const form = Object.fromEntries(new FormData(event.currentTarget)); await action.run(async () => { const plan = await api<Row>("/v1/business-launch/plans", { method: "POST", idempotent: true, body: { goal: form.goal, country: form.country || null, product_category: form.product_category || null, budget_usd: form.budget ? Number(form.budget) : null, fulfillment_model: form.fulfillment_model } }); setSelected(plan); await load(); return plan; }); }
   async function control(name: string) { if (!selected) return; await action.run(async () => { const plan = await api<Row>(`/v1/business-launch/plans/${selected.id}/${name}`, { method: "POST", body: { expected_version: selected.version } }); setSelected(plan); await load(); return plan; }); }
   async function checkProvider() { if (!selected) return; const id = selected.id; await action.run(async () => { const result = await api<Row>(`/v1/commerce/plans/${id}/readiness`, { method: "POST" }); setSelected(current => current?.id === id ? { ...current, readiness: result.readiness } : current); return result; }); }

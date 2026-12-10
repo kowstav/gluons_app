@@ -2,7 +2,9 @@
 
 The assistant asks the questions and uses the existing Gluons tools to save answers, prepare a connection, and link a draft. Gluons owns the business context, progress, authorization, and execution. The owner stays in the assistant chat for guided setup and opens a targeted page when consent or approval requires it.
 
-Gluons serves versioned operating guidance through `get_assistant_guide`. The guides cover new-business decisions, existing-work handoff, running and linking trials, and monitoring and recovery. Connected assistants can retrieve a guide before selecting the relevant business tools.
+Gluons serves versioned operating guidance through `get_assistant_guide`. Start with `first_request` when the user's request is new, vague or unusual. It gives the assistant concrete scenarios for clarifying intent, matching verified skills and taking the next supported step. The other guides cover new-business decisions, existing-work handoff, running and linking trials, and monitoring and recovery.
+
+Use `change_settings` for requests to change advanced settings. It maps routine configuration to existing Gluons tools and sends the owner directly to the correct review page for controls that need owner authority. The web workspace keeps these pages under **Workspace menu → Advanced options**.
 
 ## Start or resume in chat
 

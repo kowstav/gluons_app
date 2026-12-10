@@ -1,4 +1,4 @@
-# Codex and Gemini work tracker
+# Gluons shared work tracker
 
 Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
@@ -67,8 +67,11 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Isolate the production target · `codex/ex09-production-target-guard` | Configured a main-only GitHub production environment with the repository owner as required reviewer. Protect the deployment workflow, rollout script and related tests from a shared cloud project or public hostname. Production cloud provisioning still needs a separate approved target. |
 
+| Codex | EX-07 / EX-05 · Feed-first workspace and assistant settings · `codex/ex07-feed-and-assistant` | Claim `console.tsx`, `workspace.tsx`, `workspace.css`, launch detail and owner browser tests, notification paging in `tasks.py` and `oversight.py`, run reporting in `reports.py`, and MCP guides and budget handoffs. Feed, Live, Insights and the hidden Advanced menu are implemented. `first_request` and `change_settings` use supported actions and owner approvals. The PR head is the handoff commit. Check its GitHub results and resolve any failing checks before merging. This file claim ends at merge. Verify the hosted app in the next approved staging window. [PR #73](https://github.com/kowstav/gluons_app/pull/73) |
+
 ## Working together
 
+- Codex, Claude and Gemini use this file as the shared handoff. Add or update your row before editing. Include your branch, file claim, latest commit or PR, checks and results, and the next step someone else can take. Release the claim when you hand off or merge.
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
 - If two claims need the same file, migration, or staging resource, agree which agent owns it here before either edits or operates it. Request a handoff or pick independent work while waiting.
 - Keep each claim current. When opening or merging a PR, record the link and check results, then mark the files available for the next agent. Record the scope and evidence class of each test.

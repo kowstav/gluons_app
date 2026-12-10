@@ -39,7 +39,7 @@ export async function api<T = Record<string, unknown>>(path: string, options: { 
 }
 
 export type Row = Record<string, unknown>;
-export type Organization = { id: string; name: string; role: string; permissions?: string[]; monthly_budget_usd?: string | null; emergency_stop_at?: string | null; industry?: string | null };
+export type Organization = { id: string; name: string; role: string; permissions?: string[]; monthly_budget_usd?: string | null; emergency_stop_at?: string | null; industry?: string | null; timezone?: string | null };
 export type Session = { user: { id: string; email: string; display_name: string }; active_organization_id: string | null; organizations: Organization[]; mfa_pending: boolean; environment: string };
 export type Skill = { id: string; title: string; industry: string; domain: string; outcome?: string; risk_tier: string; activation_modes: string[]; capability: { status: string; blockers: { requirement?: string; description?: string; name?: string; [key: string]: unknown }[] }; connectors: { capability: string; providers: string[]; purpose: string; required_for_live: boolean }[]; limitations?: string[]; actions?: Row[]; workflow?: Row[]; required_data?: string[] };
 export type Automation = { id: string; name: string; skill_id: string; status: string; mode: string; version: number; created_at: string; config: Row; monthly_budget_usd: string | null; run_counts?: Record<string, number> };

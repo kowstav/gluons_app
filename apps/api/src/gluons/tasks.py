@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, tuple_
 
 from gluons import audit
 from gluons.authz import Principal, Role
@@ -184,12 +184,25 @@ def _visible_notifications(principal: Principal):
 
 
 def list_notifications(principal: Principal, *, unread_only: bool = False) -> list[dict[str, Any]]:
+    return notification_page(principal, unread_only=unread_only)["notifications"]
+
+
+def notification_page(principal: Principal, *, unread_only: bool = False, before: str | None = None) -> dict[str, Any]:
+    """Page by the last visible record so inserts cannot shift the next page."""
     principal.require("org:read")
+    limit = 100
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        query = _visible_notifications(principal).order_by(Notification.created_at.desc()).limit(100)
+        visible = _visible_notifications(principal)
+        query = visible.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(limit + 1)
+        if before is not None:
+            last = session.scalar(visible.where(Notification.id == before))
+            if last is None:
+                raise not_found("Notification")
+            query = query.where(tuple_(Notification.created_at, Notification.id) < (last.created_at, last.id))
         if unread_only:
             query = query.where(Notification.read_at.is_(None))
-        return [
+        rows = session.scalars(query).all()
+        return {"next_cursor": rows[limit - 1].id if len(rows) > limit else None, "notifications": [
             {
                 "id": n.id,
                 "kind": n.kind,
@@ -203,8 +216,8 @@ def list_notifications(principal: Principal, *, unread_only: bool = False) -> li
                 "escalated": n.escalated_at is not None,
                 "created_at": n.created_at.isoformat(),
             }
-            for n in session.execute(query).scalars()
-        ]
+            for n in rows[:limit]
+        ]}
 
 
 def mark_notification_read(principal: Principal, notification_id: str) -> dict[str, str]:
