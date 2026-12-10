@@ -8,7 +8,7 @@ from datetime import timedelta
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 
 from gluons import identity
 from gluons.api.app import create_app
@@ -351,3 +351,125 @@ def test_an_admin_cannot_revoke_an_approver_invitation(world):
     with pytest.raises(GluonsError, match="approval authority"):
         identity.revoke_invitation(admin, invitation["id"])
     identity.revoke_invitation(world.owner, invitation["id"])
+
+
+def _member_state(tenant_id: str, user_id: str) -> tuple[str, str | None, int]:
+    from gluons.db.models import AuditEvent
+    member = _membership(tenant_id, user_id)
+    with system_tx() as session:
+        audits = session.execute(select(func.count()).select_from(AuditEvent).where(
+            AuditEvent.tenant_id == tenant_id, AuditEvent.resource_id == member.id)).scalar_one()
+    return member.role, member.approval_tier_limit, audits
+
+
+def test_a_refused_combined_member_update_changes_nothing(client, world):
+    """The role and the approval limit are one decision: a refused part must not leave the other applied."""
+    admin_id, admin_email = make_user()
+    admin = add_member(world.tenant_id, admin_id, "admin")
+    viewer_id, _ = make_user()
+    add_member(world.tenant_id, viewer_id, "viewer")
+    viewer = _membership(world.tenant_id, viewer_id)
+    before = _member_state(world.tenant_id, viewer_id)
+    with pytest.raises(GluonsError, match="Only an owner"):
+        identity.update_member(admin, viewer.id, role="operator", approval_tier_limit="R1")
+    assert _member_state(world.tenant_id, viewer_id) == before
+    headers = _signed_in(client, admin_email, world.tenant_id)
+    response = client.patch(f"/v1/organizations/current/members/{viewer.id}", headers=headers,
+                            json={"role": "operator", "approval_tier_limit": "R1"})
+    assert response.status_code == 403, response.text
+    assert _member_state(world.tenant_id, viewer_id) == before
+    # The admin's role change alone is still allowed.
+    assert client.patch(f"/v1/organizations/current/members/{viewer.id}", headers=headers,
+                        json={"role": "operator"}).status_code == 200
+    assert _member_state(world.tenant_id, viewer_id)[:2] == ("operator", None)
+
+
+def test_a_last_owner_demotion_with_a_limit_changes_nothing(world):
+    owner_member = _membership(world.tenant_id, world.user_id)
+    before = _member_state(world.tenant_id, world.user_id)
+    with pytest.raises(GluonsError, match="at least one owner"):
+        identity.update_member(world.owner, owner_member.id, role="approver", approval_tier_limit="R1")
+    assert _member_state(world.tenant_id, world.user_id) == before
+
+
+def test_an_owner_applies_role_and_limit_together(client, world):
+    viewer_id, _ = make_user()
+    add_member(world.tenant_id, viewer_id, "viewer")
+    viewer = _membership(world.tenant_id, viewer_id)
+    headers = _signed_in(client, world.email, world.tenant_id)
+    response = client.patch(f"/v1/organizations/current/members/{viewer.id}", headers=headers,
+                            json={"role": "approver", "approval_tier_limit": "R2"})
+    assert response.status_code == 200, response.text
+    role, limit, audits = _member_state(world.tenant_id, viewer_id)
+    assert (role, limit) == ("approver", "R2")
+    # Repeating the same values records no further change.
+    assert client.patch(f"/v1/organizations/current/members/{viewer.id}", headers=headers,
+                        json={"role": "approver", "approval_tier_limit": "R2"}).status_code == 200
+    assert _member_state(world.tenant_id, viewer_id) == (role, limit, audits)
+
+
+def test_two_owners_cannot_demote_each_other_at_once(world, monkeypatch):
+    """Role changes are serialised per business, so concurrent demotions cannot leave it ownerless.
+
+    Each demotion pauses after counting owners until the other has counted too. Without the
+    business lock both would count two owners and both succeed; with it the second waits, the
+    pause times out, and it then counts one owner and is refused.
+    """
+    import threading
+
+    second_id, _ = make_user()
+    second = add_member(world.tenant_id, second_id, "owner")
+    first_member = _membership(world.tenant_id, world.user_id)
+    second_member = _membership(world.tenant_id, second_id)
+    start = threading.Barrier(2)
+    counted = threading.Barrier(2)
+    count_owners = identity._active_owners
+
+    def paused_count(session, tenant_id):
+        owners = count_owners(session, tenant_id)
+        try:
+            counted.wait(timeout=3)
+        except threading.BrokenBarrierError:
+            pass
+        return owners
+
+    monkeypatch.setattr(identity, "_active_owners", paused_count)
+    outcomes: list[str] = []
+
+    def demote(actor, member_id):
+        start.wait()
+        try:
+            identity.change_member_role(actor, member_id, "viewer")
+            outcomes.append("demoted")
+        except GluonsError as exc:
+            outcomes.append(exc.code)
+
+    threads = [threading.Thread(target=demote, args=(world.owner, second_member.id)),
+               threading.Thread(target=demote, args=(second, first_member.id))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert sorted(outcomes) == ["CONFLICT", "demoted"]
+    with system_tx() as session:
+        owners = session.execute(select(func.count()).select_from(Membership).where(
+            Membership.tenant_id == world.tenant_id, Membership.role == "owner", Membership.removed_at.is_(None))).scalar_one()
+    assert owners == 1
+
+
+def test_an_owner_elsewhere_cannot_change_members_of_this_business(world):
+    """The memberships policy shows a caller's own rows in other businesses; changes still stay in one business."""
+    other = World.create("Elsewhere Owner")
+    add_member(world.tenant_id, other.user_id, "viewer")
+    viewer_id, _ = make_user()
+    add_member(world.tenant_id, viewer_id, "viewer")
+    own_row = _membership(world.tenant_id, other.user_id)
+    target = _membership(world.tenant_id, viewer_id)
+    before = (_member_state(world.tenant_id, other.user_id), _member_state(world.tenant_id, viewer_id))
+    for member_id in (own_row.id, target.id):
+        with pytest.raises(GluonsError) as caught:
+            identity.update_member(other.owner, member_id, role="owner", approval_tier_limit="R4")
+        assert caught.value.status == 404
+        with pytest.raises(GluonsError):
+            identity.remove_member(other.owner, member_id)
+    assert (_member_state(world.tenant_id, other.user_id), _member_state(world.tenant_id, viewer_id)) == before

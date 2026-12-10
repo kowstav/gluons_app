@@ -651,54 +651,79 @@ def _tenant_member(session: Session, principal: Principal, member_id: str) -> Me
     return member
 
 
-def change_member_role(principal: Principal, member_id: str, role: str) -> None:
+_UNSET: Any = object()
+
+
+def update_member(principal: Principal, member_id: str, *, role: Any = _UNSET, approval_tier_limit: Any = _UNSET) -> None:
+    """Apply a role change, an approval-limit change, or both, as one decision.
+
+    Every check runs before anything is written, and both changes commit in one transaction, so a
+    refused part (an admin touching an approval limit, a last-owner demotion) never leaves the
+    other part applied.
+    """
     principal.require("members:manage")
-    new_role = _role(role)
+    if role is _UNSET and approval_tier_limit is _UNSET:
+        raise validation_failed("Send a role or an approval limit.")
+    new_role = None
+    if role is not _UNSET:
+        if role is None:
+            raise validation_failed("Choose one of the listed roles.", field="role")
+        new_role = _role(role)
+    if approval_tier_limit is not _UNSET:
+        if principal.role != Role.OWNER:
+            raise forbidden("Only an owner can change approval limits.")
+        if approval_tier_limit is not None and approval_tier_limit not in RISK_ORDER:
+            raise validation_failed("Choose a risk tier from R0 to R4.", field="approval_tier_limit")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        if new_role is not None:
+            # Serialise role changes for the business so two owners cannot demote each other at once.
+            session.get(Organization, principal.tenant_id, with_for_update=True)
         member = _tenant_member(session, principal, member_id)
-        _require_grantable(principal, new_role, Role(member.role))
-        if member.role == Role.OWNER.value and new_role != Role.OWNER and _active_owners(session, principal.tenant_id) <= 1:
-            raise conflict("A business needs at least one owner.")
-        before = member.role
-        member.role = new_role.value
-        audit.record(
-            session,
-            tenant_id=principal.tenant_id,
-            category="membership",
-            event_type="member.role_changed",
-            actor=principal,
-            resource_type="membership",
-            resource_id=member_id,
-            data={"before": before, "after": new_role.value},
-        )
+        if new_role is not None:
+            _require_grantable(principal, new_role, Role(member.role))
+            if member.role == Role.OWNER.value and new_role != Role.OWNER and _active_owners(session, principal.tenant_id) <= 1:
+                raise conflict("A business needs at least one owner.")
+        if new_role is not None and member.role != new_role.value:
+            before = member.role
+            member.role = new_role.value
+            audit.record(
+                session,
+                tenant_id=principal.tenant_id,
+                category="membership",
+                event_type="member.role_changed",
+                actor=principal,
+                resource_type="membership",
+                resource_id=member_id,
+                data={"before": before, "after": new_role.value},
+            )
+        if approval_tier_limit is not _UNSET and member.approval_tier_limit != approval_tier_limit:
+            before_limit = member.approval_tier_limit
+            member.approval_tier_limit = approval_tier_limit
+            audit.record(
+                session,
+                tenant_id=principal.tenant_id,
+                category="membership",
+                event_type="member.approval_limit_changed",
+                actor=principal,
+                resource_type="membership",
+                resource_id=member_id,
+                data={"before": before_limit, "after": approval_tier_limit},
+            )
+
+
+def change_member_role(principal: Principal, member_id: str, role: str) -> None:
+    update_member(principal, member_id, role=role)
 
 
 def set_approval_limit(principal: Principal, member_id: str, limit: str | None) -> None:
     """Cap the highest risk tier a member may approve. `None` removes the cap."""
-    principal.require("members:manage")
-    if principal.role != Role.OWNER:
-        raise forbidden("Only an owner can change approval limits.")
-    if limit is not None and limit not in RISK_ORDER:
-        raise validation_failed("Choose a risk tier from R0 to R4.", field="approval_tier_limit")
-    with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        member = _tenant_member(session, principal, member_id)
-        before = member.approval_tier_limit
-        member.approval_tier_limit = limit
-        audit.record(
-            session,
-            tenant_id=principal.tenant_id,
-            category="membership",
-            event_type="member.approval_limit_changed",
-            actor=principal,
-            resource_type="membership",
-            resource_id=member_id,
-            data={"before": before, "after": limit},
-        )
+    update_member(principal, member_id, approval_tier_limit=limit)
 
 
 def remove_member(principal: Principal, member_id: str) -> None:
     principal.require("members:manage")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        session.get(Organization, principal.tenant_id, with_for_update=True)
         member = _tenant_member(session, principal, member_id)
         _require_grantable(principal, Role(member.role))
         if member.role == Role.OWNER.value and _active_owners(session, principal.tenant_id) <= 1:
