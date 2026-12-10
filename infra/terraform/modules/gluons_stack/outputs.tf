@@ -13,6 +13,12 @@ output "public_origins" {
 output "edge_ip_address" {
   value = local.load_balancer_on ? module.edge[0].ip_address : null
 }
+output "media_staging_bucket" { value = module.storage.media_staging_bucket }
+output "egress_static_ip" { value = module.network.egress_static_ip }
+output "egress_static_ip_name" { value = module.network.egress_static_ip_name }
+output "queue_ids" { value = module.messaging.queue_ids }
+output "topic_ids" { value = module.messaging.topic_ids }
+output "mounted_secret_env" { value = module.security.mounted_env }
 output "workload_identity_provider" {
   value = var.github_repository != "" ? module.ci_identity[0].provider_name : null
 }

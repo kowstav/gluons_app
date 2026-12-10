@@ -32,29 +32,54 @@ variable "gmail_push_audience" { type = string }
 
 locals {
   queues = {
-    model-work          = { max_concurrent = 10, per_second = 5 }
-    connector-actions   = { max_concurrent = 5, per_second = 5 }
-    scheduled-followups = { max_concurrent = 5, per_second = 2 }
+    model-work            = { max_concurrent = 10, per_second = 5 }
+    connector-actions     = { max_concurrent = 5, per_second = 5 }
+    scheduled-followups   = { max_concurrent = 5, per_second = 2 }
+    marketplace-sync      = { max_concurrent = 4, per_second = 2 }
+    creator-campaign-sync = { max_concurrent = 5, per_second = 5 }
+    logistics-labels      = { max_concurrent = 5, per_second = 5 }
   }
-  topics = ["incoming-events", "state-events", "automation-alerts", "dead-letters"]
+  topics = [
+    "incoming-events",
+    "state-events",
+    "automation-alerts",
+    "dead-letters",
+    "webhooks-payments",
+    "webhooks-commerce",
+    "webhooks-creator",
+    "webhooks-logistics",
+    "webhooks-marketplaces",
+  ]
 
   # Least privilege by queue and topic, not across the project.
   enqueuers = {
-    "model-work:api"             = { queue = "model-work", account = "api" }
-    "model-work:worker"          = { queue = "model-work", account = "worker" }
-    "model-work:evaluator"       = { queue = "model-work", account = "evaluator" }
-    "connector-actions:api"      = { queue = "connector-actions", account = "api" }
-    "connector-actions:mcp"      = { queue = "connector-actions", account = "mcp" }
-    "connector-actions:webhooks" = { queue = "connector-actions", account = "webhooks" }
-    "connector-actions:worker"   = { queue = "connector-actions", account = "worker" }
-    "scheduled-followups:worker" = { queue = "scheduled-followups", account = "worker" }
+    "model-work:api"               = { queue = "model-work", account = "api" }
+    "model-work:worker"            = { queue = "model-work", account = "worker" }
+    "model-work:evaluator"         = { queue = "model-work", account = "evaluator" }
+    "connector-actions:api"        = { queue = "connector-actions", account = "api" }
+    "connector-actions:mcp"        = { queue = "connector-actions", account = "mcp" }
+    "connector-actions:webhooks"   = { queue = "connector-actions", account = "webhooks" }
+    "connector-actions:worker"     = { queue = "connector-actions", account = "worker" }
+    "scheduled-followups:worker"   = { queue = "scheduled-followups", account = "worker" }
+    "marketplace-sync:api"         = { queue = "marketplace-sync", account = "api" }
+    "marketplace-sync:worker"      = { queue = "marketplace-sync", account = "worker" }
+    "marketplace-sync:webhooks"    = { queue = "marketplace-sync", account = "webhooks" }
+    "creator-campaign-sync:api"    = { queue = "creator-campaign-sync", account = "api" }
+    "creator-campaign-sync:worker" = { queue = "creator-campaign-sync", account = "worker" }
+    "logistics-labels:api"         = { queue = "logistics-labels", account = "api" }
+    "logistics-labels:worker"      = { queue = "logistics-labels", account = "worker" }
   }
   publishers = {
-    "incoming-events:webhooks"  = { topic = "incoming-events", account = "webhooks" }
-    "state-events:worker"       = { topic = "state-events", account = "worker" }
-    "automation-alerts:worker"  = { topic = "automation-alerts", account = "worker" }
-    "automation-alerts:billing" = { topic = "automation-alerts", account = "billing" }
-    "dead-letters:worker"       = { topic = "dead-letters", account = "worker" }
+    "incoming-events:webhooks"       = { topic = "incoming-events", account = "webhooks" }
+    "webhooks-payments:webhooks"     = { topic = "webhooks-payments", account = "webhooks" }
+    "webhooks-commerce:webhooks"     = { topic = "webhooks-commerce", account = "webhooks" }
+    "webhooks-creator:webhooks"      = { topic = "webhooks-creator", account = "webhooks" }
+    "webhooks-logistics:webhooks"    = { topic = "webhooks-logistics", account = "webhooks" }
+    "webhooks-marketplaces:webhooks" = { topic = "webhooks-marketplaces", account = "webhooks" }
+    "state-events:worker"            = { topic = "state-events", account = "worker" }
+    "automation-alerts:worker"       = { topic = "automation-alerts", account = "worker" }
+    "automation-alerts:billing"      = { topic = "automation-alerts", account = "billing" }
+    "dead-letters:worker"            = { topic = "dead-letters", account = "worker" }
   }
   pubsub_agent = "serviceAccount:service-${var.project_number}@gcp-sa-pubsub.iam.gserviceaccount.com"
   tasks_agent  = "serviceAccount:service-${var.project_number}@gcp-sa-cloudtasks.iam.gserviceaccount.com"

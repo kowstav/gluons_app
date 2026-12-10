@@ -12,6 +12,10 @@ variable "region" { type = string }
 variable "service_accounts" { type = map(string) }
 variable "evidence_retention_days" { type = number }
 variable "export_retention_days" { type = number }
+variable "media_staging_retention_days" {
+  type    = number
+  default = 30
+}
 
 locals {
   seconds_per_day = 86400
@@ -22,6 +26,7 @@ locals {
     worker    = "evidence/"
     evaluator = "evaluations/"
   }
+  media_staging_accounts = toset(["api", "worker"])
 }
 
 resource "google_storage_bucket" "evidence" {
@@ -67,6 +72,24 @@ resource "google_storage_bucket" "exports" {
   }
 }
 
+resource "google_storage_bucket" "media_staging" {
+  name                        = "${var.project_id}-${var.prefix}-media-staging"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  # Tech packs, POD print artwork and staged photos expire unless promoted elsewhere.
+  lifecycle_rule {
+    condition {
+      age = var.media_staging_retention_days
+    }
+    action {
+      type = "Delete"
+    }
+  }
+}
+
 resource "google_storage_bucket_iam_member" "evidence_read" {
   for_each = local.evidence_prefixes
   bucket   = google_storage_bucket.evidence.name
@@ -97,6 +120,20 @@ resource "google_storage_bucket_iam_member" "exports_create" {
   member = "serviceAccount:${var.service_accounts["worker"]}"
 }
 
+resource "google_storage_bucket_iam_member" "media_staging_read" {
+  for_each = local.media_staging_accounts
+  bucket   = google_storage_bucket.media_staging.name
+  role     = "roles/storage.objectViewer"
+  member   = "serviceAccount:${var.service_accounts[each.value]}"
+}
+
+resource "google_storage_bucket_iam_member" "media_staging_create" {
+  for_each = local.media_staging_accounts
+  bucket   = google_storage_bucket.media_staging.name
+  role     = "roles/storage.objectCreator"
+  member   = "serviceAccount:${var.service_accounts[each.value]}"
+}
+
 resource "google_artifact_registry_repository" "images" {
   repository_id = var.prefix
   location      = var.region
@@ -124,6 +161,7 @@ resource "google_artifact_registry_repository_iam_member" "runtime_pull" {
 
 output "evidence_bucket" { value = google_storage_bucket.evidence.name }
 output "exports_bucket" { value = google_storage_bucket.exports.name }
+output "media_staging_bucket" { value = google_storage_bucket.media_staging.name }
 output "image_repository" {
   value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
 }

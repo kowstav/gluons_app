@@ -40,4 +40,11 @@ The ERPNext pilot uses one operator-configured HTTPS origin per Gluons deploymen
 
 Do not connect production customer data until privacy, retention and these approvals are settled.
 
+## Business Engine Tier 1–3 Providers (GCP Staging/Prod Secrets)
+
+Terraform (`infra/terraform/modules/security/main.tf`) provisions empty Secret Manager containers for the non-AWS business connectors (`stripe-connect-*`, `paddle-*`, `lemon-squeezy-*`, `razorpay-*`, `calcom-*`, `klaviyo-*`, `printful-*`, `printify-*`, `cjdropshipping-*`, `loop-returns-*`, `shiprocket-webhook-secret`, `shippo-*`, `teachable-*`, `circle-*`, `skool-bridge-webhook-secret`, `beehiiv-*`, `etsy-*`, `tiktok-shop-*`). Add versions with `gcloud secrets versions add` and list only populated names in `populated_secrets` before deploying Cloud Run revisions that reference them.
+
+### Release 1 Scope Note on Amazon Marketplace
+AWS resources and live Amazon SP-API notifications are **excluded from Release 1**. Amazon marketplace workflows are simulated deterministically on GitHub Actions (`.github/workflows/simulation.yml`), and simulated outputs are kept strictly separate from real provider sandbox proofs (`scripts/evidence_gate.py`). Revisit AWS SQS or EventBridge requirements later only for the specific event types needed if live Amazon notifications are enabled.
+
 Sources: [OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server), [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes). Provider facts are in `docs/research/`.

@@ -44,12 +44,17 @@ locals {
       description = "Any application error log."
       filter      = "resource.type=\"cloud_run_revision\" AND severity>=ERROR AND jsonPayload.logger=~\"^gluons\""
     }
+    gluons-webhook-signature-rejected = {
+      description = "An incoming provider webhook failed signature verification."
+      filter      = "resource.type=\"cloud_run_revision\" AND jsonPayload.message=\"provider webhook signature rejected\""
+    }
   }
 
   log_alerts = {
-    gluons-job-dead-lettered = { display = "Background job dead-lettered", threshold = 0, duration = "0s" }
-    gluons-wake-rejected     = { display = "Worker wake rejections", threshold = 5, duration = "300s" }
-    gluons-unhandled-error   = { display = "Application errors", threshold = 20, duration = "300s" }
+    gluons-job-dead-lettered          = { display = "Background job dead-lettered", threshold = 0, duration = "0s" }
+    gluons-wake-rejected              = { display = "Worker wake rejections", threshold = 5, duration = "300s" }
+    gluons-unhandled-error            = { display = "Application errors", threshold = 20, duration = "300s" }
+    gluons-webhook-signature-rejected = { display = "Provider webhook signature rejections", threshold = 25, duration = "300s" }
   }
 }
 
@@ -118,6 +123,54 @@ resource "google_monitoring_alert_policy" "api_errors" {
 
       aggregations {
         alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_DELTA"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+}
+
+resource "google_monitoring_alert_policy" "webhooks_errors" {
+  count                 = var.deploy_services ? 1 : 0
+  display_name          = "${var.prefix} Webhooks 5xx"
+  combiner              = "OR"
+  notification_channels = local.channels
+
+  conditions {
+    display_name = "Webhook HTTP server errors"
+
+    condition_threshold {
+      filter          = "resource.type=\"cloud_run_revision\" AND metric.type=\"run.googleapis.com/request_count\" AND metric.labels.response_code_class=\"5xx\" AND resource.labels.service_name=\"${var.prefix}-webhooks\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 5
+      duration        = "60s"
+
+      aggregations {
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_DELTA"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+}
+
+resource "google_monitoring_alert_policy" "marketplace_sync_retries" {
+  count                 = var.deploy_services ? 1 : 0
+  display_name          = "${var.prefix} Marketplace sync retries"
+  combiner              = "OR"
+  notification_channels = local.channels
+
+  conditions {
+    display_name = "Cloud Tasks failed dispatch attempts"
+
+    condition_threshold {
+      filter          = "resource.type=\"cloud_tasks_queue\" AND metric.type=\"cloudtasks.googleapis.com/queue/task_attempt_count\" AND resource.labels.queue_id=\"${var.prefix}-marketplace-sync\" AND metric.labels.response_code!=\"OK\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 10
+      duration        = "300s"
+
+      aggregations {
+        alignment_period     = "300s"
         per_series_aligner   = "ALIGN_DELTA"
         cross_series_reducer = "REDUCE_SUM"
       }

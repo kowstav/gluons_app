@@ -1,0 +1,78 @@
+{
+  "scenario_version": "2026.12.1",
+  "seller_id": "A1FICTIONALAMZ01",
+  "marketplace_id": "ATVPDKIKX0DER",
+  "safety_stock_floor": 3,
+  "initial_inventory": {
+    "GLU-BLK-HOODIE-M": {
+      "asin": "B0FICT0001",
+      "quantity": 6,
+      "status": "ACTIVE"
+    },
+    "GLU-OFFWHT-TEE-L": {
+      "asin": "B0FICT0002",
+      "quantity": 12,
+      "status": "ACTIVE"
+    }
+  },
+  "events": [
+    {
+      "event_id": "amz-evt-001",
+      "notification_type": "ORDER_STATUS_CHANGE",
+      "sequence": 1,
+      "event_time": "2026-12-10T10:00:00Z",
+      "payload": {
+        "amazon_order_id": "114-0000001-0000001",
+        "sku": "GLU-BLK-HOODIE-M",
+        "units_reserved": 4,
+        "remaining_hub_quantity": 2,
+        "order_status": "Unshipped"
+      }
+    },
+    {
+      "event_id": "amz-evt-001",
+      "notification_type": "ORDER_STATUS_CHANGE",
+      "sequence": 1,
+      "event_time": "2026-12-10T10:00:00Z",
+      "payload": {
+        "amazon_order_id": "114-0000001-0000001",
+        "sku": "GLU-BLK-HOODIE-M",
+        "units_reserved": 4,
+        "remaining_hub_quantity": 2,
+        "order_status": "Unshipped"
+      }
+    },
+    {
+      "event_id": "amz-evt-002",
+      "notification_type": "ITEM_INVENTORY_EVENT_CHANGE",
+      "sequence": 2,
+      "event_time": "2026-12-10T10:05:00Z",
+      "payload": {
+        "sku": "GLU-OFFWHT-TEE-L",
+        "remaining_hub_quantity": 9
+      }
+    },
+    {
+      "event_id": "amz-evt-003-stale",
+      "notification_type": "ITEM_INVENTORY_EVENT_CHANGE",
+      "sequence": 1,
+      "event_time": "2026-12-10T10:01:00Z",
+      "payload": {
+        "sku": "GLU-OFFWHT-TEE-L",
+        "remaining_hub_quantity": 15
+      }
+    },
+    {
+      "event_id": "amz-evt-004",
+      "notification_type": "ANY_OFFER_CHANGED",
+      "sequence": 3,
+      "event_time": "2026-12-10T10:10:00Z",
+      "payload": {
+        "asin": "B0FICT0002",
+        "sku": "GLU-OFFWHT-TEE-L",
+        "buy_box_warning": false,
+        "fulfillment_channel": "MFN"
+      }
+    }
+  ]
+}

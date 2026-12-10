@@ -100,6 +100,7 @@ module "gluons" {
   export_retention_days      = 7
   max_instances              = 2
   enable_load_balancer       = false
+  enable_static_egress       = false
   worker_invoker_iam_check   = var.worker_invoker_iam_check
 
   github_repository  = var.github_repository

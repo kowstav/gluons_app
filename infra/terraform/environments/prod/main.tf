@@ -53,6 +53,10 @@ variable "enable_load_balancer" {
   type    = bool
   default = false
 }
+variable "enable_static_egress" {
+  type    = bool
+  default = false
+}
 variable "private_pilot" {
   type        = bool
   default     = false
@@ -154,6 +158,7 @@ module "gluons" {
   min_api_instances          = local.deployment_profile.min_api_instances
   use_run_app_origins        = local.deployment_profile.use_run_app_origins
   enable_load_balancer       = var.enable_load_balancer
+  enable_static_egress       = var.enable_static_egress
   worker_invoker_iam_check   = var.worker_invoker_iam_check
 
   github_repository     = var.github_repository

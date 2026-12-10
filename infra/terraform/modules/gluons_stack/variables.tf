@@ -70,6 +70,17 @@ variable "rate_limit_per_minute" {
   default = 600
 }
 
+variable "webhook_rate_limit_per_minute" {
+  type    = number
+  default = 1200
+}
+
+variable "enable_static_egress" {
+  type        = bool
+  default     = false
+  description = "Allocate a static egress NAT IP for outbound webhook/provider allowlisting."
+}
+
 variable "plain_env" {
   type        = map(string)
   default     = {}
@@ -128,6 +139,11 @@ variable "evidence_retention_days" {
 }
 
 variable "export_retention_days" {
+  type    = number
+  default = 30
+}
+
+variable "media_staging_retention_days" {
   type    = number
   default = 30
 }

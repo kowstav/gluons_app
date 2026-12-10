@@ -1,0 +1,81 @@
+mock_provider "google" {
+  mock_data "google_project" {
+    defaults = {
+      number = "123456789012"
+    }
+  }
+}
+
+variables {
+  project_id = "gluons-fictional-staging-test"
+}
+
+run "business_infra_staging_baseline" {
+  command = plan
+
+  assert {
+    condition     = contains(output.gluons.secret_ids, "gluons-stripe-connect-oauth-secret") && contains(output.gluons.secret_ids, "gluons-paddle-api-key") && contains(output.gluons.secret_ids, "gluons-lemon-squeezy-api-key") && contains(output.gluons.secret_ids, "gluons-razorpay-key-secret") && contains(output.gluons.secret_ids, "gluons-calcom-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-klaviyo-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-printful-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-printify-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-cjdropshipping-api-key") && contains(output.gluons.secret_ids, "gluons-loop-returns-api-key") && contains(output.gluons.secret_ids, "gluons-shiprocket-webhook-secret") && contains(output.gluons.secret_ids, "gluons-shippo-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-teachable-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-circle-admin-api-token") && contains(output.gluons.secret_ids, "gluons-beehiiv-oauth-client-secret") && contains(output.gluons.secret_ids, "gluons-etsy-keystring") && contains(output.gluons.secret_ids, "gluons-tiktok-shop-app-secret")
+    error_message = "Expected Tier 1-3 non-AWS provider secret containers must exist in Secret Manager."
+  }
+
+  assert {
+    condition     = !contains(output.gluons.secret_ids, "gluons-amazon-sp-lwa-client-id") && !contains(output.gluons.secret_ids, "gluons-amazon-sp-lwa-client-secret") && !contains(output.gluons.secret_ids, "gluons-amazon-eventbridge-shared-secret")
+    error_message = "Release 1 keeps AWS/Amazon secrets excluded while Amazon marketplace events simulate on GitHub."
+  }
+
+  assert {
+    condition     = contains(keys(output.gluons.queue_ids), "marketplace-sync") && contains(keys(output.gluons.queue_ids), "creator-campaign-sync") && contains(keys(output.gluons.queue_ids), "logistics-labels")
+    error_message = "Rate-limited Cloud Tasks queues for marketplaces, creator campaigns, and logistics must exist."
+  }
+
+  assert {
+    condition     = contains(keys(output.gluons.topic_ids), "webhooks-payments") && contains(keys(output.gluons.topic_ids), "webhooks-commerce") && contains(keys(output.gluons.topic_ids), "webhooks-creator") && contains(keys(output.gluons.topic_ids), "webhooks-logistics") && contains(keys(output.gluons.topic_ids), "webhooks-marketplaces")
+    error_message = "Webhook Pub/Sub fan-out topics must exist."
+  }
+
+  assert {
+    condition     = output.gluons.media_staging_bucket == "gluons-fictional-staging-test-gluons-staging-media-staging"
+    error_message = "Staging media bucket must be provisioned with environment naming."
+  }
+
+  assert {
+    condition     = output.gluons.egress_static_ip_name == null
+    error_message = "Static NAT egress must remain disabled unless explicitly enabled."
+  }
+
+  assert {
+    condition     = !contains(keys(output.gluons.mounted_secret_env["api"]), "GLUONS_PADDLE_API_KEY") && !contains(keys(output.gluons.mounted_secret_env["webhooks"]), "GLUONS_PADDLE_WEBHOOK_SECRET")
+    error_message = "Unpopulated optional secrets must stay unmounted so Cloud Run revisions do not reference empty secrets."
+  }
+}
+
+run "populated_secrets_mount_to_least_privilege_workloads" {
+  command = plan
+
+  variables {
+    populated_secrets = ["paddle-api-key", "paddle-webhook-secret", "etsy-webhook-secret"]
+  }
+
+  assert {
+    condition     = output.gluons.mounted_secret_env["api"]["GLUONS_PADDLE_API_KEY"] == "gluons-paddle-api-key" && output.gluons.mounted_secret_env["billing"]["GLUONS_PADDLE_API_KEY"] == "gluons-paddle-api-key" && !contains(keys(output.gluons.mounted_secret_env["webhooks"]), "GLUONS_PADDLE_API_KEY")
+    error_message = "Paddle API key must mount only on api, worker, and billing."
+  }
+
+  assert {
+    condition     = output.gluons.mounted_secret_env["webhooks"]["GLUONS_ETSY_WEBHOOK_SECRET"] == "gluons-etsy-webhook-secret" && !contains(keys(output.gluons.mounted_secret_env["api"]), "GLUONS_ETSY_WEBHOOK_SECRET")
+    error_message = "Etsy webhook secret must mount only on webhooks."
+  }
+}
+
+run "static_egress_opt_in" {
+  command = plan
+
+  variables {
+    enable_static_egress = true
+  }
+
+  assert {
+    condition     = output.gluons.egress_static_ip_name == "gluons-staging-egress"
+    error_message = "Enabling static egress must allocate a Cloud NAT static IP."
+  }
+}

@@ -73,6 +73,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-09 · Redesign release smoke guard · `codex/ex09-redesign-smoke-guard` | Claim `scripts/cloud_run_rollout.py`, its offline tests and the deployment runbook. The staged Feed, Live, Insights and signed-out session checks are now covered by the normal deployment smoke path. Ten offline checks and all GitHub checks passed. Merged and verified on main. The file claim is released. [PR #75](https://github.com/kowstav/gluons_app/pull/75) |
 
+| Neon | Business Engine GCP Infra, CI Simulations & Evidence Gate · PR ready · `neon/business-infra-ci` | Claim `infra/terraform/`, `.github/workflows/{ci,simulation,provider-sandbox}.yml`, `scripts/evidence_gate.py`, `scripts/test_evidence_gate.py`, `apps/api/tests/{fixtures/amazon_marketplace_events.json,amazon_marketplace_simulator.py,test_amazon_marketplace_simulation.py}`, `docs/BUSINESS_ENGINE_INFRA_AND_SIMULATION.md`, `docs/EXTERNAL_DEPENDENCIES.md`, `docs/runbooks/secrets_and_webhooks.md`, `docs/execution/NEON_INFRA_PROGRESS.md`. Release 1 keeps AWS out; Amazon marketplace events simulate on GitHub Actions; `evidence_gate.py` enforces strict `simulator` vs `real_sandbox` separation. Zero cloud apply executed. |
+
 ## Working together
 
 - Codex, Claude and Gemini use this file as the shared handoff. Add or update your row before editing. Include your branch, file claim, latest commit or PR, checks and results, and the next step someone else can take. Release the claim when you hand off or merge.

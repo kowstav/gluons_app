@@ -48,6 +48,54 @@ locals {
     anthropic-api-key         = { env = "GLUONS_ANTHROPIC_API_KEY", readers = ["api", "worker", "evaluator"], required = false }
     openai-api-key            = { env = "GLUONS_OPENAI_API_KEY", readers = ["api", "worker", "evaluator"], required = false }
     private-llm-api-key       = { env = "GLUONS_PRIVATE_LLM_API_KEY", readers = ["api", "worker", "evaluator"], required = false }
+
+    # Business engine Tier 1-3 provider containers (all optional until populated by owner).
+    # AWS / Amazon SP-API secrets are intentionally excluded in v1: Amazon marketplace events
+    # run in GitHub Actions simulation. Revisit SQS or EventBridge only if live Amazon is enabled later.
+    stripe-connect-client-id      = { env = "GLUONS_STRIPE_CONNECT_CLIENT_ID", readers = ["api", "worker"], required = false }
+    stripe-connect-oauth-secret   = { env = "GLUONS_STRIPE_CONNECT_OAUTH_SECRET", readers = ["api", "worker", "webhooks"], required = false }
+    paddle-api-key                = { env = "GLUONS_PADDLE_API_KEY", readers = ["api", "worker", "billing"], required = false }
+    paddle-webhook-secret         = { env = "GLUONS_PADDLE_WEBHOOK_SECRET", readers = ["webhooks", "billing"], required = false }
+    lemon-squeezy-api-key         = { env = "GLUONS_LEMON_SQUEEZY_API_KEY", readers = ["api", "worker"], required = false }
+    lemon-squeezy-webhook-secret  = { env = "GLUONS_LEMON_SQUEEZY_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    razorpay-key-id               = { env = "GLUONS_RAZORPAY_KEY_ID", readers = ["api", "worker"], required = false }
+    razorpay-key-secret           = { env = "GLUONS_RAZORPAY_KEY_SECRET", readers = ["api", "worker"], required = false }
+    razorpay-webhook-secret       = { env = "GLUONS_RAZORPAY_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    calcom-oauth-client-id        = { env = "GLUONS_CALCOM_OAUTH_CLIENT_ID", readers = ["api", "worker"], required = false }
+    calcom-oauth-client-secret    = { env = "GLUONS_CALCOM_OAUTH_CLIENT_SECRET", readers = ["api", "worker"], required = false }
+    calcom-webhook-secret         = { env = "GLUONS_CALCOM_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    klaviyo-oauth-client-id       = { env = "GLUONS_KLAVIYO_OAUTH_CLIENT_ID", readers = ["api", "worker"], required = false }
+    klaviyo-oauth-client-secret   = { env = "GLUONS_KLAVIYO_OAUTH_CLIENT_SECRET", readers = ["api", "worker"], required = false }
+    klaviyo-webhook-secret        = { env = "GLUONS_KLAVIYO_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    printful-oauth-client-id      = { env = "GLUONS_PRINTFUL_OAUTH_CLIENT_ID", readers = ["api", "worker"], required = false }
+    printful-oauth-client-secret  = { env = "GLUONS_PRINTFUL_OAUTH_CLIENT_SECRET", readers = ["api", "worker"], required = false }
+    printful-webhook-secret       = { env = "GLUONS_PRINTFUL_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    printify-oauth-client-id      = { env = "GLUONS_PRINTIFY_OAUTH_CLIENT_ID", readers = ["api", "worker"], required = false }
+    printify-oauth-client-secret  = { env = "GLUONS_PRINTIFY_OAUTH_CLIENT_SECRET", readers = ["api", "worker"], required = false }
+    printify-webhook-secret       = { env = "GLUONS_PRINTIFY_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    cjdropshipping-api-key        = { env = "GLUONS_CJDROPSHIPPING_API_KEY", readers = ["api", "worker"], required = false }
+    cjdropshipping-webhook-secret = { env = "GLUONS_CJDROPSHIPPING_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    loop-returns-api-key          = { env = "GLUONS_LOOP_RETURNS_API_KEY", readers = ["api", "worker"], required = false }
+    loop-returns-oauth-secret     = { env = "GLUONS_LOOP_RETURNS_OAUTH_SECRET", readers = ["api", "worker"], required = false }
+    loop-returns-webhook-secret   = { env = "GLUONS_LOOP_RETURNS_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    shiprocket-webhook-secret     = { env = "GLUONS_SHIPROCKET_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    shippo-oauth-client-id        = { env = "GLUONS_SHIPPO_OAUTH_CLIENT_ID", readers = ["api", "worker"], required = false }
+    shippo-oauth-client-secret    = { env = "GLUONS_SHIPPO_OAUTH_CLIENT_SECRET", readers = ["api", "worker"], required = false }
+    shippo-webhook-secret         = { env = "GLUONS_SHIPPO_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    teachable-oauth-client-id     = { env = "GLUONS_TEACHABLE_OAUTH_CLIENT_ID", readers = ["api", "worker"], required = false }
+    teachable-oauth-client-secret = { env = "GLUONS_TEACHABLE_OAUTH_CLIENT_SECRET", readers = ["api", "worker"], required = false }
+    teachable-webhook-secret      = { env = "GLUONS_TEACHABLE_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    circle-admin-api-token        = { env = "GLUONS_CIRCLE_ADMIN_API_TOKEN", readers = ["api", "worker"], required = false }
+    circle-webhook-secret         = { env = "GLUONS_CIRCLE_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    skool-bridge-webhook-secret   = { env = "GLUONS_SKOOL_BRIDGE_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    beehiiv-oauth-client-id       = { env = "GLUONS_BEEHIIV_OAUTH_CLIENT_ID", readers = ["api", "worker"], required = false }
+    beehiiv-oauth-client-secret   = { env = "GLUONS_BEEHIIV_OAUTH_CLIENT_SECRET", readers = ["api", "worker"], required = false }
+    beehiiv-svix-secret           = { env = "GLUONS_BEEHIIV_SVIX_SECRET", readers = ["webhooks"], required = false }
+    etsy-keystring                = { env = "GLUONS_ETSY_KEYSTRING", readers = ["api", "worker"], required = false }
+    etsy-shared-secret            = { env = "GLUONS_ETSY_SHARED_SECRET", readers = ["api", "worker"], required = false }
+    etsy-webhook-secret           = { env = "GLUONS_ETSY_WEBHOOK_SECRET", readers = ["webhooks"], required = false }
+    tiktok-shop-app-key           = { env = "GLUONS_TIKTOK_SHOP_APP_KEY", readers = ["api", "worker"], required = false }
+    tiktok-shop-app-secret        = { env = "GLUONS_TIKTOK_SHOP_APP_SECRET", readers = ["api", "worker", "webhooks"], required = false }
   }
 
   grants = merge([

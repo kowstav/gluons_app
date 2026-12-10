@@ -46,6 +46,7 @@ locals {
     GLUONS_GCP_REGION                 = var.region
     GLUONS_KMS_KEY_NAME               = module.security.kms_key_id
     GLUONS_ARTIFACTS_BUCKET           = module.storage.evidence_bucket
+    GLUONS_MEDIA_STAGING_BUCKET       = module.storage.media_staging_bucket
     GLUONS_PUBSUB_EVENTS_TOPIC        = module.messaging.topic_ids["state-events"]
     GLUONS_MAIL_TRANSPORT             = "smtp"
     GLUONS_GMAIL_PUBSUB_TOPIC         = module.messaging.gmail_topic_id
@@ -72,10 +73,11 @@ module "identities" {
 }
 
 module "network" {
-  source     = "../network"
-  prefix     = local.prefix
-  region     = var.region
-  depends_on = [google_project_service.required]
+  source               = "../network"
+  prefix               = local.prefix
+  region               = var.region
+  enable_static_egress = var.enable_static_egress
+  depends_on           = [google_project_service.required]
 }
 
 module "database" {
@@ -104,14 +106,15 @@ module "security" {
 }
 
 module "storage" {
-  source                  = "../storage"
-  project_id              = var.project_id
-  prefix                  = local.prefix
-  region                  = var.region
-  service_accounts        = module.identities.emails
-  evidence_retention_days = var.evidence_retention_days
-  export_retention_days   = var.export_retention_days
-  depends_on              = [google_project_service.required]
+  source                       = "../storage"
+  project_id                   = var.project_id
+  prefix                       = local.prefix
+  region                       = var.region
+  service_accounts             = module.identities.emails
+  evidence_retention_days      = var.evidence_retention_days
+  export_retention_days        = var.export_retention_days
+  media_staging_retention_days = var.media_staging_retention_days
+  depends_on                   = [google_project_service.required]
 }
 
 module "messaging" {
@@ -153,13 +156,14 @@ module "services" {
 }
 
 module "edge" {
-  count                 = local.load_balancer_on ? 1 : 0
-  source                = "../edge"
-  prefix                = local.prefix
-  region                = var.region
-  api_host              = var.api_host
-  web_host              = var.web_host
-  rate_limit_per_minute = var.rate_limit_per_minute
+  count                         = local.load_balancer_on ? 1 : 0
+  source                        = "../edge"
+  prefix                        = local.prefix
+  region                        = var.region
+  api_host                      = var.api_host
+  web_host                      = var.web_host
+  rate_limit_per_minute         = var.rate_limit_per_minute
+  webhook_rate_limit_per_minute = var.webhook_rate_limit_per_minute
   service_names = {
     api      = module.services.backend_names["api"]
     mcp      = module.services.backend_names["mcp"]
