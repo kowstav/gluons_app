@@ -63,6 +63,8 @@ Updated December 3, 2026 (IST). Starting baseline `c5db6a9` on `main`.
 
 | Codex | EX-02 · Gmail callback deployed · `codex/ex02-gmail-consent-evidence` | Hosted smoke verified the encrypted return through the web origin and rejection without a signed-in owner. Cloud SQL is stopped and the recurring worker is paused. Owner mailbox consent and exact-label intake acceptance remain open. [PR #68](https://github.com/kowstav/gluons_app/pull/68) · [Evidence](../DEPLOYMENT_STATUS.md#gmail-callback-session-fix-on-december-5-2026) |
 
+| Codex | EX-02 · December 10 staging consent · `codex/ex02-dec10-staging-evidence` | Own the approved 30-minute staging window, the API image rollout, and the read-only Gmail consent check. Record redacted results in `DEPLOYMENT_STATUS.md` and this tracker. Keep the worker schedule paused, verify database shutdown, and keep mailbox intake behind separate label approval. |
+
 ## Working together
 
 - Read this file, check remote branches and open PRs, then write your claim with the package, branch, files, and expected check. Use separate worktrees and branches for implementation.
