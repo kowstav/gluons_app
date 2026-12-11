@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## ADR-057 Signed webhooks for Printify, Shippo and Loop Returns; none for Shiprocket yet
+
+The Tier 2 connectors from ADR-053 now have webhook contracts on the ADR-046 ingress, with the same rules as ADR-056. Each delivery's signature is checked against the raw body before parsing. The event id, type and account come from signed content only. Summaries keep ids, statuses, amounts and tracking numbers, and never names, emails, addresses or label links.
+
+- **Printify:** the webhook's secret is chosen when the webhook is created, so Gluons issues it and the owner sends it with the create call. The event id is the delivery's `id`. One Printify token can reach several shops, and the shop is an action input rather than the connection's account, so `resource.data.shop_id` is recorded but not matched. Printify retries three times, then blocks the webhook for an hour.
+- **Shippo:** the HMAC secret is issued by Shippo's solutions team on request, so the owner pastes it. Shippo's docs show the signature only as a sample variable, `HTTP_SHIPPO_AUTH_SIGNATURE`, so the `Shippo-Auth-Signature` header name is inferred and must be confirmed. Shippo sends no event id. Automated label results use the `request_id` that Shippo says to deduplicate on, and other events use the body hash. Each summary records Shippo's `test` flag, as Stripe's records `livemode`. Shippo retries only twice and states no timestamp tolerance. Gluons allows 300 seconds, so missed tracking is read back from Shippo's API.
+- **Loop Returns:** the owner pastes the secret shown in Loop Admin. The event name is the `trigger`, or the `topic` when no trigger is sent. Loop sends no event id and delivers at least once, so the body hash deduplicates retries. A Loop API key belongs to one shop, so a delivery whose `shop_id` differs from the connection's account is refused. The production connection flow (ADR-050) must record the shop id as the account id. After Loop's secret is rotated, Loop keeps signing with the older secret until it expires. Before then, the owner adds a new endpoint with the new secret and points Loop's webhooks at it. Loop's two pages disagree on whether the body is normalised before hashing, and Gluons verifies the raw body.
+
+Shiprocket gets no contract. Its API docs page did not render, and Shiprocket's support site and the third-party guides found document no payload, token header or URL rule. The `shiprocket_token` scheme stays registered but unused, and endpoint creation answers `PROVIDER_UNSUPPORTED`. Shipment status comes from reading Shiprocket's tracking API until a source documents the webhook.
+
 ## ADR-056 Signed webhooks for CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop
 
 The connectors from ADR-054 now have webhook contracts on the same ingress as ADR-046's. Each delivery's signature is checked against the raw body before parsing. The event id, type and account come from signed content only, and the stored summary keeps ids, statuses and amounts, never names, emails or addresses. Every contract has a provider-shaped sample, so each can be exercised against a simulator connection.

@@ -2,6 +2,18 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Webhooks for Printify, Shippo and Loop Returns (2026-12-12)
+
+Claude, `claude/business-engine` at `8e778a1`: webhook contracts for Printify, Shippo and Loop Returns, and an explicit refusal for Shiprocket. Deliveries are built from each contract's sample or by hand and signed with the documented scheme. They prove Gluons' verification and handling, not that a provider sent anything. No provider account, key, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1505 passed**, 0 failed, 0 skipped |
+| `test_provider_webhooks_tier2.py` (14 tests). Coverage: <ul><li>Simulated deliveries are verified, named, summarised without names, emails, addresses or label links, and deduplicated: Printify order and shipment, Shippo tracking, transaction and batch, and Loop return.</li><li>Tampered and unsigned deliveries are refused for all three providers.</li><li>Printify takes only a Gluons secret, verifies with the documented `sha256=` header and records each shop.</li><li>Shippo refuses a short secret, verifies the documented `t=…,v1=…` header, labels live events and refuses a stale timestamp.</li><li>Shippo label automation deduplicates on `request_id`.</li><li>Loop verifies the documented base64 header, deduplicates a retry by body hash, falls back to the topic and refuses another shop.</li><li>Shiprocket answers `PROVIDER_UNSUPPORTED`.</li></ul> | 14 passed (signed deliveries through the real ingress) |
+| Webhook and transport files together (`test_provider_webhooks*.py`, `test_provider_transport.py`) | 160 passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
 ## Webhooks for CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop, and the Lemon Squeezy clean-up (2026-12-11)
 
 Claude, `claude/business-engine` at `b374f7a`: webhook contracts, the CJdropshipping scheme and the `connection` secret source (`3fc0882`), and no Lemon Squeezy recommendations in skills, archetypes or discovery messages (`b374f7a`). Deliveries are built from each contract's sample or by hand and signed with the documented scheme. They prove Gluons' verification and handling, not that a provider sent anything. No provider account, key, cloud resource or paid action was used.
