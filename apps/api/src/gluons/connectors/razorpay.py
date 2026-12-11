@@ -1,4 +1,4 @@
-"""Razorpay payment links and approved refunds for one merchant account.
+"""Razorpay payment links, approved refunds and settlement reconciliation for one merchant account.
 
 Test and live mode share `https://api.razorpay.com`; the key pair decides the mode. Key ids start
 with `rzp_test_` or `rzp_live_`, and a key from the wrong mode is refused before any request.
@@ -10,10 +10,17 @@ reference. A refund sends it as `X-Refund-Idempotency` and as the refund `receip
 itself refuses a duplicate and a lookup finds the earlier refund on the payment.
 
 A payment link is a payment page, not a payment: its readback never proves that a customer paid.
-Gluons asks Razorpay not to text or email the customer; the owner shares the link. Real Razorpay
-accounts cannot be connected yet, so these actions run only against the offline simulator below.
-Facts checked 2026-12-11 against razorpay.com/docs/api (authentication, payment links, normal
-refunds, refund fetches, fetch payment) and the API keys dashboard guide.
+Gluons asks Razorpay not to text or email the customer; the owner shares the link.
+
+Settlement reconciliation only reads. It lists the transactions Razorpay settled on one day or in
+one month, totals their credits and debits per settlement, and compares that with the amount each
+settlement paid out. Gluons does the arithmetic and labels it so; a difference is shown to the
+owner, never corrected. A second read confirms the settled figures did not move in between.
+
+Real Razorpay accounts cannot be connected yet, so these actions run only against the offline
+simulator below. Facts checked 2026-12-11 against razorpay.com/docs/api (authentication, payment
+links, normal refunds, refund fetches, fetch payment, settlements and settlement reconciliation)
+and the API keys dashboard guide.
 """
 from __future__ import annotations
 
@@ -21,11 +28,12 @@ import base64
 import hashlib
 import json
 import re
+from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from gluons.actions import (
     ActionSpec,
@@ -36,7 +44,7 @@ from gluons.actions import (
     register_action,
     register_connector,
 )
-from gluons.core import sha256_hex
+from gluons.core import sha256_hex, utcnow
 from gluons.net import GuardedClient
 from gluons.providers import simulator
 from gluons.providers.http import ProviderAPI
@@ -44,10 +52,15 @@ from gluons.providers.http import ProviderAPI
 PROVIDER = "razorpay"
 LINK = "razorpay.payment_link.create"
 REFUND = "razorpay.refund.create"
+RECONCILE = "razorpay.settlement.reconcile"
 LOOKUP_PAGES = 3
+RECON_PAGE = 1000  # Razorpay's maximum `count` for settlement reconciliation
+RECON_PAGES = 10
+SETTLEMENT_READS = 40
 _KEY_PREFIX = {"production": "rzp_live_", "sandbox": "rzp_test_", "simulator": simulator.SIM_PREFIX}
 _LINK_ID = re.compile(r"^plink_[A-Za-z0-9]{6,40}$")
 _REFUND_ID = re.compile(r"^rfnd_[A-Za-z0-9]{6,40}$")
+_SETTLEMENT_ID = re.compile(r"^setl_[A-Za-z0-9]{6,40}$")
 
 
 def _basic(credentials: dict[str, Any]) -> dict[str, str]:
@@ -243,6 +256,133 @@ class RefundConnector(_RazorpayConnector):
             "currency": refund.get("currency"), "settled": refund.get("status") == "processed"})
 
 
+class SettlementReconciliation(BaseModel):
+    """One day or one month of settlements, by the date Razorpay settled them."""
+
+    model_config = ConfigDict(extra="forbid")
+    year: int = Field(ge=2015, le=2100)
+    month: int = Field(ge=1, le=12)
+    day: int | None = Field(default=None, ge=1, le=31, description="Omit to read the whole month")
+
+    @model_validator(mode="after")
+    def started(self) -> SettlementReconciliation:
+        first = date(self.year, self.month, self.day or 1)  # raises for a day the month does not have
+        if first > utcnow().date():
+            raise ValueError("Choose a day or month that has already started.")
+        return self
+
+    @property
+    def period(self) -> str:
+        return f"{self.year:04d}-{self.month:02d}" + (f"-{self.day:02d}" if self.day else "")
+
+
+def _whole(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _recon_rows(ctx: ConnectorContext, payload: SettlementReconciliation) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"year": payload.year, "month": payload.month, "count": RECON_PAGE}
+    if payload.day:
+        params["day"] = payload.day
+    rows: list[dict[str, Any]] = []
+    for page in range(RECON_PAGES):
+        body = _call(ctx, "GET", "/v1/settlements/recon/combined", params={**params, "skip": page * RECON_PAGE}) or {}
+        items = body.get("items") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            raise ProviderError("permanent", "Razorpay returned an unexpected settlement report.")
+        rows += [row for row in items if isinstance(row, dict)]
+        if len(items) < RECON_PAGE:
+            return rows
+    raise ProviderError("permanent", "This period has more settled transactions than Gluons reads at once. Read one day at a time.")
+
+
+def _totals() -> dict[str, int]:
+    return {"rows": 0, "credit_minor": 0, "debit_minor": 0, "fee_minor": 0, "tax_minor": 0}
+
+
+def _add(totals: dict[str, int], credit: int, debit: int, fee: int, tax: int) -> None:
+    totals["rows"] += 1
+    totals["credit_minor"] += credit
+    totals["debit_minor"] += debit
+    totals["fee_minor"] += fee
+    totals["tax_minor"] += tax
+
+
+def _reconcile(ctx: ConnectorContext, payload: SettlementReconciliation) -> dict[str, Any]:
+    rows = _recon_rows(ctx, payload)
+    per_settlement: dict[str, dict[str, int]] = {}
+    by_type: dict[str, dict[str, int]] = {}
+    unsettled, unreadable, on_hold, currencies = _totals(), 0, 0, set()
+    for row in rows:
+        credit, debit = _whole(row.get("credit")), _whole(row.get("debit"))
+        fee, tax = _whole(row.get("fee")), _whole(row.get("tax"))
+        if credit is None or debit is None:
+            unreadable += 1
+            continue
+        currencies.add(row.get("currency"))
+        on_hold += row.get("on_hold") is True
+        figures = (credit, debit, fee or 0, tax or 0)
+        _add(by_type.setdefault(str(row.get("type") or "unknown"), _totals()), *figures)
+        settlement_id = row.get("settlement_id")
+        if row.get("settled") is False or not isinstance(settlement_id, str) or not _SETTLEMENT_ID.fullmatch(settlement_id):
+            _add(unsettled, *figures)
+            continue
+        _add(per_settlement.setdefault(settlement_id, _totals()), *figures)
+    if len(per_settlement) > SETTLEMENT_READS:
+        raise ProviderError("permanent", "This period has more settlements than Gluons reads at once. Read one day at a time.")
+    settlements = []
+    for settlement_id in sorted(per_settlement):
+        totals, found = per_settlement[settlement_id], _read(ctx, f"/v1/settlements/{settlement_id}")
+        net = totals["credit_minor"] - totals["debit_minor"]
+        amount = _whole((found or {}).get("amount"))
+        settlements.append({
+            "id": settlement_id, "found": bool(found), "status": (found or {}).get("status"), "utr": (found or {}).get("utr"),
+            "amount_minor": amount, "reported_fees_minor": _whole((found or {}).get("fees")),
+            "reported_tax_minor": _whole((found or {}).get("tax")), **totals, "net_of_rows_minor": net,
+            "difference_minor": None if amount is None else amount - net})
+    problems = []
+    if unreadable:
+        problems.append("unreadable_rows")
+    if any(not row["found"] for row in settlements):
+        problems.append("settlement_missing")
+    if any(row["difference_minor"] for row in settlements):
+        problems.append("unexplained_difference")
+    if len(currencies) > 1:
+        problems.append("mixed_currencies")
+    return {"period": payload.period, "environment": ctx.environment, "read_at": utcnow().isoformat(), "rows": len(rows),
+            "currency": next(iter(currencies)) if len(currencies) == 1 else None, "settlements": settlements,
+            "by_type": dict(sorted(by_type.items())), "unsettled": unsettled, "on_hold_rows": on_hold,
+            "unreadable_rows": unreadable, "problems": problems,
+            "basis": "Measured from Razorpay's settled transactions. Gluons computed each difference as the settlement "
+                     "amount minus the rows' credits plus their debits; Razorpay's own figures are shown beside it."}
+
+
+class SettlementReconciliationConnector(_RazorpayConnector):
+    def prepare(self, ctx: ConnectorContext, payload: SettlementReconciliation) -> dict[str, Any]:
+        return {**_reconcile(ctx, payload), "verified": False}
+
+    def execute(self, ctx: ConnectorContext, payload: SettlementReconciliation, idempotency_key: str) -> ProviderResult:
+        return ProviderResult(f"recon:{payload.period}:{sha256_hex(idempotency_key)[:24]}", _reconcile(ctx, payload))
+
+    def lookup(self, ctx: ConnectorContext, payload: SettlementReconciliation, idempotency_key: str) -> ProviderResult | None:
+        return None  # A read changes nothing, so reading again is always safe.
+
+    def verify(self, ctx: ConnectorContext, payload: SettlementReconciliation, result: ProviderResult) -> Readback:
+        second = _reconcile(ctx, payload)
+        now = {row["id"]: row for row in second["settlements"]}
+        fields = ("amount_minor", "utr", "rows", "credit_minor", "debit_minor")
+        moved = []
+        for before in result.receipt.get("settlements") or []:
+            if before.get("status") != "processed":
+                continue  # Razorpay may still be settling it; only paid-out figures must hold still.
+            after = now.get(before.get("id"))
+            if after is None or any(after.get(name) != before.get(name) for name in fields):
+                moved.append(f"{before.get('id')} changed between reads")
+        return Readback(found=True, matches=not moved, mismatches=tuple(sorted(moved)), record={
+            "period": second["period"], "settlements": len(second["settlements"]), "problems": second["problems"],
+            "read_at": second["read_at"]})
+
+
 register_action(ActionSpec(
     name=LINK, permission="create_payment_link", risk_tier="R2", capability="payments", input_model=PaymentLink,
     description="Create a fixed-amount Razorpay payment link for one approved charge", required_scopes={PROVIDER: ("read_write",)},
@@ -253,12 +393,18 @@ register_action(ActionSpec(
     description="Refund an approved amount of one captured Razorpay payment", required_scopes={PROVIDER: ("read_write",)},
     irreversible=True, resources=lambda payload: {"payment": payload.payment_id}, amount_minor=lambda payload: payload.amount_minor))
 register_connector(PROVIDER, REFUND, RefundConnector())
+register_action(ActionSpec(
+    name=RECONCILE, permission="read", risk_tier="R0", capability="payments", input_model=SettlementReconciliation,
+    is_write=False, description="Read one day or month of Razorpay settlements and reconcile them against their transactions"))
+register_connector(PROVIDER, RECONCILE, SettlementReconciliationConnector())
 
 
 # ---------------------------------------------------------------------------------------------
 # Offline simulator. It answers the paths above with Razorpay's object shapes and its error body
 # (`error.code` BAD_REQUEST_ERROR), refuses a reused payment link reference or refund receipt,
 # replays a refund idempotency key used with the same body and refuses one reused with another.
+# `simulate_settlement` plays Razorpay settling captured payments and refunds on a given day, with
+# a fee that includes 18% GST, and the reconciliation report lists those rows by settlement date.
 # Every id carries `sim` and links point at a reserved `.invalid` host, so nothing here can pass for
 # a Razorpay object.
 # ---------------------------------------------------------------------------------------------
@@ -291,6 +437,8 @@ class RazorpaySimulator:
             return self._idempotent_refund(request, match.group(1), state)
         if method != "GET":
             return _bad_request()
+        if path == "/v1/settlements/recon/combined":
+            return self._recon(request.url.params, state)
         if path == "/v1/payment_links":
             reference = request.url.params.get("reference_id")
             rows = [row for row in self._all(state, "plink") if not reference or row["reference_id"] == reference]
@@ -298,7 +446,7 @@ class RazorpaySimulator:
         match = re.fullmatch(r"/v1/payments/(pay_[A-Za-z0-9]+)/refunds(?:/(rfnd_[A-Za-z0-9]+))?", path)
         if match:
             return self._refunds(match.group(1), match.group(2), request.url.params, state)
-        for prefix, kind in (("/v1/payment_links/", "plink"), ("/v1/payments/", "pay")):
+        for prefix, kind in (("/v1/payment_links/", "plink"), ("/v1/payments/", "pay"), ("/v1/settlements/", "setl")):
             if path.startswith(prefix):
                 row = state.objects.get(f"{kind}:{path[len(prefix):]}")
                 # Razorpay reports an id this account does not hold as a bad request.
@@ -371,6 +519,21 @@ class RazorpaySimulator:
             payment["status"] = "refunded"
         return simulator.json_response(200, refund)
 
+    def _recon(self, params: httpx.QueryParams, state: simulator.SimState) -> httpx.Response:
+        try:
+            year, month = int(params["year"]), int(params["month"])
+            day = int(params["day"]) if params.get("day") else None
+            count, skip = int(params.get("count", 10)), int(params.get("skip", 0))
+        except (KeyError, ValueError):
+            return _bad_request("year")
+        if not 1 <= count <= 1000 or skip < 0:
+            return _bad_request("count")
+        prefix = f"{year:04d}-{month:02d}" + (f"-{day:02d}" if day else "")
+        rows = sorted((row for key, row in state.objects.items() if key.startswith("recon:") and row["_day"].startswith(prefix)),
+                      key=lambda row: (row["settled_at"], row["entity_id"]))[skip:skip + count]
+        items = [{name: value for name, value in row.items() if name != "_day"} for row in rows]
+        return simulator.json_response(200, {"entity": "collection", "count": len(items), "items": items})
+
     def _refunds(self, payment_id: str, refund_id: str | None, params: httpx.QueryParams,
                  state: simulator.SimState) -> httpx.Response:
         if f"pay:{payment_id}" not in state.objects:
@@ -401,6 +564,44 @@ def simulate_customer_payment(tenant_id: str, link_id: str, *, method: str = "up
         link.update(status="paid", amount_paid=link["amount"],
                     payments=[{"payment_id": payment_id, "amount": link["amount"], "status": "captured", "method": method}])
         return json.loads(json.dumps(payment))
+
+
+def simulate_settlement(tenant_id: str, on: date, *, fee_bps: int = 200) -> str:
+    """Play Razorpay settling every unsettled captured payment and processed refund on `on`.
+
+    Tests and demos only; no API path. The fee is `fee_bps` of the payment plus 18% GST on it, and is
+    taken from the payment's credit, as Razorpay's reconciliation rows show it.
+    """
+    with simulator._LOCK:
+        state = simulator.state(PROVIDER, tenant_id)
+        settlement_id = state.next_id("setl").replace("_sim", "_Sim")
+        utr = f"SIMUTR{state.counters['setl']:010d}"
+        settled_at, rows = _tick(state), []
+        for key, row in list(state.objects.items()):
+            if f"settled:{row.get('id')}" in state.objects:
+                continue
+            if key.startswith("pay:") and row.get("captured"):
+                base = row["amount"] * fee_bps // 10_000
+                tax = base * 18 // 100
+                rows.append({"entity_id": row["id"], "type": "payment", "credit": row["amount"] - base - tax, "debit": 0,
+                             "amount": row["amount"], "fee": base + tax, "tax": tax, "payment_id": row["id"],
+                             "method": row.get("method"), "currency": row["currency"]})
+            elif key.startswith("rfnd:") and row.get("status") == "processed":
+                rows.append({"entity_id": row["id"], "type": "refund", "credit": 0, "debit": row["amount"], "amount": row["amount"],
+                             "fee": 0, "tax": 0, "payment_id": row["payment_id"], "method": None, "currency": row["currency"]})
+        if not rows:
+            raise ValueError("Nothing in the simulated account is waiting to settle.")
+        for row in rows:
+            state.objects[f"settled:{row['entity_id']}"] = {"id": row["entity_id"]}
+            state.objects[f"recon:{row['entity_id']}"] = {
+                **row, "description": None, "on_hold": False, "settled": True, "created_at": settled_at - 1,
+                "settled_at": settled_at, "posted_at": None, "credit_type": "default", "settlement_id": settlement_id,
+                "settlement_utr": utr, "order_id": None, "order_receipt": None, "dispute_id": None, "_day": on.isoformat()}
+        state.objects[f"setl:{settlement_id}"] = {
+            "id": settlement_id, "entity": "settlement", "status": "processed", "utr": utr, "created_at": settled_at,
+            "amount": sum(row["credit"] - row["debit"] for row in rows), "fees": sum(row["fee"] for row in rows),
+            "tax": sum(row["tax"] for row in rows)}
+        return settlement_id
 
 
 simulator.register(PROVIDER, RazorpaySimulator)
