@@ -2,6 +2,20 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Owner key connections for 14 providers (2026-12-12)
+
+Claude, `claude/business-engine`: owners connect Paddle, Razorpay, Cal.com, Klaviyo, Ghost, CJdropshipping, Printify, Printful, Shippo, Shiprocket, Teachable, Circle, Loop Returns and beehiiv with their own key in Gluons Web (ADR-058). Every identity request is answered by a labelled provider double (`httpx.MockTransport`) built from the documented reply, which also asserts the host, path and auth header Gluons sends. These tests prove Gluons' flow, not that any provider accepted a real key. No provider account, key, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1533 passed**, 0 failed, 0 skipped. The first run had 1 failure: `test_neon_production_readiness.py` pinned the MCP provider list to the five native providers. It now checks the list against the providers a connection session accepts. |
+| `test_keyed_connections.py` (28 tests, provider doubles). Coverage: <ul><li>For each of the 14 providers, the owner's key is checked by the documented identity request, stored only in the vault, kept out of the reply and the audit record, and confirmed by the owner. The environment is labelled honestly.</li><li>Paddle's scopes come from the key's own permissions; a sandbox key uses the sandbox host, and a reply naming the other environment is refused.</li><li>A refused key stores nothing, and the owner can retry in the same session.</li><li>Malformed, missing, unexpected and simulator credentials are refused before any request.</li><li>Only the owner, in Gluons Web, can submit a key.</li><li>A provider not listed in `GLUONS_KEYED_PROVIDERS` offers only its simulator.</li><li>The same account cannot be connected twice.</li><li>Printful asks for a store id when a token reaches several stores.</li><li>A CJ sandbox account is refused; a live one's openId verifies a signed CJ webhook.</li><li>A Razorpay webhook naming a merchant account is accepted on the per-account secret.</li><li>Health checks re-read the identity and ask for a new key when the account changes.</li><li>Disconnecting forgets the key and says where to revoke it.</li></ul> | 28 passed |
+| Key connection and webhook files together (`test_keyed_connections.py`, `test_provider_webhooks*.py`) | 98 passed |
+| Playwright, whole suite (desktop and mobile), real API and Next dev server. The discovery walk-through now opens `/connect/paddle` with no provider switched on and checks that no key is asked for | 28 passed |
+| `npm run lint` (tsc) and `npm run build` | Passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
 ## Webhooks for Printify, Shippo and Loop Returns (2026-12-12)
 
 Claude, `claude/business-engine` at `8e778a1`: webhook contracts for Printify, Shippo and Loop Returns, and an explicit refusal for Shiprocket. Deliveries are built from each contract's sample or by hand and signed with the documented scheme. They prove Gluons' verification and handling, not that a provider sent anything. No provider account, key, cloud resource or paid action was used.

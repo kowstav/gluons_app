@@ -168,3 +168,24 @@ No account, key or request was used; these are the documented contracts the simu
   - apidocs.shiprocket.in returned only its title.
   - The [API helpsheet](https://support.shiprocket.in/support/solutions/articles/43000337456) covers polling `courier/track/awb/{awb}`.
   - A third-party [ClickPost guide](https://clickpost.freshdesk.com/support/solutions/articles/43000722537-how-to-configure-webhooks-for-shiprocket) gives the panel path (Settings > API > Webhooks) but no header or payload.
+
+## Identity reads used by the owner key connections (checked 2026-12-12)
+
+Each row is the read-only request ADR-058 makes before a key is stored, and what it proves.
+
+| Provider | Request | What the reply gives | Source |
+|---|---|---|---|
+| Paddle | `GET /` on `api.paddle.com` or `sandbox-api.paddle.com` | `data.caller.account.id` (`slr_` + 26 lowercase alphanumerics) and `name`, `data.api.environment`, `data.caller.permissions`. Docs: the key works when `caller.account` is not null. Invalid key: 403 | [Paddle authentication](https://developer.paddle.com/api-reference/about/authentication) |
+| Razorpay | `GET /v1/payments?count=1`, Basic `key_id:key_secret` | `{"entity":"collection"}`. No endpoint names the merchant `acc_` id; webhooks carry it as `account_id` | [Razorpay API](https://razorpay.com/docs/api.md) |
+| Cal.com | `GET https://api.cal.com/v2/me`, Bearer | `data.id`, `username`, `name`. `cal_live_` keys are live, other `cal_` keys are test | [Cal.com API v2](https://cal.com/docs/api-reference/v2/) |
+| Klaviyo | `GET https://a.klaviyo.com/api/accounts`, `Klaviyo-API-Key`, `revision` | `data[0].id`, `attributes.contact_information.organization_name`, `attributes.test_account`. Scope `accounts:read` | [Klaviyo Get Accounts](https://developers.klaviyo.com/en/reference/get_accounts) |
+| Ghost | `GET /ghost/api/admin/site/` and `/posts/?limit=1`, `Ghost <JWT>` | `/site/` answers without a key (title, url, version), so the post list proves the Admin key | [Ghost Admin API](https://ghost.org/docs/admin-api/) |
+| CJdropshipping | `POST /authentication/getAccessToken`, then `GET /setting/get` | Token reply: `openId`, `accessToken`. Settings: `openId`, `openName`, `isSandbox` | [CJ authentication](https://developers.cjdropshipping.com/en/api/api2/api/auth.html), [CJ settings](https://developers.cjdropshipping.com/en/api/api2/api/setting.html) |
+| Printify | `GET /v1/shops.json` | `[{id, title, sales_channel}]`. No account or user id; one token covers every shop in the account | [Printify API](https://developers.printify.com/) |
+| Printful | `GET /stores` | `result[{id, name, type}]`. `X-PF-Store-Id` is needed only for account-level tokens | [Printful API](https://developers.printful.com/docs/) |
+| Shippo | `GET /carrier_accounts?results=1` | Carrier accounts with `test`. No account id endpoint. `shippo_live_` and `shippo_test_` prefixes. Invalid key: 401 | [Shippo API](https://docs.goshippo.com/shippoapi/public-api/), [authentication](https://docs.goshippo.com/guides/authentication.md) |
+| Shiprocket | `POST /v1/external/auth/login` | A token valid for 240 hours. Reply fields beyond `token` are not documented in a page that rendered | [Shiprocket API help](https://support.shiprocket.in/support/solutions/articles/43000337456) |
+| Teachable | `GET /v1/courses`, `apiKey` header | `courses` and `meta`. No school endpoint. The API needs the Growth plan or higher | [Teachable API](https://docs.teachable.com/docs/quickstart-guide.md) |
+| Circle | `GET /api/admin/v2/community` | `id`, `name`, `slug`. One token maps to one community. The docs disagree on `Bearer` versus `Token`; the connector's existing header is kept | [Circle Admin API v2](https://api.circle.so/apis/admin-api) |
+| Loop Returns | `GET /warehouse/return/list?paginate=true&pageSize=1`, `X-Authorization` | `{returns, nextPageUrl, previousPageUrl}`. An invalid key or missing `returns` scope gets 401. No endpoint gives an API key its shop id | [Loop return list](https://docs.loopreturns.com/api-reference/latest/return-data/detailed-returns-list.md) |
+| beehiiv | `GET https://api.beehiiv.com/v2/publications`, Bearer | `data[{id, name, organization_name}]`, `total_results` | [beehiiv publications](https://developers.beehiiv.com/api-reference/publications/index) |
