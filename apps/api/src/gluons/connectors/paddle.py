@@ -1,4 +1,4 @@
-"""Paddle Billing checkout transactions and refund requests for one seller account.
+"""Paddle Billing checkout transactions, refund requests and subscription changes for one seller account.
 
 Paddle is the merchant of record: it sells to the customer, adds and remits sales tax, and pays the
 seller out. Production and sandbox are separate hosts. Keys made since May 2025 name their
@@ -10,19 +10,30 @@ and a refund carries it at the end of its required `reason`, so a lookup after a
 the earlier attempt by listing, without writing again.
 
 A checkout transaction is a payment page, not a payment, and a refund is a request: Paddle reviews
-most live refunds, so readback reports `pending_approval` as it is and never as money returned. Real
-Paddle accounts cannot be connected yet, so these actions run only against the offline simulator
-below. Facts checked 2026-12-11 against developer.paddle.com (create and list transactions, create
-and list adjustments, get price, errors, pagination, versioning).
+most live refunds, so readback reports `pending_approval` as it is and never as money returned.
+
+Subscriptions can be paused or canceled now or at the next billing date, and a scheduled pause,
+cancel or resume can be removed. Paddle refuses a pause or cancel within 30 minutes of the next
+billing date and while another change is scheduled, so Gluons checks both before sending. A
+canceled subscription cannot be reinstated, so canceling is R3. Resuming and changing items are not
+offered, because both can charge the customer at once; the owner does those in Paddle. These calls
+take no idempotency key either, but each is safe to repeat only while the subscription is still in
+its earlier state, so a lookup reads the subscription and resends only if nothing changed.
+
+Real Paddle accounts cannot be connected yet, so these actions run only against the offline
+simulator below. Facts checked 2026-12-11 against developer.paddle.com (create and list
+transactions, create and list adjustments, get price, get, pause, resume and cancel subscription
+and their guides, errors, rate limits, pagination, versioning).
 """
 from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from gluons.actions import (
     ActionSpec,
@@ -41,6 +52,11 @@ from gluons.providers.http import ProviderAPI
 PROVIDER = "paddle"
 CHECKOUT = "paddle.checkout.create_transaction"
 REFUND = "paddle.refund.request"
+PAUSE = "paddle.subscription.pause"
+CANCEL = "paddle.subscription.cancel"
+UNDO_CHANGE = "paddle.subscription.remove_scheduled_change"
+# Paddle refuses to pause or cancel this close to the next billing date.
+BILLING_LOCK = timedelta(minutes=30)
 PADDLE = ProviderAPI(PROVIDER, production="https://api.paddle.com", sandbox="https://sandbox-api.paddle.com",
                      static_headers=(("Paddle-Version", "1"),))
 TRANSACTION_PAGE = 30  # Paddle's maximum for listing transactions
@@ -49,6 +65,7 @@ _KEY_PREFIX = {"production": "pdl_live_apikey_", "sandbox": "pdl_sdbx_apikey_"}
 _TRANSACTION = re.compile(r"^txn_[a-z0-9]{6,40}$")
 _ADJUSTMENT = re.compile(r"^adj_[a-z0-9]{6,40}$")
 _LINE_ITEM = re.compile(r"^txnitm_[a-z0-9]{6,40}$")
+_SUBSCRIPTION = r"^sub_[a-z0-9]{6,40}$"
 # Paddle writes a payment page for these; `canceled` means the page can no longer take payment.
 _LIVE_TRANSACTION = ("draft", "ready", "billed", "paid", "completed")
 
@@ -320,12 +337,270 @@ register_action(ActionSpec(
 register_connector(PROVIDER, REFUND, RefundConnector())
 
 
+def _when(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else None
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _subscription(ctx: ConnectorContext, subscription_id: str) -> dict[str, Any] | None:
+    found = _data(_call(ctx, "GET", f"/subscriptions/{subscription_id}", allow_404=True))
+    return found if isinstance(found, dict) and found.get("id") == subscription_id else None
+
+
+def _change(subscription: dict[str, Any]) -> dict[str, Any] | None:
+    change = subscription.get("scheduled_change")
+    return change if isinstance(change, dict) and change.get("action") else None
+
+
+def _subscription_summary(subscription: dict[str, Any]) -> dict[str, Any]:
+    change = _change(subscription)
+    return {"id": subscription.get("id"), "status": subscription.get("status"), "next_billed_at": subscription.get("next_billed_at"),
+            "currency": subscription.get("currency_code"), "paused_at": subscription.get("paused_at"),
+            "canceled_at": subscription.get("canceled_at"),
+            "scheduled_change": {key: change.get(key) for key in ("action", "effective_at", "resume_at")} if change else None}
+
+
+def _lock_problems(subscription: dict[str, Any]) -> list[str]:
+    problems = []
+    if _change(subscription):
+        problems.append("scheduled_change_pending")
+    next_billed = _when(subscription.get("next_billed_at"))
+    if next_billed is not None and next_billed - datetime.now(UTC) < BILLING_LOCK:
+        problems.append("too_close_to_billing")
+    return problems
+
+
+def _same_moment(left: Any, right: Any) -> bool:
+    return _when(left) is not None and _when(left) == _when(right)
+
+
+class _SubscriptionChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subscription_id: str = Field(pattern=_SUBSCRIPTION)
+    effective_from: Literal["next_billing_period", "immediately"] = "next_billing_period"
+    reason: str = Field(min_length=3, max_length=200, pattern=r"^[^\r\n]+$", description="Kept in the Gluons receipt")
+
+
+class PauseSubscription(_SubscriptionChange):
+    """Stop billing a subscription now or from its next billing date, optionally until `resume_at`."""
+
+    resume_at: datetime | None = Field(default=None, description="UTC; omit for an open-ended pause")
+
+    @field_validator("resume_at")
+    @classmethod
+    def utc(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Give resume_at with a time zone, such as 2027-01-31T00:00:00Z.")
+        return value
+
+
+class CancelSubscription(_SubscriptionChange):
+    """End a subscription now or at its next billing date. A canceled subscription cannot be reinstated."""
+
+
+class _SubscriptionConnector(_PaddleConnector):
+    def _read(self, ctx: ConnectorContext, subscription_id: str) -> dict[str, Any]:
+        found = _subscription(ctx, subscription_id)
+        if found is None:
+            raise ProviderError("permanent", "Paddle has no such subscription on this account.")
+        return found
+
+    def _refuse(self, check: dict[str, Any]) -> None:
+        if check["problems"]:
+            raise ProviderError("permanent", "Paddle subscription change refused before sending: " + ", ".join(check["problems"]) + ".")
+
+
+class PauseConnector(_SubscriptionConnector):
+    def _check(self, ctx: ConnectorContext, payload: PauseSubscription) -> dict[str, Any]:
+        found = self._read(ctx, payload.subscription_id)
+        problems = [] if found.get("status") in ("active", "past_due") else ["subscription_not_active"]
+        problems += _lock_problems(found)
+        starts = datetime.now(UTC)
+        if payload.effective_from == "next_billing_period":
+            starts = _when(found.get("next_billed_at")) or starts
+            if _when(found.get("next_billed_at")) is None:
+                problems.append("no_next_billing_date")
+        if payload.resume_at is not None and payload.resume_at <= starts:
+            problems.append("resume_before_pause")
+        return {**_subscription_summary(found), "problems": problems}
+
+    def prepare(self, ctx: ConnectorContext, payload: PauseSubscription) -> dict:
+        return {"would_pause": payload.subscription_id, "effective_from": payload.effective_from,
+                "resume_at": _stamp(payload.resume_at) if payload.resume_at else None, "subscription": self._check(ctx, payload),
+                "notice": "Paddle stops billing while the subscription is paused. Resuming later may charge the customer at once."}
+
+    def execute(self, ctx: ConnectorContext, payload: PauseSubscription, idempotency_key: str) -> ProviderResult:
+        check = self._check(ctx, payload)
+        self._refuse(check)
+        body: dict[str, Any] = {"effective_from": payload.effective_from}
+        if payload.resume_at is not None:
+            body["resume_at"] = _stamp(payload.resume_at)
+        updated = _data(_call(ctx, "POST", f"/subscriptions/{payload.subscription_id}/pause", json=body)) or {}
+        return ProviderResult(payload.subscription_id, {
+            "reason": payload.reason, "effective_from": payload.effective_from, "status": updated.get("status"),
+            "expected_effective_at": check["next_billed_at"] if payload.effective_from == "next_billing_period" else None})
+
+    def _mismatches(self, found: dict[str, Any], payload: PauseSubscription, expected_at: Any) -> list[str]:
+        change, wanted_resume = _change(found), _stamp(payload.resume_at) if payload.resume_at else None
+        if payload.effective_from == "immediately":
+            mismatches = [] if found.get("status") == "paused" else ["status"]
+            if wanted_resume and not (change and change.get("action") == "resume" and _same_moment(change.get("effective_at"),
+                                                                                                    wanted_resume)):
+                mismatches.append("resume_at")
+            return mismatches
+        if not change or change.get("action") != "pause":
+            return ["scheduled_change"]
+        mismatches = [] if not expected_at or _same_moment(change.get("effective_at"), expected_at) else ["effective_at"]
+        if wanted_resume and not _same_moment(change.get("resume_at"), wanted_resume):
+            mismatches.append("resume_at")
+        return mismatches
+
+    def lookup(self, ctx: ConnectorContext, payload: PauseSubscription, idempotency_key: str) -> ProviderResult | None:
+        found = self._read(ctx, payload.subscription_id)
+        if not self._mismatches(found, payload, None):
+            return ProviderResult(payload.subscription_id, {**_subscription_summary(found), "reason": payload.reason,
+                                                            "recovered_by_lookup": True})
+        if found.get("status") in ("active", "past_due") and not _change(found):
+            return None
+        raise ProviderError("ambiguous", "The subscription changed in another way. Check it in Paddle before trying again.")
+
+    def verify(self, ctx: ConnectorContext, payload: PauseSubscription, result: ProviderResult) -> Readback:
+        found = _subscription(ctx, payload.subscription_id)
+        if found is None:
+            return Readback(found=False, matches=False, mismatches=("subscription not found",))
+        mismatches = self._mismatches(found, payload, result.receipt.get("expected_effective_at"))
+        return Readback(found=True, matches=not mismatches, mismatches=tuple(mismatches), record=_subscription_summary(found))
+
+
+class CancelConnector(_SubscriptionConnector):
+    def _check(self, ctx: ConnectorContext, payload: CancelSubscription) -> dict[str, Any]:
+        found = self._read(ctx, payload.subscription_id)
+        status = found.get("status")
+        problems = [] if status in ("active", "past_due", "trialing", "paused") else ["subscription_not_cancelable"]
+        if status == "paused" and payload.effective_from != "immediately":
+            problems.append("paused_cancels_immediately_only")
+        problems += _lock_problems(found)
+        return {**_subscription_summary(found), "problems": problems}
+
+    def prepare(self, ctx: ConnectorContext, payload: CancelSubscription) -> dict:
+        return {"would_cancel": payload.subscription_id, "effective_from": payload.effective_from,
+                "subscription": self._check(ctx, payload),
+                "notice": "Once a cancellation takes effect it cannot be undone; the customer would need a new subscription."}
+
+    def execute(self, ctx: ConnectorContext, payload: CancelSubscription, idempotency_key: str) -> ProviderResult:
+        check = self._check(ctx, payload)
+        self._refuse(check)
+        updated = _data(_call(ctx, "POST", f"/subscriptions/{payload.subscription_id}/cancel",
+                              json={"effective_from": payload.effective_from})) or {}
+        return ProviderResult(payload.subscription_id, {
+            "reason": payload.reason, "effective_from": payload.effective_from, "status": updated.get("status"),
+            "expected_effective_at": check["next_billed_at"] if payload.effective_from == "next_billing_period" else None})
+
+    @staticmethod
+    def _mismatches(found: dict[str, Any], payload: CancelSubscription, expected_at: Any) -> list[str]:
+        if payload.effective_from == "immediately":
+            return [] if found.get("status") == "canceled" else ["status"]
+        change = _change(found)
+        if not change or change.get("action") != "cancel":
+            return ["scheduled_change"]
+        return [] if not expected_at or _same_moment(change.get("effective_at"), expected_at) else ["effective_at"]
+
+    def lookup(self, ctx: ConnectorContext, payload: CancelSubscription, idempotency_key: str) -> ProviderResult | None:
+        found = self._read(ctx, payload.subscription_id)
+        if not self._mismatches(found, payload, None):
+            return ProviderResult(payload.subscription_id, {**_subscription_summary(found), "reason": payload.reason,
+                                                            "recovered_by_lookup": True})
+        if found.get("status") != "canceled" and not _change(found):
+            return None
+        raise ProviderError("ambiguous", "The subscription changed in another way. Check it in Paddle before trying again.")
+
+    def verify(self, ctx: ConnectorContext, payload: CancelSubscription, result: ProviderResult) -> Readback:
+        found = _subscription(ctx, payload.subscription_id)
+        if found is None:
+            return Readback(found=False, matches=False, mismatches=("subscription not found",))
+        mismatches = self._mismatches(found, payload, result.receipt.get("expected_effective_at"))
+        return Readback(found=True, matches=not mismatches, mismatches=tuple(mismatches), record=_subscription_summary(found))
+
+
+class RemoveScheduledChange(BaseModel):
+    """Withdraw a pause, cancel or resume that Paddle has scheduled but not yet applied."""
+
+    model_config = ConfigDict(extra="forbid")
+    subscription_id: str = Field(pattern=_SUBSCRIPTION)
+    action: Literal["pause", "cancel", "resume"] = Field(description="The scheduled change the owner expects to remove")
+
+
+class RemoveScheduledChangeConnector(_SubscriptionConnector):
+    def _check(self, ctx: ConnectorContext, payload: RemoveScheduledChange) -> dict[str, Any]:
+        found = self._read(ctx, payload.subscription_id)
+        change = _change(found)
+        problems = [] if change and change.get("action") == payload.action else ["no_such_scheduled_change"]
+        return {**_subscription_summary(found), "problems": problems}
+
+    def prepare(self, ctx: ConnectorContext, payload: RemoveScheduledChange) -> dict:
+        return {"would_remove_scheduled": payload.action, "subscription": self._check(ctx, payload),
+                "notice": "The subscription keeps its current state; the scheduled change will not happen."}
+
+    def execute(self, ctx: ConnectorContext, payload: RemoveScheduledChange, idempotency_key: str) -> ProviderResult:
+        check = self._check(ctx, payload)
+        self._refuse(check)
+        _call(ctx, "PATCH", f"/subscriptions/{payload.subscription_id}", json={"scheduled_change": None})
+        return ProviderResult(payload.subscription_id, {"removed": check["scheduled_change"], "status": check["status"]})
+
+    def lookup(self, ctx: ConnectorContext, payload: RemoveScheduledChange, idempotency_key: str) -> ProviderResult | None:
+        found = self._read(ctx, payload.subscription_id)
+        change = _change(found)
+        if change is None:
+            return ProviderResult(payload.subscription_id, {**_subscription_summary(found), "recovered_by_lookup": True})
+        if change.get("action") == payload.action:
+            return None
+        raise ProviderError("ambiguous", "A different change is now scheduled. Check it in Paddle before trying again.")
+
+    def verify(self, ctx: ConnectorContext, payload: RemoveScheduledChange, result: ProviderResult) -> Readback:
+        found = _subscription(ctx, payload.subscription_id)
+        if found is None:
+            return Readback(found=False, matches=False, mismatches=("subscription not found",))
+        mismatches = [name for name, ok in (("scheduled_change", _change(found) is None),
+                                            ("status", found.get("status") == result.receipt.get("status"))) if not ok]
+        return Readback(found=True, matches=not mismatches, mismatches=tuple(mismatches), record=_subscription_summary(found))
+
+
+_SUBSCRIPTION_SCOPES = {PROVIDER: ("subscription.read", "subscription.write")}
+register_action(ActionSpec(
+    name=PAUSE, permission="manage_subscription", risk_tier="R2", capability="payments", input_model=PauseSubscription,
+    description="Pause one Paddle subscription now or from its next billing date", required_scopes=_SUBSCRIPTION_SCOPES,
+    irreversible=False, resources=lambda payload: {"subscription": payload.subscription_id}))
+register_connector(PROVIDER, PAUSE, PauseConnector())
+register_action(ActionSpec(
+    name=CANCEL, permission="cancel_subscription", risk_tier="R3", capability="payments", input_model=CancelSubscription,
+    description="Cancel one Paddle subscription now or at its next billing date", required_scopes=_SUBSCRIPTION_SCOPES,
+    irreversible=True, resources=lambda payload: {"subscription": payload.subscription_id}))
+register_connector(PROVIDER, CANCEL, CancelConnector())
+register_action(ActionSpec(
+    name=UNDO_CHANGE, permission="manage_subscription", risk_tier="R2", capability="payments", input_model=RemoveScheduledChange,
+    description="Remove a pause, cancel or resume that Paddle has scheduled for one subscription",
+    required_scopes=_SUBSCRIPTION_SCOPES, irreversible=False, resources=lambda payload: {"subscription": payload.subscription_id}))
+register_connector(PROVIDER, UNDO_CHANGE, RemoveScheduledChangeConnector())
+
+
 # ---------------------------------------------------------------------------------------------
 # Offline simulator. It answers the paths above with Paddle's envelopes (`data`, `meta`) and error
 # shape (`error.type`, `error.code`). Like Paddle it creates a transaction without a customer as
 # `draft`, refuses a second adjustment while a refund awaits review, and creates refunds as
-# `pending_approval` until `simulate_refund_review` decides them. Error codes it invents where Paddle
-# documents none start with `simulator_`. Every id carries `sim` and every
+# `pending_approval` until `simulate_refund_review` decides them. Subscriptions follow Paddle's
+# scheduled-change rules: a pause or cancel at the next billing date is scheduled, a second change
+# is refused while one is pending, nothing is accepted within 30 minutes of billing, and a paused
+# subscription cancels only immediately. `finish_billing_period` applies a scheduled change. Error
+# codes it invents where Paddle documents none start with `simulator_`. Every id carries `sim` and every
 # checkout page points at a reserved `.invalid` host, so nothing here can pass for a Paddle object.
 # ---------------------------------------------------------------------------------------------
 
@@ -356,13 +631,16 @@ class PaddleSimulator:
             return self._create_transaction(simulator.body(request), state)
         if method == "POST" and path == "/adjustments":
             return self._create_adjustment(simulator.body(request), state)
+        match = re.fullmatch(r"/subscriptions/(sub_[a-z0-9]+)(?:/(pause|cancel))?", path)
+        if match and (method == "PATCH" and not match.group(2) or method == "POST" and match.group(2)):
+            return self._change_subscription(match.group(1), match.group(2) or "patch", simulator.body(request), state)
         if method != "GET":
             return _error(404, "not_found")
         if path == "/transactions":
             return self._list_transactions(request.url.params, state)
         if path == "/adjustments":
             return self._list_adjustments(request.url.params, state)
-        for prefix, kind in (("/transactions/", "txn"), ("/prices/", "pri")):
+        for prefix, kind in (("/transactions/", "txn"), ("/prices/", "pri"), ("/subscriptions/", "sub")):
             if path.startswith(prefix):
                 row = state.objects.get(f"{kind}:{path[len(prefix):]}")
                 return _envelope(row) if row else _error(404, "not_found")
@@ -470,6 +748,49 @@ class PaddleSimulator:
         state.objects[f"adj:{adjustment['id']}"] = adjustment
         return simulator.json_response(201, {"data": adjustment, "meta": {"request_id": "sim"}})
 
+    @staticmethod
+    def _change_subscription(subscription_id: str, action: str, body: dict[str, Any],
+                             state: simulator.SimState) -> httpx.Response:
+        sub = state.objects.get(f"sub:{subscription_id}")
+        if sub is None:
+            return _error(404, "not_found")
+        if sub["status"] == "canceled":
+            return _error(400, "simulator_subscription_canceled")
+        if action == "patch":
+            if list(body) != ["scheduled_change"] or body["scheduled_change"] is not None:
+                return _error(400, "invalid_field")
+            sub["scheduled_change"] = None
+            return _envelope(sub)
+        if sub["scheduled_change"]:
+            return _error(400, "simulator_scheduled_change_pending")
+        next_billed = _when(sub["next_billed_at"])
+        if next_billed is not None and next_billed - datetime.now(UTC) < BILLING_LOCK:
+            return _error(400, "simulator_too_close_to_billing")
+        effective = body.get("effective_from", "next_billing_period")
+        if effective not in ("next_billing_period", "immediately"):
+            return _error(400, "invalid_field")
+        now = _stamp(datetime.now(UTC))
+        if action == "pause":
+            if sub["status"] not in ("active", "past_due"):
+                return _error(400, "simulator_subscription_not_active")
+            resume_at = body.get("resume_at")
+            if resume_at is not None and _when(resume_at) is None:
+                return _error(400, "invalid_field")
+            if effective == "immediately":
+                sub.update(status="paused", paused_at=now, next_billed_at=None, current_billing_period=None,
+                           scheduled_change={"action": "resume", "effective_at": resume_at, "resume_at": None} if resume_at else None)
+            else:
+                sub["scheduled_change"] = {"action": "pause", "effective_at": sub["next_billed_at"], "resume_at": resume_at}
+            return _envelope(sub)
+        if sub["status"] == "paused" and effective != "immediately":
+            return _error(400, "simulator_paused_cancel_immediately_only")
+        if effective == "immediately":
+            sub.update(status="canceled", canceled_at=now, next_billed_at=None, current_billing_period=None, scheduled_change=None)
+        else:
+            sub.update(scheduled_change={"action": "cancel", "effective_at": sub["next_billed_at"], "resume_at": None},
+                       next_billed_at=None)
+        return _envelope(sub)
+
 
 def seed_price(tenant_id: str, unit_amount_minor: int, currency: str, *, status: str = "active") -> str:
     """Add a catalog price to the simulated account. Tests and demos only; no API path."""
@@ -499,6 +820,38 @@ def simulate_refund_review(tenant_id: str, adjustment_id: str, *, approve: bool 
         if adjustment is None or adjustment["status"] != "pending_approval":
             raise ValueError("That simulated refund is not awaiting review.")
         adjustment["status"] = "approved" if approve else "rejected"
+
+
+def seed_subscription(tenant_id: str, *, status: str = "active", currency: str = "USD",
+                      next_billed_in: timedelta = timedelta(days=10)) -> str:
+    """Add one subscription to the simulated account. Tests and demos only; no API path."""
+    with simulator._LOCK:
+        state = simulator.state(PROVIDER, tenant_id)
+        subscription_id = state.next_id("sub")
+        now = datetime.now(UTC)
+        billing = status in ("active", "past_due", "trialing")
+        state.objects[f"sub:{subscription_id}"] = {
+            "id": subscription_id, "status": status, "customer_id": state.next_id("ctm"), "currency_code": currency,
+            "next_billed_at": _stamp(now + next_billed_in) if billing else None, "paused_at": None, "canceled_at": None,
+            "current_billing_period": {"starts_at": _stamp(now - timedelta(days=20)), "ends_at": _stamp(now + next_billed_in)}
+            if billing else None, "scheduled_change": None, "collection_mode": "automatic", "simulator": True}
+        return subscription_id
+
+
+def finish_billing_period(tenant_id: str, subscription_id: str) -> None:
+    """Play the arrival of the next billing date, applying any scheduled change. Tests and demos only."""
+    with simulator._LOCK:
+        sub = simulator.state(PROVIDER, tenant_id).objects[f"sub:{subscription_id}"]
+        change, now = sub.get("scheduled_change") or {}, _stamp(datetime.now(UTC))
+        if change.get("action") == "pause":
+            resume = change.get("resume_at")
+            sub.update(status="paused", paused_at=now, next_billed_at=None, current_billing_period=None,
+                       scheduled_change={"action": "resume", "effective_at": resume, "resume_at": None} if resume else None)
+        elif change.get("action") == "cancel":
+            sub.update(status="canceled", canceled_at=now, next_billed_at=None, current_billing_period=None, scheduled_change=None)
+        elif change.get("action") == "resume":
+            sub.update(status="active", paused_at=None, scheduled_change=None,
+                       next_billed_at=_stamp(datetime.now(UTC) + timedelta(days=30)))
 
 
 simulator.register(PROVIDER, PaddleSimulator)

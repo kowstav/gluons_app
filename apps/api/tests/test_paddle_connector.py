@@ -38,8 +38,8 @@ def _setup(world, **kwargs) -> tuple[str, str, str]:
 def test_the_catalog_reports_paddle_actions_and_simulator_but_no_live_connection():
     view = catalog.get("paddle").view()
     assert view["connector_available"] and view["simulator_available"] and view["live_connection"] is False
-    assert accounts.simulator_scopes("paddle") == ["adjustment.read", "adjustment.write", "price.read", "transaction.read",
-                                                   "transaction.write"]
+    assert accounts.simulator_scopes("paddle") == ["adjustment.read", "adjustment.write", "price.read", "subscription.read",
+                                                   "subscription.write", "transaction.read", "transaction.write"]
 
 
 def test_a_checkout_needs_approval_is_read_back_and_never_claims_payment(world):
