@@ -2,6 +2,21 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## CJdropshipping and Tier 3 connectors: CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop (2026-12-11)
+
+Claude, `claude/business-engine` at `95d2376`: CJdropshipping order and balance payment (`def9155`), Etsy and TikTok Shop quantity-only stock updates (`e9aba1c`), beehiiv and Ghost draft and publish (`95d2376`). Every connector test uses the offline simulators; tests that check the request Gluons would send to a production host use labelled provider doubles. No provider account, key or network call was involved. TikTok Shop's signing rule and shapes come from a third-party spec, so its simulator proves Gluons follows that description, not TikTok's.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1418 passed**, 0 failed, 0 skipped |
+| `test_cjdropshipping_connector.py`: unpaid order then balance payment read back, shadow reads stock and freight only, short stock and unquoted carrier refused before sending, lost create found by order number, payment refused above the approval, above the balance and in another currency, lost payment not repeated, simulator key refused on production, API key exchanged for a step-only token (provider double), auth code inside a 200 reply | 10 passed (offline simulator) |
+| `test_beehiiv_connector.py`: draft saved unsent then published under its own approval, shadow, changed title and already published refused, scheduled publish read back, readback waits while beehiiv builds the post, lost create adopts the one matching draft and stops when two match, plan below Pro refused, Bearer key (provider double) | 10 passed (offline simulator) |
+| `test_ghost_connector.py`: draft with a hidden marker tag published without email, approved email to the named newsletter and segment, email and newsletter named together, shadow, changed title and published post refused, stale `updated_at` refused by Ghost, lost create found by marker, lost publish not resent, signed admin JWT for the stored site (provider double), site URL must be plain https | 11 passed (offline simulator) |
+| `test_etsy_connector.py`: one variation's quantity changed with prices, SKUs and property lists sent back, shadow, stale quantity and unclear target refused, listing-wide quantity set for every variation, other change found on readback is a mismatch, lost write not resent, simulator key refused on production, key pair and decimal price without read-only ids (provider double) | 9 passed (offline simulator) |
+| `test_tiktok_shop_connector.py`: one warehouse changed with other stock resent, single and split warehouses, shadow, stale quantity and frozen product refused, per-SKU errors in a code-0 reply read back before resending, lost update not resent, simulator key refused on production, signature vector, exact signed bytes and query (provider double) | 10 passed (offline simulator) |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+| Alembic | No new migration; single head `0023_provider_webhooks` |
+
 ## Tier 2 connectors: Printful, Printify, Shippo, Shiprocket, Loop Returns, Teachable and Circle (2026-12-11)
 
 Claude, `claude/business-engine` at `564e682`: Printful and Printify order connectors (`6079097`), Shippo label and Shiprocket courier connectors (`889322e`), Loop Returns process and close (`741a724`), Teachable enrolment and Circle space membership (`564e682`). Every connector test uses the offline simulators; tests that check the request Gluons would send to a production host use labelled provider doubles. No provider account, key or network call was involved.
