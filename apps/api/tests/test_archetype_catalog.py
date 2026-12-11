@@ -59,7 +59,9 @@ def test_special_bridges_carry_their_limitation_labels():
     amazon = providers.get("amazon_sp_api")
     assert (amazon.kind, amazon.auth, amazon.webhooks) == ("simulator_only", "none", False)
     assert amazon.notice.startswith("Amazon: simulation only") and "AWS" in amazon.notice
-    assert not providers.connector_available("amazon_sp_api")
+    # Its stock action runs only in the offline simulator; no Amazon account can be connected.
+    assert providers.connector_available("amazon_sp_api") and providers.simulator_available("amazon_sp_api")
+    assert not providers.live_connection("amazon_sp_api")
     assert providers.connector_available("resend") is False
 
 
