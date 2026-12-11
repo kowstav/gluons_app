@@ -1,5 +1,19 @@
 # Architecture decisions
 
+## ADR-059 Etsy shops connect through the owner's own Etsy app; TikTok Shop waits for its auth facts
+
+An Etsy app reaches shops beyond its developer's own only after Etsy's manual commercial access review. So the owner creates an Etsy app for their own shop and registers Gluons' exact callback URL on it (`/v1/oauth/etsy/callback`, shown on the setup page). They then paste the app's keystring and shared secret into the ADR-058 key page. Etsy is the one two-stage provider in that registry:
+
+- **Consent:** the app key and a PKCE verifier go into one vault entry on the connection session. The owner is sent to `https://www.etsy.com/oauth/connect` with an S256 challenge, a single-use state and the scopes `listings_r listings_w shops_r`. The web page follows only that Etsy address.
+- **Return:** the state must belong to this owner's browser session, to an Etsy session, and to a pending session that has not expired. Gmail's callback now also refuses a state from another provider's session. On Cloud Run hosts the return crosses to the web origin in a sealed ticket. Each provider's ticket has its own key purpose, so a Gmail ticket key cannot open an Etsy ticket.
+- **Checks before storing:** the code is exchanged with the verifier, and every requested scope must be granted. The token's numeric user id must match `GET /users/me`, and `GET /users/{user_id}/shops` must return a shop owned by that user, which must also match the shop that `users/me` names. The shop id becomes the account id, so Etsy webhooks match on `shop_id`. The verifier entry is destroyed whether the return succeeds or fails, and a failed return ends the session with its reason shown.
+- **Tokens:** Etsy access tokens last an hour. The gateway, health check and verification refresh them under a row lock, the way Gmail does, when less than a minute remains. A refused refresh marks the connection as needing reauthorization. Etsy's own pages do not say whether refresh tokens rotate, so Gluons keeps whichever refresh token Etsy returns.
+- **Gating:** Etsy is offered only when `GLUONS_KEYED_PROVIDERS` lists `etsy`. Disconnecting forgets the tokens and the app key. Revoking the app's access is done by the owner in Etsy's developer portal.
+
+TikTok Shop is not built. TikTok's partner pages return no content to automated reads. The only readable sources, a third-party SDK and its docs, name the hosts but not the authorization path, token or refresh endpoints, their parameters or the token lifetimes. Hard-coding those from memory would break the rule that provider values are checked. The TikTok connector stays simulator-only until the owner or operator records those facts from Partner Center (`gpt_task.md` Part F).
+
+All of this is proven against an Etsy provider double built from Etsy's documented requests and replies. No Etsy app or seller has authorized Gluons yet.
+
 ## ADR-058 Owners connect key-based providers in Gluons Web, switched on per deployment
 
 Fourteen connectors authenticate with an API key or API user: Paddle, Razorpay, Cal.com, Klaviyo, Ghost, CJdropshipping, Printify, Printful, Shippo, Shiprocket, Teachable, Circle, Loop Returns and beehiiv. ADR-050 kept them on simulators until an owner connection flow existed. This decision adds that flow, the key counterpart of the ERPNext service account flow.

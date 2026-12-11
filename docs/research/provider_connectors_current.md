@@ -189,3 +189,26 @@ Each row is the read-only request ADR-058 makes before a key is stored, and what
 | Circle | `GET /api/admin/v2/community` | `id`, `name`, `slug`. One token maps to one community. The docs disagree on `Bearer` versus `Token`; the connector's existing header is kept | [Circle Admin API v2](https://api.circle.so/apis/admin-api) |
 | Loop Returns | `GET /warehouse/return/list?paginate=true&pageSize=1`, `X-Authorization` | `{returns, nextPageUrl, previousPageUrl}`. An invalid key or missing `returns` scope gets 401. No endpoint gives an API key its shop id | [Loop return list](https://docs.loopreturns.com/api-reference/latest/return-data/detailed-returns-list.md) |
 | beehiiv | `GET https://api.beehiiv.com/v2/publications`, Bearer | `data[{id, name, organization_name}]`, `total_results` | [beehiiv publications](https://developers.beehiiv.com/api-reference/publications/index) |
+
+## Etsy OAuth and TikTok Shop authorization facts (checked 2026-12-12)
+
+- **Etsy consent** ([authentication](https://developers.etsy.com/documentation/essentials/authentication)):
+  - `GET https://www.etsy.com/oauth/connect` takes `response_type=code`, `client_id` (keystring), `redirect_uri`, `scope`, `state`, `code_challenge` and `code_challenge_method=S256`.
+  - The scope list is space-separated and URL encoded (`%20`). PKCE is required on every flow. The verifier is 43–128 characters from `[A-Za-z0-9._~-]`.
+  - The `redirect_uri` must exactly match a callback registered on the app: https, case-sensitive, no trailing slash. A mismatch shows an error on Etsy and does not redirect.
+  - The return carries `code` and `state`, or `error` and `error_description`.
+- **Etsy token** (same page):
+  - `POST https://api.etsy.com/v3/public/oauth/token`, form encoded. The code exchange sends `grant_type=authorization_code`, `client_id`, `redirect_uri` and `code_verifier`. The refresh sends `grant_type=refresh_token`, `client_id` and `refresh_token`.
+  - The reply has `access_token` (`<user id>.<token>`), `token_type`, `expires_in` (3600), `refresh_token` and `scope`, which may be a subset of what was asked.
+  - The refresh token lasts 90 days. Rotation is not stated.
+  - The OpenAPI document's oauth2 scheme names `openapi.etsy.com` as the token host, which is equivalent to `api.etsy.com`.
+  - The token examples send no `x-api-key`, while [request standards](https://developers.etsy.com/documentation/essentials/requests) say every v3 request must. Gluons sends it.
+- **Etsy user and shop** ([OpenAPI document](https://www.etsy.com/openapi/generated/oas/3.0.0.json)):
+  - `getMe` is `GET /v3/application/users/me`, with oauth2 scope `shops_r`. It returns `Self`, read from a summary only: `user_id`, `shop_id`.
+  - `getShopByOwnerUserId` is `GET /v3/application/users/{user_id}/shops`. It needs the API key only and returns a single `Shop`. Its 404 is generic.
+  - `Shop` has `shop_id` and `user_id` (int64), `shop_name`, `url`, `currency_code` and `is_vacation`. There is no active or closed field.
+  - Errors are `{"error": string}`. Error values for a bad code or an expired refresh token are not stated.
+- **TikTok Shop authorization:**
+  - TikTok's own pages (`partner.tiktokshop.com/docv2/...`) returned an empty shell.
+  - A third-party SDK and its docs ([SDK](https://github.com/isaackogan/TikTok-Shop-Api-SDKs), [docs](https://ttspa.docs.isaackogan.com/getting-started/authorization/)) name the authorization hosts `services.tiktokshop.com` and `services.us.tiktokshop.com`, a `service_id` parameter, a return carrying `code` and `state`, the token host `auth.tiktok-shops.com` and `GET /authorization/202309/shops` returning `shops[]` with `id`, `name`, `region`, `seller_type`, `cipher` and `code`.
+  - None of these sources gives the authorization path, the token or refresh paths and parameters, the reply keys or the lifetimes.

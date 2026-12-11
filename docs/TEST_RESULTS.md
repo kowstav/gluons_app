@@ -2,6 +2,20 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Etsy shops through the owner's own Etsy app (2026-12-12)
+
+Claude, `claude/business-engine`: Etsy connects through the owner's own Etsy app and Etsy's OAuth consent with PKCE (ADR-059). TikTok Shop is not built because its authorization endpoints could not be confirmed. Etsy's token, `users/me` and shop endpoints are answered by a labelled provider double (`httpx.MockTransport`) that asserts the form fields, PKCE verifier and `x-api-key` Gluons sends. These tests prove Gluons' OAuth handling, not that Etsy accepted a real app or seller. No provider account, app, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1545 passed**, 0 failed, 0 skipped |
+| `test_etsy_oauth.py` (12 tests, Etsy provider double). Coverage: <ul><li>The owner's app key starts consent at Etsy's documented address with an S256 challenge that matches the verifier sent at exchange.</li><li>The shop is stored only after the user and shop checks, with the shop id as the account id. The app key and tokens stay in the vault, the verifier entry is destroyed, and the owner confirms the shop.</li><li>A replayed state is refused. A state from another browser, or one presented to Gmail's callback, is refused without contacting Etsy.</li><li>A declined consent, a missing scope, a token naming another user, a missing shop or a shop owned by someone else each store nothing, end the session and show the reason.</li><li>The access token is refreshed under a lock before it expires; a refused refresh marks the connection as needing reconnection.</li><li>Health and verify re-read the shop and flag a different one.</li><li>On Cloud Run hosts the return crosses to the web origin in a sealed ticket that a Gmail ticket key cannot open, bound to the owner's browser.</li><li>Etsy is offered only when switched on.</li><li>Starting again forgets an abandoned consent's app key.</li></ul> | 12 passed |
+| `test_etsy_oauth.py`, `test_keyed_connections.py` and `test_connections.py` together | 52 passed |
+| Playwright, whole suite (desktop and mobile), real API and Next dev server | 28 passed |
+| `npm run lint` (tsc) and `npm run build` | Passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
 ## Owner key connections for 14 providers (2026-12-12)
 
 Claude, `claude/business-engine`: owners connect Paddle, Razorpay, Cal.com, Klaviyo, Ghost, CJdropshipping, Printify, Printful, Shippo, Shiprocket, Teachable, Circle, Loop Returns and beehiiv with their own key in Gluons Web (ADR-058). Every identity request is answered by a labelled provider double (`httpx.MockTransport`) built from the documented reply, which also asserts the host, path and auth header Gluons sends. These tests prove Gluons' flow, not that any provider accepted a real key. No provider account, key, cloud resource or paid action was used.
