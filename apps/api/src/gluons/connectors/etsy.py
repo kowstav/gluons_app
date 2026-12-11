@@ -20,7 +20,8 @@ not vary by property, the listing has one quantity, and Gluons sets it for every
 SKU was named. Readback checks the new quantity and a fingerprint of everything else taken just
 before the write, so any other change shows as a mismatch. Gluons caps quantity at 999.
 
-Real Etsy shops cannot be connected yet, so this action runs only against the offline simulator
+A real shop connects through the owner's own Etsy app and Etsy's OAuth consent (ADR-059), only
+when the deployment switches Etsy on; otherwise this action runs against the offline simulator
 below. Facts checked 2026-12-11 against developers.etsy.com (authentication, request standards,
 rate limits, listings tutorial) and Etsy's published OpenAPI document (getListingInventory,
 updateListingInventory and their schemas).

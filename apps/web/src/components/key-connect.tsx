@@ -9,13 +9,13 @@ import { Alert, Waiting, useOwnerResource } from "./business-ui";
 /** Providers an owner connects by pasting an API key. The API decides which are switched on. */
 export const KEYED_PROVIDERS = new Set([
   "paddle", "razorpay", "calcom", "klaviyo", "ghost", "cjdropshipping", "printify", "printful", "shippo", "shiprocket",
-  "teachable", "circle", "loop_returns", "beehiiv",
+  "teachable", "circle", "loop_returns", "beehiiv", "etsy",
 ]);
 
 type KeyField = { name: string; label: string; secret: boolean; optional: boolean; hint: string };
 type KeySession = {
   status: string; title?: string; instructions?: string; fields?: KeyField[]; next_step?: string | null;
-  connection_id?: string | null;
+  connection_id?: string | null; oauth?: boolean; redirect_uri?: string;
   account?: { display: string; status: string; confirmed: boolean; environment: string; detail?: string | null };
 };
 
@@ -66,7 +66,12 @@ export function KeyConnectHandoff({ provider, id, organizationId, organizationNa
     setBusy(true);
     setFailure(null);
     try {
-      await api(actionPath, { method: "POST", body, expectedOrganization: organizationId });
+      const result = await api<{ authorization_url?: string }>(actionPath, { method: "POST", body, expectedOrganization: organizationId });
+      // OAuth providers answer with the provider's consent page; only the provider's own https address is followed.
+      if (result?.authorization_url && /^https:\/\/www\.etsy\.com\/oauth\/connect\?/.test(result.authorization_url)) {
+        window.location.assign(result.authorization_url);
+        return;
+      }
       await load();
     } catch (err) {
       setFailure((err as Error).message);
@@ -94,6 +99,8 @@ export function KeyConnectHandoff({ provider, id, organizationId, organizationNa
     {loading && !data && <Waiting />}
     {data?.status === "requires_external_authorization" && canAuthorize && <form onSubmit={submit}>
       {data.instructions && <p>{data.instructions}</p>}
+      {data.oauth && data.redirect_uri && <p className="small-print">Register this exact callback URL on your {title} app first:
+        <br /><code>{data.redirect_uri}</code></p>}
       {(data.fields || []).map(field => <label key={field.name}>{field.label}{field.optional ? " (optional)" : ""}
         <input name={field.name} type={field.secret ? "password" : "text"} autoComplete="off" spellCheck={false}
           maxLength={4096} required={!field.optional} />
@@ -101,10 +108,12 @@ export function KeyConnectHandoff({ provider, id, organizationId, organizationNa
       </label>)}
       <p className="small-print">Gluons makes one read-only request to {title} to check the key, then keeps it encrypted.
         It is never shown again, and it never reaches an assistant.</p>
-      <button className="button primary wide" disabled={busy}>{busy ? "Checking…" : "Check and connect"}</button>
+      <button className="button primary wide" disabled={busy}>{busy ? "Checking…" : data.oauth ? `Continue to ${title}` : "Check and connect"}</button>
     </form>}
     {data?.status === "requires_external_authorization" && !canAuthorize && <p>The business owner can complete this connection.</p>}
     {data?.status === "needs_configuration" && <p>{data.next_step}</p>}
+    {data?.status === "pending" && <p>Waiting for {title} to send you back. If you closed {title}&apos;s page, <a href={`/connect/${encodeURIComponent(provider)}`}>start again</a>.</p>}
+    {data?.status === "failed" && <p role="alert">{data.next_step || `${title} did not connect.`} <a href={`/connect/${encodeURIComponent(provider)}`}>Start again</a></p>}
     {data && ["expired", "cancelled"].includes(data.status) && <p>Start a new {title} connection.</p>}
     {data?.account?.status === "connected" && <>
       <p>{title} account <strong>{data.account.display}</strong> · {data.account.environment === "production" ? "Production" : "Sandbox"}</p>

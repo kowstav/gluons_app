@@ -10,9 +10,10 @@ import httpx
 from sqlalchemy import select
 
 from gluons import audit, vault
+from gluons.actions import ProviderError
 from gluons.authz import Principal, Role
 from gluons.config import get_settings
-from gluons.connections import erpnext, google, keyed
+from gluons.connections import erpnext, etsy_oauth, google, keyed
 from gluons.core import GluonsError, fingerprint, forbidden, new_id, new_secret_token, not_found, token_hash, utcnow
 from gluons.db.models import Automation, Connection, ConnectionSession, LaunchPlan, Organization, Plan, ProviderEventSubscription
 from gluons.db.session import tenant_tx
@@ -147,6 +148,8 @@ def authorize_keyed(principal: Principal, session_id: str, fields: dict[str, str
         if not keyed.enabled(row.provider):
             raise GluonsError("CONFIGURATION_REQUIRED", _next_step(row.provider) or "", status=409)
         values = keyed.clean(provider, fields)
+        if provider.oauth:
+            return _start_owner_oauth(session, principal, row, values)
         found = keyed.identify(provider, values, tenant_id=principal.tenant_id, transport=transport)
         if row.expires_at <= utcnow():
             raise GluonsError("CONNECTION_SESSION_INVALID", f"Start a new {provider.title} connection.", status=409)
@@ -179,13 +182,115 @@ def authorize_keyed(principal: Principal, session_id: str, fields: dict[str, str
         return _keyed_status(session, row)
 
 
+def _start_owner_oauth(session: Any, principal: Principal, row: ConnectionSession, app: dict[str, str]) -> dict:
+    """Keep the owner's app key with the PKCE verifier until Etsy sends the owner back, then send them to consent."""
+    # An abandoned consent leaves the app key in the vault; forget this business's expired ones first.
+    for stale in session.scalars(select(ConnectionSession).where(
+            ConnectionSession.provider == row.provider, ConnectionSession.status == "pending",
+            ConnectionSession.expires_at <= utcnow(), ConnectionSession.pkce_verifier_ref.is_not(None)).with_for_update()):
+        vault.destroy(session, principal.tenant_id, stale.pkce_verifier_ref)
+        stale.pkce_verifier_ref = None
+        stale.status = "expired"
+    verifier = new_secret_token(nbytes=48)
+    state = new_secret_token()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    row.state_hash = token_hash(state)
+    row.pkce_verifier_ref = vault.store(session, principal.tenant_id, f"{row.provider}_oauth_pkce", {**app, "verifier": verifier})
+    row.extra = {"browser_session_id": principal.session_id}
+    row.status = "pending"
+    audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.authorization_started",
+                 actor=principal, resource_type="connection_session", resource_id=row.id, data={"provider": row.provider})
+    return {**_keyed_status(session, row), "authorization_url": etsy_oauth.authorization_url(app["keystring"], state, challenge)}
+
+
+def oauth_callback(principal: Principal, provider_name: str, *, state: str, code: str | None, error: str | None = None,
+                   transport: Any = None) -> dict:
+    """The provider sent the owner back. The state must belong to this owner's browser and this provider."""
+    _owner_browser(principal)
+    provider = keyed.get(provider_name)
+    if provider is None or not provider.oauth:
+        raise not_found("OAuth provider")
+    failure: GluonsError | None = None
+    result: dict = {}
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        row = session.execute(select(ConnectionSession).where(ConnectionSession.state_hash == token_hash(state)).with_for_update()).scalar_one_or_none()
+        if (row is None or row.provider != provider_name or row.initiated_by != principal.actor_id
+                or row.extra.get("browser_session_id") != principal.session_id
+                or row.expires_at <= utcnow() or row.consumed_at is not None or row.status != "pending"):
+            raise GluonsError("OAUTH_STATE_INVALID", "This authorization is expired, already used, or belongs to another session.", status=400)
+        row.consumed_at = utcnow()
+        try:
+            if error or not code:
+                raise GluonsError("OAUTH_DECLINED", f"{provider.title} authorization was declined. Start again when ready.", status=400)
+            if not keyed.enabled(provider_name):
+                raise GluonsError("CONFIGURATION_REQUIRED", _next_step(provider_name) or "", status=409)
+            pending = vault.read(session, principal.tenant_id, row.pkce_verifier_ref)
+            app = {"keystring": pending["keystring"], "shared_secret": pending["shared_secret"]}
+            try:
+                credential = etsy_oauth.exchange(principal.tenant_id, app, code, pending["verifier"], transport=transport)
+                missing = set(etsy_oauth.SCOPES) - set(etsy_oauth.granted(credential))
+                if missing:
+                    raise GluonsError("SCOPE_INSUFFICIENT", f"{provider.title} did not grant {', '.join(sorted(missing))}. Start again "
+                                      "and approve every permission Gluons asks for.", status=409)
+                found = keyed.checked(provider, etsy_oauth.identify(principal.tenant_id, credential, transport=transport))
+            except ProviderError as exc:
+                raise keyed.failure(provider.title, exc) from exc
+            session.get(Organization, principal.tenant_id, with_for_update=True)
+            existing = session.scalar(select(Connection).where(
+                Connection.provider == provider_name, Connection.external_account_id == found.account_id,
+                Connection.disconnected_at.is_(None)).with_for_update())
+            if existing is not None:
+                raise GluonsError("CONNECTION_ALREADY_EXISTS", f"This {provider.title} shop is already connected. Disconnect it "
+                                  "before connecting it again.", status=409)
+            now = utcnow()
+            stored = {name: credential[name] for name in ("keystring", "shared_secret", "access_token", "refresh_token", "scope")}
+            connection = Connection(
+                id=new_id("con"), tenant_id=principal.tenant_id, provider=provider_name, environment=found.environment,
+                external_account_id=found.account_id, account_display=found.display, created_by=principal.actor_id,
+                credential_ref=vault.store(session, principal.tenant_id, provider_name, stored),
+                granted_scopes=found.scopes or [], last_checked_at=now, status="connected",
+                token_expires_at=now + timedelta(seconds=int(credential["expires_in"])),
+                metadata_json={**found.metadata, "connected_with": "owner_app_oauth", "scopes_source": "provider"},
+                status_detail=f"{found.detail} Confirm this shop before using it.",
+            )
+            session.add(connection)
+            session.flush()
+            row.connection_id = connection.id
+            row.status = "authorized"
+            audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.authorized",
+                         actor=principal, resource_type="connection", resource_id=connection.id,
+                         data={"provider": provider_name, "environment": found.environment, "method": "owner_app_oauth",
+                               "scopes": found.scopes or []})
+            result = _keyed_status(session, row)
+        except GluonsError as exc:
+            failure = exc
+            row.status = "failed"
+            row.failure_reason = exc.message
+            audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.authorization_failed",
+                         actor=principal, resource_type="connection_session", resource_id=row.id, data={"reason": exc.code})
+        finally:
+            if row.pkce_verifier_ref:
+                vault.destroy(session, principal.tenant_id, row.pkce_verifier_ref)
+                row.pkce_verifier_ref = None
+    if failure:
+        failure.details = {**(failure.details or {}), "session_id": row.id}
+        raise failure
+    return result
+
+
 def reidentify(session: Any, tenant_id: str, row: Connection, *, transport: Any = None) -> None:
     """Re-read a key connection's identity with its stored key. A changed account is a mismatch."""
     provider = keyed.KEYED[row.provider]
     credential = get_credential(session, tenant_id, row)
-    values = {f.name: str(credential.get(f.name) or row.metadata_json.get(f.name) or "") for f in provider.fields}
-    values = {name: value for name, value in values.items() if value}
-    found = keyed.identify(provider, values, tenant_id=tenant_id, transport=transport)
+    if provider.oauth:
+        try:
+            found = keyed.checked(provider, etsy_oauth.identify(tenant_id, credential, transport=transport))
+        except ProviderError as exc:
+            raise keyed.failure(provider.title, exc) from exc
+    else:
+        values = {f.name: str(credential.get(f.name) or row.metadata_json.get(f.name) or "") for f in provider.fields}
+        values = {name: value for name, value in values.items() if value}
+        found = keyed.identify(provider, values, tenant_id=tenant_id, transport=transport)
     if found.account_id != row.external_account_id or found.environment != row.environment:
         raise GluonsError("PROVIDER_IDENTITY_MISMATCH", f"The {provider.title} account behind this key changed. Reconnect.", status=409)
 
@@ -281,7 +386,8 @@ def callback(principal: Principal, *, state: str, code: str | None, error: str |
     result: dict = {}
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         row = session.execute(select(ConnectionSession).where(ConnectionSession.state_hash == token_hash(state)).with_for_update()).scalar_one_or_none()
-        if (row is None or row.initiated_by != principal.actor_id or row.extra.get("browser_session_id") != principal.session_id
+        if (row is None or row.provider != "gmail" or row.initiated_by != principal.actor_id
+                or row.extra.get("browser_session_id") != principal.session_id
                 or row.expires_at <= utcnow() or row.consumed_at is not None or row.status != "pending"):
             raise GluonsError("OAUTH_STATE_INVALID", "This authorization is expired, already used, or belongs to another session.", status=400)
         row.consumed_at = utcnow()
@@ -343,7 +449,9 @@ def list_connections(principal: Principal) -> list[dict]:
 def get_credential(session: Any, tenant_id: str, connection: Connection) -> dict:
     if connection.status != "connected" or connection.disconnected_at or not connection.credential_ref:
         raise GluonsError("CONNECTION_REQUIRED", "Reconnect this account in Gluons.", status=409)
-    if connection.provider != "gmail" or not (connection.token_expires_at and connection.token_expires_at <= utcnow() + timedelta(seconds=30)):
+    margin = etsy_oauth.REFRESH_MARGIN if connection.provider == "etsy" else timedelta(seconds=30)
+    refreshes = connection.provider == "gmail" or (connection.provider == "etsy" and connection.environment != "simulator")
+    if not refreshes or not (connection.token_expires_at and connection.token_expires_at <= utcnow() + margin):
         return vault.read(session, tenant_id, connection.credential_ref)
     locked = session.scalar(
         select(Connection)
@@ -354,11 +462,25 @@ def get_credential(session: Any, tenant_id: str, connection: Connection) -> dict
     if locked is None or locked.status != "connected" or locked.disconnected_at or not locked.credential_ref:
         raise GluonsError("CONNECTION_REQUIRED", "Reconnect this account in Gluons.", status=409)
     credential = vault.read(session, tenant_id, locked.credential_ref)
-    if locked.token_expires_at and locked.token_expires_at <= utcnow() + timedelta(seconds=30):
-        credential = google.refresh(credential)
+    if locked.token_expires_at and locked.token_expires_at <= utcnow() + margin:
+        if locked.provider == "etsy":
+            credential = _refresh_etsy(tenant_id, credential)
+        else:
+            credential = google.refresh(credential)
         vault.replace(session, tenant_id, locked.credential_ref, credential)
         locked.token_expires_at = utcnow() + timedelta(seconds=int(credential.get("expires_in", 3600)))
     return credential
+
+
+def _refresh_etsy(tenant_id: str, credential: dict) -> dict:
+    """A refused refresh token means the owner must approve Gluons on Etsy again; anything else may be retried."""
+    try:
+        fresh = etsy_oauth.refresh(tenant_id, credential)
+    except ProviderError as exc:
+        if exc.kind in ("auth", "permanent"):
+            raise GluonsError("CONNECTION_REAUTH_REQUIRED", "Etsy no longer accepts this connection. Reconnect the shop.", status=409) from exc
+        raise GluonsError("EXTERNAL_UNAVAILABLE", "Etsy could not be reached. Try again shortly.", status=502) from exc
+    return {name: fresh[name] for name in ("keystring", "shared_secret", "access_token", "refresh_token", "scope", "expires_in")}
 
 
 def verify_connection(principal: Principal, connection_id: str) -> dict:

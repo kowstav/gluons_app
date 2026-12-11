@@ -34,7 +34,7 @@ Key = Annotated[str, Field(min_length=8, max_length=200)]
 Version = Annotated[int, Field(ge=1)]
 Provider = Literal["gmail", "whatsapp_business", "shopify", "elevenlabs", "erpnext", "paddle", "razorpay", "calcom",
                    "klaviyo", "ghost", "cjdropshipping", "printify", "printful", "shippo", "shiprocket", "teachable",
-                   "circle", "loop_returns", "beehiiv"]
+                   "circle", "loop_returns", "beehiiv", "etsy"]
 
 
 class TokenVerifier:

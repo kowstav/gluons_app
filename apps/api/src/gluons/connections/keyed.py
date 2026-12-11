@@ -11,6 +11,9 @@ the credential, and the display says so. For Razorpay and Loop the connection ca
 account id that webhooks name, so it records `webhook_account_id: None` and the ingress relies on the
 per-account webhook secret instead.
 
+Etsy is the one two-stage provider: the key is the owner's own Etsy app, and the shop is then
+authorized through Etsy's OAuth consent page (see `etsy_oauth`).
+
 A provider is offered only when the deployment lists it in `GLUONS_KEYED_PROVIDERS`, after its first
 sandbox or test-account proof. Facts are recorded in docs/research/provider_connectors_current.md.
 """
@@ -62,12 +65,19 @@ class KeyedProvider:
     provider: str
     title: str
     fields: tuple[KeyField, ...]
-    identify: Identify
+    # None for an OAuth provider, whose identity is read after the owner approves on the provider's page.
+    identify: Identify | None
     instructions: str
     revoke_where: str
+    oauth: bool = False
 
     def view(self) -> dict[str, Any]:
-        return {"title": self.title, "fields": [f.view() for f in self.fields], "instructions": self.instructions}
+        view = {"title": self.title, "fields": [f.view() for f in self.fields], "instructions": self.instructions, "oauth": self.oauth}
+        if self.oauth:
+            from gluons.connections import etsy_oauth
+
+            view["redirect_uri"] = etsy_oauth.callback_url()
+        return view
 
 
 KEYED: dict[str, KeyedProvider] = {}
@@ -108,22 +118,33 @@ def clean(provider: KeyedProvider, raw: dict[str, Any]) -> dict[str, str]:
     return values
 
 
+def failure(title: str, exc: ProviderError) -> GluonsError:
+    """What the owner sees when a provider refuses or cannot be reached. Provider text is never echoed for refusals."""
+    if exc.kind == "auth":
+        return GluonsError("PROVIDER_CREDENTIALS_INVALID",
+                           f"{title} refused this key. Check the key and the permissions it was given.", status=409)
+    if exc.kind == "permanent":
+        return GluonsError("PROVIDER_IDENTITY_UNVERIFIED", f"{title} did not confirm the account: {exc}", status=409)
+    return GluonsError("EXTERNAL_UNAVAILABLE", f"{title} could not be reached. Try again shortly.", status=502)
+
+
+def checked(provider: KeyedProvider, found: Identity) -> Identity:
+    if found.environment not in ("production", "sandbox") or not found.account_id or len(found.account_id) > 200:
+        raise GluonsError("PROVIDER_IDENTITY_UNVERIFIED", f"{provider.title} did not confirm the account.", status=409)
+    return found
+
+
 def identify(provider: KeyedProvider, values: dict[str, str], *, tenant_id: str, transport: Any = None) -> Identity:
+    if provider.identify is None:
+        raise GluonsError("PROVIDER_IDENTITY_UNVERIFIED", f"{provider.title} is connected through its consent page.", status=409)
     environment = "production"
     ctx = ConnectorContext(tenant_id=tenant_id, connection_id=None, provider=provider.provider, environment=environment,
                            external_account_id=None, metadata={}, credentials=lambda: dict(values), transport=transport)
     try:
         found = provider.identify(values, ctx)
     except ProviderError as exc:
-        if exc.kind == "auth":
-            raise GluonsError("PROVIDER_CREDENTIALS_INVALID",
-                              f"{provider.title} refused this key. Check the key and the permissions it was given.", status=409) from exc
-        if exc.kind == "permanent":
-            raise GluonsError("PROVIDER_IDENTITY_UNVERIFIED", f"{provider.title} did not confirm the account: {exc}", status=409) from exc
-        raise GluonsError("EXTERNAL_UNAVAILABLE", f"{provider.title} could not be reached. Try again shortly.", status=502) from exc
-    if found.environment not in ("production", "sandbox") or not found.account_id or len(found.account_id) > 200:
-        raise GluonsError("PROVIDER_IDENTITY_UNVERIFIED", f"{provider.title} did not confirm the account.", status=409)
-    return found
+        raise failure(provider.title, exc) from exc
+    return checked(provider, found)
 
 
 def _with_env(ctx: ConnectorContext, environment: str, **changes: Any) -> ConnectorContext:
@@ -510,4 +531,17 @@ _register(KeyedProvider(
     (KeyField("api_key", "API key", r"[A-Za-z0-9_\-]{20,256}", hint="beehiiv > Settings > Integrations > API."),),
     _beehiiv, "Create an API key for Gluons so it can be revoked on its own.",
     "beehiiv > Settings > Integrations > API",
+))
+
+
+# --- Etsy (owner's own app, then OAuth) --------------------------------------------------------
+
+_register(KeyedProvider(
+    "etsy", "Etsy",
+    (KeyField("keystring", "App keystring", r"[A-Za-z0-9]{12,64}", secret=False,
+              hint="Etsy developer portal > Your apps. Register the callback URL shown below on the app first."),
+     KeyField("shared_secret", "Shared secret", r"[A-Za-z0-9]{6,64}")),
+    None, "Create an Etsy app for your own shop, then continue to Etsy to approve inventory access for Gluons.",
+    "the Etsy developer portal, on the app you created for Gluons",
+    oauth=True,
 ))
