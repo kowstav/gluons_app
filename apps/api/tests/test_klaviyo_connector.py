@@ -34,7 +34,8 @@ def _draft(included: list[str], excluded: list[str] | None = None) -> dict:
 def test_the_catalog_reports_klaviyo_actions_and_simulator_but_no_live_connection():
     view = catalog.get("klaviyo").view()
     assert view["connector_available"] and view["simulator_available"] and view["live_connection"] is False
-    assert accounts.simulator_scopes("klaviyo") == ["campaigns:read", "campaigns:write"]
+    assert accounts.simulator_scopes("klaviyo") == ["campaigns:read", "campaigns:write", "lists:write", "profiles:read",
+                                                    "profiles:write", "subscriptions:write"]
 
 
 def test_a_draft_campaign_is_read_back_and_has_nothing_to_send(world):
