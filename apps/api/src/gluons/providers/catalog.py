@@ -67,7 +67,8 @@ _ENTRIES = (
     ProviderInfo("loop_returns", "Loop Returns", ("shipping_and_fulfillment",), "connector", "api_key"),
     ProviderInfo("shiprocket", "Shiprocket", ("shipping_and_fulfillment",), "connector", "login_jwt", regions=("IN",)),
     ProviderInfo("shippo", "Shippo", ("shipping_and_fulfillment",), "connector", "oauth2"),
-    ProviderInfo("teachable", "Teachable", ("courses_and_community",), "connector", "oauth2"),
+    # Teachable's school API takes an API key; its OAuth API acts for a signed-in student (checked 2026-12-11).
+    ProviderInfo("teachable", "Teachable", ("courses_and_community",), "connector", "api_key"),
     ProviderInfo("circle", "Circle", ("courses_and_community",), "connector", "api_key"),
     ProviderInfo("skool_manual_bridge", "Skool (Zapier bridge)", ("courses_and_community",), "bridge", "bridge_secret",
                  notice="Skool: Zapier Bridge Only — No REST API. Gluons records bridged events; it cannot enroll or revoke members."),

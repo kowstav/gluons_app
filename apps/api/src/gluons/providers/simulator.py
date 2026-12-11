@@ -86,7 +86,7 @@ def inject_fault(provider_id: str, tenant_id: str, method: str, path_pattern: st
 
 
 def authorized(request: httpx.Request) -> bool:
-    for name in ("authorization", "x-api-key", "x-authorization", "cj-access-token", "shippo-auth-token"):
+    for name in ("authorization", "x-api-key", "x-authorization", "cj-access-token", "shippo-auth-token", "apikey"):
         value = request.headers.get(name, "")
         if value.lower().startswith("basic "):
             try:
