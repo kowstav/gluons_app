@@ -2,6 +2,18 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Loop Returns cash-refund approval and dispositions (2026-12-12)
+
+Claude, `claude/business-engine`: Loop Returns processing that includes a cash refund is a separate action with its own permission, verified only when Loop records the approved refund, and item dispositions are sent and read back (ADR-060). This is simulator and provider-double evidence only: no Loop shop or key was used. The web app did not change in this round, so Playwright was not rerun.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1558 passed**, 0 failed, 0 skipped |
+| `test_loop_returns_connector.py` (13 new tests, offline simulator; 2 provider doubles). Coverage: <ul><li>Plain processing refuses a return with an outstanding cash refund, and a policy without the refund action denies it.</li><li>An approved refund is verified only after Loop closes the return and records exactly the approved amount; one more is a readback mismatch.</li><li>A changed refund, a partly recorded refund, a refund already recorded and an unreadable amount are refused before sending.</li><li>A refund issued before inspection lets plain processing finish, and plain processing flags any refund Loop records without approval.</li><li>Dispositions go only to the named return's line items and are read back; a lost reply is recovered by reading, not resending.</li><li>Provider double: every read sends `currency_type=shop`, the assessment body is Loop's shape, and Loop's 403 is a refusal rather than a broken key.</li></ul> | Passed |
+| `test_loop_returns_connector.py`, `test_keyed_connections.py` and the provider webhook files together | 121 passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
 ## Etsy shops through the owner's own Etsy app (2026-12-12)
 
 Claude, `claude/business-engine`: Etsy connects through the owner's own Etsy app and Etsy's OAuth consent with PKCE (ADR-059). TikTok Shop is not built because its authorization endpoints could not be confirmed. Etsy's token, `users/me` and shop endpoints are answered by a labelled provider double (`httpx.MockTransport`) that asserts the form fields, PKCE verifier and `x-api-key` Gluons sends. These tests prove Gluons' OAuth handling, not that Etsy accepted a real app or seller. No provider account, app, cloud resource or paid action was used.
