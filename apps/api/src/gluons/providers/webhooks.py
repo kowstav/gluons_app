@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -20,7 +21,7 @@ from typing import Any, Literal
 # replays; duplicates inside the window are caught by the event-id unique key.
 TOLERANCE_SECONDS = 300
 
-SecretSource = Literal["provider", "gluons", "platform"]
+SecretSource = Literal["provider", "gluons", "platform", "connection"]
 
 
 class SignatureInvalid(Exception):
@@ -98,7 +99,7 @@ def _timestamped(header: str, *, separator: str, ts_key: str, sig_key: str, join
 
 
 def _body_hmac(header: str, *, encoding: Literal["hex", "base64"] = "hex", prefix: str = "") -> Scheme:
-    """Lemon Squeezy, Razorpay, Cal.com (hex body) and Loop Returns (base64 body)."""
+    """Lemon Squeezy, Razorpay, Cal.com (hex body), Loop Returns and CJdropshipping (base64 body)."""
     digest = _hex if encoding == "hex" else _b64
 
     def verify(raw: bytes, headers: Mapping[str, str], secret: str, now: float) -> None:
@@ -224,6 +225,8 @@ SCHEMES: dict[str, Scheme] = {
     "calcom": _body_hmac("X-Cal-Signature-256"),
     "printify": _body_hmac("X-Pfy-Signature", prefix="sha256="),
     "loop_returns": _body_hmac("X-Loop-Signature", encoding="base64"),
+    # CJ signs with the account's openId, never its API key.
+    "cjdropshipping": _body_hmac("sign", encoding="base64"),
     "klaviyo": _klaviyo(),
     "svix": _standard("svix"),
     "standard_webhooks": _standard("webhook"),
@@ -243,6 +246,16 @@ def sign(scheme: str, raw: bytes, secret: str, now: float) -> dict[str, str]:
     return SCHEMES[scheme].sign(raw, secret, now)
 
 
+def issue_secret(scheme: str) -> str:
+    """A Gluons-issued signing secret in the shape the scheme's verifier expects."""
+    token = secrets.token_bytes(32)
+    if scheme in ("svix", "standard_webhooks"):
+        return "whsec_" + base64.b64encode(token).decode()
+    if scheme == "tiktok_shop":
+        return f"gwsapp_{token[:6].hex()}:gws_{base64.urlsafe_b64encode(token).decode().rstrip('=')}"
+    return "gws_" + base64.urlsafe_b64encode(token).decode().rstrip("=")
+
+
 def _none(payload: dict[str, Any], headers: Mapping[str, str]) -> str | None:
     return None
 
@@ -254,7 +267,8 @@ class WebhookSpec:
     provider: str
     scheme: str
     # provider: the provider issues the secret and the owner pastes it; gluons: Gluons issues it for
-    # the owner to paste into the provider; platform: a Gluons-wide app secret from settings.
+    # the owner to paste into the provider; platform: a Gluons-wide app secret from settings;
+    # connection: derived from the connected account's own vault credentials (`connection_secret`).
     secret_source: SecretSource
     event_type: Callable[[dict[str, Any], Mapping[str, str]], str]
     # None means the provider sends no stable id; the body hash is used instead.
@@ -269,6 +283,8 @@ class WebhookSpec:
     notes: tuple[str, ...] = field(default_factory=tuple)
     # Builds a provider-shaped delivery (payload, extra headers) for the offline simulator.
     sample: Callable[[str, dict[str, Any]], tuple[dict[str, Any], dict[str, str]]] | None = None
+    # For `connection` secrets: reads the signing key from the account's vault credentials, or None.
+    connection_secret: Callable[[dict[str, Any]], str | None] | None = None
 
 
 WEBHOOK_SPECS: dict[str, WebhookSpec] = {}
@@ -283,7 +299,7 @@ def register(spec: WebhookSpec) -> WebhookSpec:
 
 def get(provider: str) -> WebhookSpec | None:
     from gluons.connectors import load_all
-    from gluons.providers import webhook_specs  # noqa: F401  (registers the built-in specs)
+    from gluons.providers import webhook_specs, webhook_specs_tier3  # noqa: F401  (register the built-in specs)
 
     load_all()
     return WEBHOOK_SPECS.get(provider)

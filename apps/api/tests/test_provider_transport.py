@@ -235,6 +235,9 @@ def documented(scheme: str, secret: str, now: float = NOW, raw: bytes = RAW) -> 
         return {"X-Pfy-Signature": "sha256=" + _hex(secret, raw)}
     if scheme == "loop_returns":
         return {"X-Loop-Signature": base64.b64encode(hmac.new(secret.encode(), raw, hashlib.sha256).digest()).decode()}
+    if scheme == "cjdropshipping":
+        # Base64(HmacSHA256(openId, raw body)), per CJ's webhook guide.
+        return {"sign": base64.b64encode(hmac.new(secret.encode(), raw, hashlib.sha256).digest()).decode()}
     if scheme == "klaviyo":
         return {"Klaviyo-Timestamp": t, "Klaviyo-Signature": _hex(secret, raw + t.encode())}
     if scheme in ("svix", "standard_webhooks"):

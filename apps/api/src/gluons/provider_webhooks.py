@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from gluons import audit, events, queue, vault
 from gluons.authz import Principal
 from gluons.config import get_settings
-from gluons.core import GluonsError, new_id, new_secret_token, not_found, sha256_hex, utcnow, validation_failed
+from gluons.core import GluonsError, new_id, not_found, sha256_hex, utcnow, validation_failed
 from gluons.db.models import Automation, Connection, Organization, ProviderWebhookEndpoint, ProviderWebhookEvent
 from gluons.db.session import system_tx, tenant_tx
 from gluons.providers import webhooks
@@ -100,7 +100,16 @@ def create_endpoint(principal: Principal, provider: str, *, connection_id: str, 
         elif source == "gluons":
             if signing_secret:
                 raise validation_failed("Gluons issues this provider's signing secret. Leave it empty.", field="signing_secret")
-            secret = issued = "gws_" + new_secret_token(nbytes=32)
+            secret = issued = webhooks.issue_secret(spec.scheme)
+        elif source == "connection":
+            if signing_secret:
+                raise validation_failed("Gluons reads this provider's signing key from the connected account. Leave it empty.",
+                                        field="signing_secret")
+            credentials = vault.read(session, principal.tenant_id, connection.credential_ref) if connection.credential_ref else {}
+            secret = spec.connection_secret(credentials) if spec.connection_secret else None
+            if not secret:
+                raise GluonsError("CONFIGURATION_REQUIRED", "This account does not hold its webhook signing key yet. Reconnect it.",
+                                  status=409)
         else:
             raise GluonsError("CONFIGURATION_REQUIRED", "This provider's webhooks use a Gluons app secret that is not configured.",
                               status=409)
