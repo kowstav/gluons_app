@@ -212,3 +212,21 @@ Each row is the read-only request ADR-058 makes before a key is stored, and what
   - TikTok's own pages (`partner.tiktokshop.com/docv2/...`) returned an empty shell.
   - A third-party SDK and its docs ([SDK](https://github.com/isaackogan/TikTok-Shop-Api-SDKs), [docs](https://ttspa.docs.isaackogan.com/getting-started/authorization/)) name the authorization hosts `services.tiktokshop.com` and `services.us.tiktokshop.com`, a `service_id` parameter, a return carrying `code` and `state`, the token host `auth.tiktok-shops.com` and `GET /authorization/202309/shops` returning `shops[]` with `id`, `name`, `region`, `seller_type`, `cipher` and `code`.
   - None of these sources gives the authorization path, the token or refresh paths and parameters, the reply keys or the lifetimes.
+
+## Loop Returns refund and disposition facts (checked 2026-12-12)
+
+- **Return details** ([return details](https://docs.loopreturns.com/api-reference/latest/return-data/get-return-details.md)):
+  - The return's `outcome` is one of `exchange`, `upsell`, `refund`, `credit`, `exchange+refund` or `exchange+credit`. The page does not define each value.
+  - Money fields are decimal strings. Top-level `refund` is described as the refund amount in the presentment currency, while `currency` is the store's default currency.
+  - `refunds[]` has `gateway`, `amount` (string), `currency`, `provider_refund_id` (string or null) and `provider`. The page does not say which currency basis `refunds[].amount` uses, or whether a refund can be pending.
+  - `currency_type=shop` makes every currency field use the shop's currency, and `presentment` uses the shopper's. No default is stated, so Gluons always sends `shop`.
+  - `line_items[]` carry `line_item_id` (number), `provider_line_item_id`, refund amounts per item, `outcome` (`default`, `keep`, `donate`, `review`, `reject`) and `disposition`. `disposition` is null or has `disposition_outcome`, `return_processor`, `note` and `inspected_at`.
+- **Processing and refunds** ([process](https://docs.loopreturns.com/api-reference/latest/return-actions/process-return.md), [processing guide](https://docs.loopreturns.com/integration-guides/process-returns.md), [return webhook](https://docs.loopreturns.com/webhook-reference/topics/return-webhook.md)):
+  - `process` archives the return and fulfils remaining outcomes, such as exchange orders and gift cards. Whether it refunds the original payment is not stated.
+  - No refund-only call, outcome change or process-without-refund call is documented.
+  - The return webhook carries `refund_before_inspection` and the same `refund` and `refunds[]` fields. Whether `refunds[]` is complete at `return.closed` is not stated.
+- **Dispositions** ([assess dispositions](https://docs.loopreturns.com/api-reference/latest/item-grading-and-disposition/assess-dispositions.md)):
+  - `POST /dispositioning/assess` needs the `returns` scope. Body `{"items": [...]}` with 1 to 30 items, each with `line_item_id` (integer), `disposition_outcome` (`back_to_stock`, `resale_hold`, `recycle`, `donate`, `missing`) and optional `return_processor` (up to 100), `note` and `inspected_at`.
+  - The 200 reply is an array of the same disposition objects. 403 means a line item does not belong to the shop; 422 has `message` and `errors`.
+  - The page does not say that this `line_item_id` is the return details' `line_item_id`, though both describe the Loop line item. It does not say what a second assessment of the same item does, or whether `back_to_stock` restocks the store.
+- Idempotency is not stated for `process`, `close` or `assess`.

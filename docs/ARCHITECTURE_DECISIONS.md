@@ -1,5 +1,16 @@
 # Architecture decisions
 
+## ADR-060 Loop Returns cash refunds have their own approval; dispositions are read back
+
+Loop's docs do not say whether processing a return refunds the original payment, and Loop has no refund-only call. So Gluons cannot let the process approval decide whether money goes back to a customer.
+
+- **Plain processing:** `loop_returns.return.process` now refuses a return whose cash refund is still outstanding, meaning Loop's `refund` amount is larger than what `refunds[]` records. It also refuses when recorded refunds are larger than the return's refund, or when either cannot be read. Its readback fails if Loop records any refund during processing.
+- **Processing with a refund:** `loop_returns.return.process_with_refund` is a separate action with its own permission (`refund_return`), so a policy must allow it by name. It carries the exact total and cash refund the owner approved, and both must match Loop before anything is sent. A return that already has part of its refund recorded is refused, to be reconciled in Loop. One refunded in full before inspection goes through plain processing instead. Its spending cap counts the larger of the total and the refund.
+- **Refund readback:** after Loop closes the return, readback waits until `refunds[]` records exactly the approved refund, and it fails if Loop records more. The receipt keeps Loop's provider refund ids. It does not claim the customer received the money.
+- **Currency:** every read sends `currency_type=shop`, because Loop documents `refund` in the shopper's currency otherwise and states no default. A refund row in another currency is unreadable, which blocks the write.
+- **Dispositions:** `loop_returns.items.assess` sends up to 30 dispositions (`back_to_stock`, `resale_hold`, `recycle`, `donate`, `missing`) for line items of one named return, and only for items that the return's details list. Readback compares each item's `disposition` in the return details. After a lost reply, Gluons reads the return before sending again. Loop's 403 on this call means an item is outside the shop, so it is treated as a refusal, not a broken key. Whether `back_to_stock` restocks the store is not stated, and the receipt says so.
+- **Still to confirm with a real Loop shop:** whether `process` refunds the original payment, whether `refunds[]` is complete when the return closes, which currency `refunds[].amount` uses with `currency_type=shop`, and whether the assessment's `line_item_id` is the return details' `line_item_id`. Until then, this is simulator and provider-double evidence only.
+
 ## ADR-059 Etsy shops connect through the owner's own Etsy app; TikTok Shop waits for its auth facts
 
 An Etsy app reaches shops beyond its developer's own only after Etsy's manual commercial access review. So the owner creates an Etsy app for their own shop and registers Gluons' exact callback URL on it (`/v1/oauth/etsy/callback`, shown on the setup page). They then paste the app's keystring and shared secret into the ADR-058 key page. Etsy is the one two-stage provider in that registry:
