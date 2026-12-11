@@ -97,7 +97,7 @@ export const PROVIDER_KIND: Record<string, { label: string; tone: Tone }> = {
 
 export type ProviderInfo = {
   id: string; display_name: string; areas: string[]; kind: string; auth: string; regions: string[];
-  notice: string | null; webhooks: boolean; connector_available: boolean; simulator_available: boolean;
+  notice: string | null; webhooks: boolean; connector_available: boolean; simulator_available: boolean; live_connection: boolean;
   webhook_ingress: boolean; webhook_secret_source: string | null;
 };
 export type SetupArea = { id: string; label: string; description: string };

@@ -17,9 +17,12 @@ function availability(info: ProviderInfo) {
   if (info.kind === "recommendation_only") return `Gluons cannot connect to ${info.display_name}. Plans name it so you can set it up yourself.`;
   if (info.kind === "simulator_only") return `${info.display_name} runs only in the offline simulator in this release.`;
   if (info.kind === "bridge") return `${info.display_name} works through a bridge. Gluons records bridged events and cannot act inside the platform.`;
-  return info.connector_available
-    ? `Gluons can act on ${info.display_name} through the gateway once an automation has your signed policy.`
-    : `Real ${info.display_name} accounts cannot be connected yet. The simulator shows how the workflow behaves.`;
+  if (info.connector_available && info.live_connection) {
+    return `Gluons can act on ${info.display_name} through the gateway once an automation has your signed policy.`;
+  }
+  return info.simulator_available
+    ? `Real ${info.display_name} accounts cannot be connected yet. The offline simulator shows how the workflow behaves.`
+    : `Real ${info.display_name} accounts cannot be connected yet, and no offline simulator exists for it.`;
 }
 
 function ProviderRow({ info, connection, setupId }: { info: ProviderInfo; connection: ConnectionRow | null; setupId: string | null }) {
@@ -124,7 +127,7 @@ export function ProviderDetail({ providerId, organizationId, can }: {
         <dl className="facts">
           <div><dt>Sign-in method</dt><dd>{human(info.auth)}</dd></div>
           <div><dt>Regions</dt><dd>{info.regions.join(", ")}</dd></div>
-          <div><dt>Gluons actions</dt><dd>{info.connector_available ? "Available through the gateway" : "None yet"}</dd></div>
+          <div><dt>Gluons actions</dt><dd>{info.connector_available ? (info.live_connection ? "Available through the gateway" : "Simulator only until real accounts can connect") : "None yet"}</dd></div>
           <div><dt>Offline simulator</dt><dd>{info.simulator_available ? "Available" : "Not available"}</dd></div>
           <div><dt>Signed webhooks</dt><dd>{info.webhook_ingress ? "Verified before processing" : info.webhooks ? "Not verified by Gluons yet" : "Not sent"}</dd></div>
         </dl>

@@ -39,6 +39,7 @@ class ProviderInfo:
             "id": self.id, "display_name": self.display_name, "areas": list(self.areas), "kind": self.kind,
             "auth": self.auth, "regions": list(self.regions), "notice": self.notice, "webhooks": self.webhooks,
             "connector_available": connector_available(self.id), "simulator_available": simulator_available(self.id),
+            "live_connection": live_connection(self.id),
         }
 
 
@@ -105,6 +106,12 @@ def connector_available(provider_id: str) -> bool:
 
     load_all()
     return any(provider == provider_id for provider, _ in _CONNECTORS)
+
+
+def live_connection(provider_id: str) -> bool:
+    """True only when an owner can connect a real account. Newer connectors run on simulators until
+    their OAuth or key flow ships, so having actions never implies a real account can be used."""
+    return provider_id in NATIVE_PROVIDERS
 
 
 def simulator_available(provider_id: str) -> bool:
