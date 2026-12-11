@@ -109,10 +109,10 @@ outputs:
 connectors:
 - capability: payments
   providers:
-  - lemon_squeezy
   - paddle
+  - stripe
   - razorpay
-  purpose: Read orders, refunds and licences back from the merchant of record.
+  purpose: Read paid orders and refunds back from the payment provider.
   required_for_live: true
 actions: []
 default_policy:
@@ -167,7 +167,7 @@ graph:
         fn: expert.decide
         planned_operations:
         - operation: Issue, verify or revoke the licence key
-          provider: lemon_squeezy
+          provider: owner_licence_system
           action_registered: false
           requires:
           - signed owner policy

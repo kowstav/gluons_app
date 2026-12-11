@@ -57,7 +57,7 @@ risk_warnings:
     severity: high
     title: Selling digital goods abroad without a merchant of record
     detail: Each buyer country can require VAT/GST registration for digital sales.
-    mitigation: Sell through Lemon Squeezy or Paddle, which act as the merchant of record.
+    mitigation: Sell through Paddle, which acts as the merchant of record.
   - id: piracy_and_sharing
     severity: medium
     title: Shared downloads and resold templates

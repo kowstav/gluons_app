@@ -26,7 +26,7 @@ uses the archetype defaults. A case that carries its own guardrails is refused.
 
 ## Planned provider operations
 
-- Issue, verify or revoke the licence key (lemon_squeezy). Not a registered action yet; recorded as `not_executed`.
+- Issue, verify or revoke the licence key (owner_licence_system). Not a registered action yet; recorded as `not_executed`. Lemon Squeezy, which issued licence keys, stops taking payments on March 31, 2027, and Gluons has no other licence-key connector, so the licence comes from the seller's own licensing service.
 
 Each needs a signed owner policy, a connected provider and an independent readback before it can run.
 

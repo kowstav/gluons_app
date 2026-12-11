@@ -54,7 +54,7 @@ questions:
         sets_plan_fields:
           providers.email_and_messages: beehiiv
       - id: gumroad_import_to_ls
-        label: An existing Gumroad audience moving to Lemon Squeezy
+        label: An existing Gumroad audience moving to Paddle
       - id: shopify_digital
         label: A Shopify store with digital downloads
         sets_plan_fields:
@@ -66,7 +66,7 @@ questions:
         when: {field: distribution, op: eq, value: gumroad_import_to_ls}
         severity: info
         title: Gluons has no Gumroad connector
-        message: Re-list the products in Lemon Squeezy yourself. Gluons will not read Gumroad sales or customers.
+        message: Re-list the products in Paddle yourself. Gluons will not read Gumroad sales or customers.
         requires_acknowledgement: false
 
   - id: q_price_point

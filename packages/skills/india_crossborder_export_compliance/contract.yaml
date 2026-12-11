@@ -128,7 +128,6 @@ connectors:
   - razorpay
   - stripe
   - paddle
-  - lemon_squeezy
   purpose: Read account capabilities and settlement records back from the payment provider.
   required_for_live: true
 actions: []

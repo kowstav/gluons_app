@@ -51,7 +51,7 @@ questions:
             - {field: billing_layer, op: eq, value: stripe}
         severity: warning
         title: Stripe India accounts are invite-only
-        message: New Indian businesses usually cannot open a Stripe account. Paddle or Lemon Squeezy can bill global customers for you.
+        message: New Indian businesses usually cannot open a Stripe account. Paddle can bill global customers for you.
 
   - id: q_activation_metric
     field: activation_metric

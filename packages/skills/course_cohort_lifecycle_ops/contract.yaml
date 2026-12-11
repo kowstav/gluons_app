@@ -110,7 +110,7 @@ connectors:
 - capability: payments
   providers:
   - stripe
-  - lemon_squeezy
+  - paddle
   purpose: Read payments and refunds back from the processor.
   required_for_live: true
 - capability: courses

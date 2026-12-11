@@ -114,7 +114,7 @@ questions:
             - {field: tax_handling, op: eq, value: stripe}
         severity: warning
         title: Stripe India accounts are invite-only
-        message: New Indian businesses usually cannot open a Stripe account. Use Lemon Squeezy or Paddle for global learners, or Razorpay at home.
+        message: New Indian businesses usually cannot open a Stripe account. Use Paddle for global learners, or Razorpay at home.
 
   - id: q_refund_revocation
     field: refund_revocation
