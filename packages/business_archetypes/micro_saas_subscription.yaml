@@ -37,7 +37,7 @@ disqualifiers:
     message: Stripe India accounts are invite-only. Paddle or Lemon Squeezy sell globally as merchant of record.
     reroute_providers: [paddle]
 recommended_providers:
-  receive_payments: {primary: paddle, alternatives: [lemon_squeezy, stripe], why: "A merchant of record handles global sales tax; Stripe Billing if you register for tax yourself."}
+  receive_payments: {primary: paddle, alternatives: [stripe], why: "A merchant of record handles global sales tax; Stripe Billing if you register for tax yourself."}
   email_and_messages: {primary: resend, alternatives: [klaviyo], why: "Onboarding and dunning emails from your own domain."}
   alerts_and_escalations: {primary: slack, alternatives: [telegram], why: "Failed payments and errors reach you immediately."}
 required_setup_areas: [receive_payments, email_and_messages, alerts_and_escalations]

@@ -29,11 +29,11 @@ disqualifiers:
   - id: india_stripe_direct
     when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
     effect: warn
-    message: Stripe India accounts are invite-only. Use Lemon Squeezy or Paddle for global learners, or Razorpay at home.
-    reroute_providers: [lemon_squeezy]
+    message: Stripe India accounts are invite-only. Use Paddle for global learners, or Razorpay at home.
+    reroute_providers: [paddle]
 recommended_providers:
   courses_and_community: {primary: teachable, alternatives: [circle, skool_manual_bridge], why: "Teachable and Circle expose APIs Gluons can read back; Skool has no public API and works only through a Zapier bridge."}
-  receive_payments: {primary: stripe, alternatives: [lemon_squeezy, paddle, razorpay], why: "A merchant of record removes global VAT/GST collection for international learners."}
+  receive_payments: {primary: stripe, alternatives: [paddle, razorpay], why: "A merchant of record removes global VAT/GST collection for international learners."}
   email_and_messages: {primary: klaviyo, alternatives: [beehiiv, resend], why: "Launch sequences and onboarding emails to an owned list."}
 required_setup_areas: [courses_and_community, receive_payments, email_and_messages]
 question_chain_id: online_courses_community

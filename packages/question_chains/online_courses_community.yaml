@@ -83,9 +83,6 @@ questions:
     prompt: Which company should take payments and handle sales tax and VAT?
     input_type: single_choice
     choices:
-      - id: lemon_squeezy
-        label: Lemon Squeezy (merchant of record)
-        description: Lemon Squeezy is the seller and handles sales tax and VAT for you.
       - id: paddle
         label: Paddle (merchant of record)
         description: Paddle is the seller and handles sales tax and VAT for you.
@@ -95,6 +92,9 @@ questions:
       - id: razorpay
         label: Razorpay (India)
         description: For learners paying in India.
+      - id: lemon_squeezy
+        label: Lemon Squeezy (closing)
+        description: Closed to new sign-ups; payments stop on March 31, 2027. Choose it only if you already sell there and are planning a move.
     sets_plan_fields:
       providers.receive_payments: $answer
     risk_callouts:

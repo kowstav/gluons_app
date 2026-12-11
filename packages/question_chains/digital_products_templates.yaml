@@ -35,12 +35,12 @@ questions:
     prompt: Which merchant of record will sell for you and handle sales tax and VAT?
     input_type: single_choice
     choices:
-      - id: lemon_squeezy
-        label: Lemon Squeezy
-        description: Built for digital products, with licence keys and file delivery.
       - id: paddle
         label: Paddle
-        description: Built for software and subscriptions.
+        description: Built for software, digital products and subscriptions.
+      - id: lemon_squeezy
+        label: Lemon Squeezy (closing)
+        description: Closed to new sign-ups; payments stop on March 31, 2027. Choose it only if you already sell there and are planning a move.
     sets_plan_fields:
       providers.receive_payments: $answer
 

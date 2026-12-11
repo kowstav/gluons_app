@@ -161,7 +161,7 @@ def payment_rail(country: str, business_model: str, target_market: str, payment_
     selling_abroad = target_market != "domestic"
     if country == "IN":
         if business_model in DIGITAL_MODELS and selling_abroad:
-            rail, providers = "merchant_of_record", ["paddle", "lemon_squeezy"]
+            rail, providers = "merchant_of_record", ["paddle"]
             why = ("Stripe India accounts are invite-only. A merchant of record sells globally, handles foreign VAT/GST "
                    "and pays out as a single export remittance.")
         elif selling_abroad and business_model == "services_agency":
@@ -174,7 +174,7 @@ def payment_rail(country: str, business_model: str, target_market: str, payment_
             why += " Direct Stripe is not assumed to be available for Indian entities; confirm eligibility first."
         return {"rail": rail, "providers": providers, "why": why}
     if business_model in DIGITAL_MODELS and selling_abroad:
-        return {"rail": "merchant_of_record_or_stripe_tax", "providers": ["paddle", "lemon_squeezy", "stripe"],
+        return {"rail": "merchant_of_record_or_stripe_tax", "providers": ["paddle", "stripe"],
                 "why": "Selling digital goods across borders creates VAT/GST collection duties. A merchant of record takes them on."}
     return {"rail": "direct_processor", "providers": ["stripe"], "why": "A direct processor fits domestic sales."}
 

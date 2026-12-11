@@ -39,7 +39,7 @@ SETUP_AREAS = {
 SETUP_AREA_PROVIDERS: dict[str, tuple[str, ...]] = {
     "email_and_messages": ("gmail", "whatsapp_business", "klaviyo", "beehiiv", "ghost"),
     "phone_calls": ("elevenlabs",),
-    "receive_payments": ("stripe", "paddle", "lemon_squeezy", "razorpay"),
+    "receive_payments": ("stripe", "paddle", "razorpay"),
     "web_and_storefront": ("shopify", "ghost"),
     "business_records": ("erpnext",),
     "shipping_and_fulfillment": ("printful", "printify", "cjdropshipping", "loop_returns", "shiprocket", "shippo"),

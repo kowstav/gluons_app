@@ -93,7 +93,7 @@ def test_india_global_digital_seller_gets_merchant_of_record_and_export_duties(d
     assert advisory["basis"] == "general_guidance_not_tax_advice"
     rails = advisory["payment_rails"]
     assert rails["digital_products_templates"]["rail"] == "merchant_of_record"
-    assert set(rails["digital_products_templates"]["providers"]) == {"paddle", "lemon_squeezy"}
+    assert set(rails["digital_products_templates"]["providers"]) == {"paddle"}
     assert any("LUT" in o and "e-FIRA" in o for o in advisory["obligations"])
 
 

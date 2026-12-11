@@ -30,9 +30,9 @@ disqualifiers:
     when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
     effect: warn
     message: Stripe India accounts are invite-only. A merchant of record pays out as a single export remittance.
-    reroute_providers: [lemon_squeezy]
+    reroute_providers: [paddle]
 recommended_providers:
-  receive_payments: {primary: lemon_squeezy, alternatives: [paddle, stripe], why: "Merchant of record handles global tax, delivers files and issues license keys."}
+  receive_payments: {primary: paddle, alternatives: [stripe], why: "A merchant of record handles global sales tax and VAT. Licence keys need your own delivery step."}
   email_and_messages: {primary: beehiiv, alternatives: [klaviyo, resend], why: "A newsletter is the cheapest launch channel for digital products."}
 required_setup_areas: [receive_payments, email_and_messages]
 question_chain_id: digital_products_templates

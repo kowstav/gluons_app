@@ -53,7 +53,10 @@ _ENTRIES = (
     # Tier 1: money, intake, tax and messaging.
     ProviderInfo("stripe", "Stripe (Connect)", ("receive_payments",), "connector", "oauth2"),
     ProviderInfo("paddle", "Paddle (merchant of record)", ("receive_payments",), "connector", "api_key"),
-    ProviderInfo("lemon_squeezy", "Lemon Squeezy (merchant of record)", ("receive_payments",), "connector", "api_key"),
+    # Lemon Squeezy stopped new sign-ups in November 2026 and shuts down on March 31, 2027 (checked
+    # 2026-12-11). Its signed events can still arrive for an existing seller; nothing is recommended to it.
+    ProviderInfo("lemon_squeezy", "Lemon Squeezy (closing)", ("receive_payments",), "recommendation_only", "none",
+                 notice="Lemon Squeezy: closed to new sign-ups; payments stop on March 31, 2027. Gluons will not connect to it. Existing sellers should plan a move before then."),
     ProviderInfo("razorpay", "Razorpay", ("receive_payments",), "connector", "key_pair", regions=("IN",)),
     ProviderInfo("calcom", "Cal.com", ("bookings_and_scheduling",), "connector", "oauth2"),
     ProviderInfo("klaviyo", "Klaviyo", ("email_and_messages",), "connector", "oauth2"),

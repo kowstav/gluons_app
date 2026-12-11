@@ -27,7 +27,8 @@ questions:
       - id: paddle
         label: Paddle (merchant of record)
       - id: lemon_squeezy
-        label: Lemon Squeezy (merchant of record)
+        label: Lemon Squeezy (closing)
+        description: Closed to new sign-ups; payments stop on March 31, 2027. Choose it only if you already sell there and are planning a move.
       - id: stripe
         label: Stripe Billing
         description: You are the seller and register for sales tax and VAT yourself.
