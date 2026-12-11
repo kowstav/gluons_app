@@ -113,9 +113,11 @@ def connector_available(provider_id: str) -> bool:
 
 
 def live_connection(provider_id: str) -> bool:
-    """True only when an owner can connect a real account. Newer connectors run on simulators until
-    their OAuth or key flow ships, so having actions never implies a real account can be used."""
-    return provider_id in NATIVE_PROVIDERS
+    """True only when an owner can connect a real account: a native provider, or a key connection this
+    deployment has switched on. Having actions never implies a real account can be used."""
+    from gluons.connections import keyed
+
+    return provider_id in NATIVE_PROVIDERS or keyed.enabled(provider_id)
 
 
 def simulator_available(provider_id: str) -> bool:

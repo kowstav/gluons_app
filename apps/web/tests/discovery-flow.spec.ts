@@ -148,6 +148,14 @@ test("an owner goes from discovery to a blueprint, connects a simulator and dry-
   await expect(page.getByText(/Skool: Zapier Bridge Only/)).toBeVisible();
   await expect(page.getByText(/Amazon: simulation only/)).toBeVisible();
 
+  // A key connection is offered only after the deployment switches the provider on; until then no key is asked for.
+  await page.goto("/connect/paddle");
+  await page.getByRole("button", { name: "Start setup" }).click();
+  await expect(page).toHaveURL(/\/connect\/paddle\/cns_[a-f0-9]{24}$/);
+  await expect(page.getByRole("heading", { name: "Connect Paddle" })).toBeVisible();
+  await expect(page.getByText("not switched on for this deployment", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("API key")).toHaveCount(0);
+
   // A shadow test runs in the simulator with no approval and no external writes.
   await page.goto(blueprintUrl);
   await page.getByRole("button", { name: "Test Apparel Tech Pack and Sample Gate in simulator" }).click();

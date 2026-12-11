@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import Icon from "./icon";
+import { KEYED_PROVIDERS } from "./key-connect";
 import {
   activeConnection, Alert, environmentLabel, Heading, human, PROVIDER_KIND, SETUP_ID, Section, Tag, useOwnerResource,
   useQueryValue, Waiting, type ConnectionRow, type ProviderCatalog, type ProviderInfo,
@@ -122,6 +123,8 @@ export function ProviderDetail({ providerId, organizationId, can }: {
           onClick={() => void connectSimulator()}>{busy ? "Connecting…" : "Connect simulator"}</button>}
         {canSimulate && !can("connections:manage") && <p className="small-print">Ask the business owner to connect this provider.</p>}
         {info.kind === "native" && <Link className="button secondary" href="/connections">Open connections</Link>}
+        {info.live_connection && KEYED_PROVIDERS.has(info.id) && can("connections:manage") &&
+          <Link className="button secondary" href={`/connect/${encodeURIComponent(info.id)}`}>Connect your {info.display_name} account</Link>}
       </Section>
       <Section title="Details">
         <dl className="facts">

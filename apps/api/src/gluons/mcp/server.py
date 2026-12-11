@@ -32,7 +32,9 @@ from gluons.skills.domain import dispatch, drafts, reorder
 Id = Annotated[str, Field(min_length=1, max_length=100)]
 Key = Annotated[str, Field(min_length=8, max_length=200)]
 Version = Annotated[int, Field(ge=1)]
-Provider = Literal["gmail", "whatsapp_business", "shopify", "elevenlabs", "erpnext"]
+Provider = Literal["gmail", "whatsapp_business", "shopify", "elevenlabs", "erpnext", "paddle", "razorpay", "calcom",
+                   "klaviyo", "ghost", "cjdropshipping", "printify", "printful", "shippo", "shiprocket", "teachable",
+                   "circle", "loop_returns", "beehiiv"]
 
 
 class TokenVerifier:
@@ -465,6 +467,8 @@ def create_server() -> MCPServer:
 
         Gmail capabilities: read_order_messages, read_messages, send_order_confirmations, send_messages.
         ERPNext capabilities: read_sales_orders.
+        Key-connected providers (Paddle, Razorpay, Cal.com and others) take no capabilities; the owner pastes
+        the key on the setup page in Gluons Web. Never ask for or accept a key in chat.
         """
         from gluons.connections import service
         return _mutate("connect_service", idempotency_key, {"provider": provider, "capabilities": capabilities},

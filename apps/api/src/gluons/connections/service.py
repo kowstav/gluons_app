@@ -12,10 +12,11 @@ from sqlalchemy import select
 from gluons import audit, vault
 from gluons.authz import Principal, Role
 from gluons.config import get_settings
-from gluons.connections import erpnext, google
+from gluons.connections import erpnext, google, keyed
 from gluons.core import GluonsError, fingerprint, forbidden, new_id, new_secret_token, not_found, token_hash, utcnow
 from gluons.db.models import Automation, Connection, ConnectionSession, LaunchPlan, Organization, Plan, ProviderEventSubscription
 from gluons.db.session import tenant_tx
+from gluons.providers import accounts
 
 PROVIDER_REQUIREMENTS = {
     "gmail": "Configure Google Web OAuth client and consent screen; authorize the registered callback.",
@@ -32,14 +33,25 @@ def _owner_browser(principal: Principal) -> None:
         raise GluonsError("OWNER_WEB_REQUIRED", "Continue account authorization in Gluons Web.", status=403)
 
 
+def _next_step(provider: str) -> str | None:
+    if keyed.get(provider) is None:
+        return PROVIDER_REQUIREMENTS.get(provider)
+    if keyed.enabled(provider):
+        return "Open this link in Gluons Web and paste the key there. Never paste a key into a chat."
+    return "Key connections for this provider are not switched on for this deployment yet. Its simulator stays available."
+
+
 def _session(row: ConnectionSession) -> dict[str, Any]:
     status = "expired" if row.expires_at <= utcnow() and row.consumed_at is None else row.status
-    path = f"/connect/erpnext/{row.id}" if row.provider == "erpnext" else f"/setup/{row.id}"
+    if row.provider == "erpnext" or keyed.get(row.provider):
+        path = f"/connect/{row.provider}/{row.id}"
+    else:
+        path = f"/setup/{row.id}"
     return {
         "session_id": row.id, "provider": row.provider, "status": status,
         "expires_at": row.expires_at.isoformat(), "connection_id": row.connection_id,
         "requested_capabilities": row.requested_capabilities, "requested_scopes": row.requested_scopes,
-        "next_step": row.failure_reason or PROVIDER_REQUIREMENTS.get(row.provider),
+        "next_step": row.failure_reason or _next_step(row.provider),
         "setup_url": get_settings().public_web_url.rstrip("/") + path,
     }
 
@@ -66,11 +78,11 @@ def begin_session_in_transaction(session: Any, principal: Principal, provider: s
     principal.require("connections:manage")
     if provider == "whatsapp" or provider == "whatsapp_personal":
         raise GluonsError("PERSONAL_WHATSAPP_UNSUPPORTED", "Use the official WhatsApp Business Platform onboarding.", status=422)
-    if provider not in PROVIDER_REQUIREMENTS:
+    if provider not in PROVIDER_REQUIREMENTS and keyed.get(provider) is None:
         raise GluonsError("PROVIDER_UNSUPPORTED", "This provider is not available.", status=422)
     scopes = google.scopes_for(capabilities) if provider == "gmail" else []
     erp_target = erpnext.target() if provider == "erpnext" else None
-    configured = (provider == "gmail" and google.configured()) or erp_target is not None
+    configured = (provider == "gmail" and google.configured()) or erp_target is not None or keyed.enabled(provider)
     if automation_plan_id and session.get(Plan, automation_plan_id) is None and session.get(LaunchPlan, automation_plan_id) is None:
         raise not_found("Automation plan")
     row = ConnectionSession(
@@ -95,7 +107,9 @@ def session_status(principal: Principal, session_id: str) -> dict:
         row = session.get(ConnectionSession, session_id)
         if row is None or row.initiated_by != principal.actor_id:
             raise not_found("Connection session")
-        return _erp_setup_status(session, row) if row.provider == "erpnext" else _session(row)
+        if row.provider == "erpnext":
+            return _erp_setup_status(session, row)
+        return _keyed_status(session, row) if keyed.get(row.provider) else _session(row)
 
 
 def _erp_setup_status(session: Any, row: ConnectionSession) -> dict:
@@ -107,6 +121,73 @@ def _erp_setup_status(session: Any, row: ConnectionSession) -> dict:
         result["account"] = {"display": connection.account_display, "confirmed": connection.account_confirmed_at is not None,
                              "status": connection.status}
     return result
+
+
+def _keyed_status(session: Any, row: ConnectionSession) -> dict:
+    result = {**_session(row), **keyed.KEYED[row.provider].view()}
+    connection = session.get(Connection, row.connection_id) if row.connection_id else None
+    if connection:
+        result["account"] = {"display": connection.account_display, "confirmed": connection.account_confirmed_at is not None,
+                             "status": connection.status, "environment": connection.environment, "detail": connection.status_detail}
+    return result
+
+
+def authorize_keyed(principal: Principal, session_id: str, fields: dict[str, str], *, transport: Any = None) -> dict:
+    """The owner pastes a provider key in Gluons Web. One read-only identity request checks it before it is stored."""
+    _owner_browser(principal)
+    if principal.role != Role.OWNER:
+        raise forbidden("The business owner must connect this account.")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        row = session.get(ConnectionSession, session_id, with_for_update=True)
+        provider = keyed.get(row.provider) if row is not None else None
+        if row is None or row.initiated_by != principal.actor_id or provider is None:
+            raise not_found("Connection session")
+        if row.expires_at <= utcnow() or row.consumed_at is not None or row.status != "requires_external_authorization":
+            raise GluonsError("CONNECTION_SESSION_INVALID", f"Start a new {provider.title} connection.", status=409)
+        if not keyed.enabled(row.provider):
+            raise GluonsError("CONFIGURATION_REQUIRED", _next_step(row.provider) or "", status=409)
+        values = keyed.clean(provider, fields)
+        found = keyed.identify(provider, values, tenant_id=principal.tenant_id, transport=transport)
+        if row.expires_at <= utcnow():
+            raise GluonsError("CONNECTION_SESSION_INVALID", f"Start a new {provider.title} connection.", status=409)
+        session.get(Organization, principal.tenant_id, with_for_update=True)
+        existing = session.scalar(select(Connection).where(
+            Connection.provider == row.provider, Connection.external_account_id == found.account_id,
+            Connection.disconnected_at.is_(None)).with_for_update())
+        if existing is not None:
+            raise GluonsError("CONNECTION_ALREADY_EXISTS", f"This {provider.title} account is already connected. Disconnect it "
+                              "before connecting it again.", status=409)
+        scopes = found.scopes if found.scopes is not None else accounts.simulator_scopes(row.provider)
+        now = utcnow()
+        connection = Connection(
+            id=new_id("con"), tenant_id=principal.tenant_id, provider=row.provider, environment=found.environment,
+            external_account_id=found.account_id, account_display=found.display, created_by=principal.actor_id,
+            credential_ref=vault.store(session, principal.tenant_id, row.provider, found.credentials),
+            granted_scopes=scopes, last_checked_at=now, status="connected",
+            metadata_json={**found.metadata, "connected_with": "owner_key",
+                           "scopes_source": "provider" if found.scopes is not None else "declared"},
+            status_detail=f"{found.detail} Confirm this account before using it.",
+        )
+        session.add(connection)
+        row.consumed_at = now
+        row.connection_id = connection.id
+        row.status = "authorized"
+        session.flush()
+        audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.authorized",
+                     actor=principal, resource_type="connection", resource_id=connection.id,
+                     data={"provider": row.provider, "environment": found.environment, "method": "owner_key"})
+        return _keyed_status(session, row)
+
+
+def reidentify(session: Any, tenant_id: str, row: Connection, *, transport: Any = None) -> None:
+    """Re-read a key connection's identity with its stored key. A changed account is a mismatch."""
+    provider = keyed.KEYED[row.provider]
+    credential = get_credential(session, tenant_id, row)
+    values = {f.name: str(credential.get(f.name) or row.metadata_json.get(f.name) or "") for f in provider.fields}
+    values = {name: value for name, value in values.items() if value}
+    found = keyed.identify(provider, values, tenant_id=tenant_id, transport=transport)
+    if found.account_id != row.external_account_id or found.environment != row.environment:
+        raise GluonsError("PROVIDER_IDENTITY_MISMATCH", f"The {provider.title} account behind this key changed. Reconnect.", status=409)
 
 
 def authorize_erpnext(principal: Principal, session_id: str, *, api_key: str, api_secret: str) -> dict:
@@ -296,9 +377,13 @@ def verify_connection(principal: Principal, connection_id: str) -> dict:
         row = session.get(Connection, connection_id, with_for_update=True)
         if row is None:
             raise not_found("Connection")
-        if row.provider not in {"gmail", "erpnext"}:
+        if row.provider not in {"gmail", "erpnext"} and not (keyed.get(row.provider) and row.environment != "simulator"):
             raise GluonsError("VERIFICATION_UNAVAILABLE", "This provider requires a real provider-specific verification test.", status=409)
         try:
+            if keyed.get(row.provider):
+                reidentify(session, principal.tenant_id, row)
+                row.last_checked_at = utcnow()
+                return _connection(row)
             credential = get_credential(session, principal.tenant_id, row)
             if row.provider == "erpnext":
                 expected_site = (row.metadata_json.get("base_url"), row.environment)
@@ -309,7 +394,8 @@ def verify_connection(principal: Principal, connection_id: str) -> dict:
             row.last_checked_at = utcnow()
         except (GluonsError, httpx.HTTPError) as exc:
             failure = exc if isinstance(exc, GluonsError) else GluonsError("EXTERNAL_UNAVAILABLE", "Google is unavailable.", status=502)
-            if failure.code in ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_IDENTITY_UNVERIFIED"):
+            if failure.code in ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_IDENTITY_UNVERIFIED",
+                                "PROVIDER_CREDENTIALS_INVALID"):
                 row.status = "needs_reauth"
             row.status_detail = failure.message
         result = _connection(row)
@@ -324,8 +410,8 @@ def confirm_account(principal: Principal, connection_id: str) -> dict:
         row = session.get(Connection, connection_id, with_for_update=True)
         if row is None:
             raise not_found("Connection")
-        if row.provider == "erpnext" and principal.role != Role.OWNER:
-            raise forbidden("The business owner must confirm the ERPNext account.")
+        if (row.provider == "erpnext" or (keyed.get(row.provider) and row.environment != "simulator")) and principal.role != Role.OWNER:
+            raise forbidden("The business owner must confirm this account.")
         if row.status != "connected":
             raise GluonsError("CONNECTION_REQUIRED", "Verify the provider connection first.", status=409)
         row.account_confirmed_at = utcnow()
@@ -366,6 +452,9 @@ def disconnect(principal: Principal, connection_id: str) -> dict:
             subscription.status = "disabled"
         audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.disconnected", actor=principal, resource_type="connection", resource_id=row.id, data={"affected_automations": affected})
     revocation = "not_supported"
+    if provider and keyed.get(provider) and credential and not credential.get("simulator"):
+        # Gluons has forgotten the key; only the owner can revoke it at the provider.
+        revocation = f"revoke_the_key_in: {keyed.KEYED[provider].revoke_where}"
     if provider == "gmail" and credential:
         try:
             google.revoke(credential)

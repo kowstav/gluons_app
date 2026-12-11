@@ -34,7 +34,7 @@ from gluons import (
 from gluons.actions import ConnectorContext, ProviderError
 from gluons.commerce import service as commerce_service
 from gluons.config import get_settings
-from gluons.connections import gmail_sync, google
+from gluons.connections import gmail_sync, google, keyed
 from gluons.connections import health as connection_health
 from gluons.connections import service as connection_service
 from gluons.connectors import erpnext as erp_connector
@@ -470,7 +470,8 @@ def test_connectors_and_commerce_error_attribution_and_mcp_schema(world: World, 
     tools = {t.name: t for t in anyio.run(create_server().list_tools)}
     for tool_name in ("connect_service", "connection_begin"):
         provider_schema = tools[tool_name].input_schema["properties"]["provider"]
-        assert set(provider_schema["enum"]) == {"gmail", "whatsapp_business", "shopify", "elevenlabs", "erpnext"}
+        # Native providers plus the owner key connections (ADR-058); each must be one a connection session accepts.
+        assert set(provider_schema["enum"]) == set(connection_service.PROVIDER_REQUIREMENTS) | set(keyed.KEYED)
 
     # Clean up system_tx usage of deleted org test state is handled by per-test worlds
     with public_tx():

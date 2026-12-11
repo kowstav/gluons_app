@@ -191,7 +191,9 @@ def receive(provider: str, endpoint_id: str, raw: bytes, headers: dict[str, str]
         if connection is None or connection.status != "connected" or connection.disconnected_at is not None:
             raise GluonsError("WEBHOOK_ENDPOINT_INACTIVE", "The account for this webhook is disconnected.", status=410)
         secret = vault.read(session, tenant_id, endpoint.secret_ref)["secret"]
-        connection_id, environment, account_id = connection.id, connection.environment, connection.external_account_id
+        connection_id, environment = connection.id, connection.environment
+        # A key connection that cannot read the account id webhooks carry records None here (ADR-058).
+        account_id = connection.metadata_json.get("webhook_account_id", connection.external_account_id)
     try:
         webhooks.verify(spec.scheme, raw, headers, secret, time.time() if now is None else now)
     except webhooks.SignatureInvalid as exc:
@@ -213,7 +215,7 @@ def receive(provider: str, endpoint_id: str, raw: bytes, headers: dict[str, str]
         raise GluonsError("WEBHOOK_PAYLOAD_INVALID", "The webhook event identifier is invalid.", status=400)
     external_id = external_id or f"sha256:{digest}"
     claimed_account = spec.account_id(payload, headers)
-    if claimed_account and environment != "simulator" and claimed_account != account_id:
+    if claimed_account and environment != "simulator" and account_id is not None and claimed_account != account_id:
         raise GluonsError("WEBHOOK_ACCOUNT_MISMATCH", "This event belongs to a different provider account.", status=409)
     summary = spec.summarize(event_type, payload)
     with tenant_tx(tenant_id) as session:

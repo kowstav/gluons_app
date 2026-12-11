@@ -14,6 +14,7 @@ import { Feed, Insights, Live } from "./workspace";
 import { Discover } from "./discover";
 import { Blueprint, BlueprintList, BlueprintSetup } from "./blueprint";
 import { ProviderDetail, Providers } from "./providers";
+import { KEYED_PROVIDERS, KeyConnectHandoff, KeyConnectStart } from "./key-connect";
 import { AnomalyPanel, AssistedSetup, BusinessLaunch, ChannelOperations, ChannelRecords, ConnectionNotice, DataRights, NativeAssistant, ProviderConnect, ShopifyClaim, TrialEvidence } from "./operations";
 
 const primaryNav = [["/", "Feed", "bell"], ["/live", "Live", "pulse"], ["/insights", "Insights", "chart"]] as const;
@@ -73,6 +74,13 @@ export default function Console() {
   if (pathname === "/connect/erpnext") return <ErpnextSetupStart organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
   const erpSetup = /^\/connect\/erpnext\/(cns_[a-f0-9]{24})$/.exec(pathname)?.[1];
   if (erpSetup) return <ErpnextHandoff key={`${erpSetup}:${session.active_organization_id}`} id={erpSetup} organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
+  const keyedStart = /^\/connect\/([a-z_]{2,40})$/.exec(pathname)?.[1];
+  if (keyedStart && KEYED_PROVIDERS.has(keyedStart)) return <KeyConnectStart key={`${keyedStart}:${session.active_organization_id}`} provider={keyedStart}
+    organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;
+  const keyedSetup = /^\/connect\/([a-z_]{2,40})\/(cns_[a-f0-9]{24})$/.exec(pathname);
+  if (keyedSetup && KEYED_PROVIDERS.has(keyedSetup[1])) return <KeyConnectHandoff key={`${keyedSetup[2]}:${session.active_organization_id}`}
+    provider={keyedSetup[1]} id={keyedSetup[2]} organizationId={session.active_organization_id} organizationName={org?.name || ""}
+    canAuthorize={org?.role === "owner"} />;
   const gmailConnection = /^\/connect\/gmail\/(set_[a-f0-9]{24})$/.exec(pathname)?.[1];
   if (gmailConnection) return <GmailSetup key={`${gmailConnection}:${session.active_organization_id}`} id={gmailConnection}
     organizationId={session.active_organization_id} organizationName={org?.name || ""} canAuthorize={org?.role === "owner"} />;

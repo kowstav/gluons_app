@@ -11,7 +11,7 @@ from gluons.api.deps import PrincipalDep, current_principal, current_session
 from gluons.authz import Principal
 from gluons.config import get_settings
 from gluons.connections import google_return, service
-from gluons.core import GluonsError, not_found
+from gluons.core import GluonsError, not_found, validation_failed
 
 router = APIRouter(prefix="/v1", tags=["connections"])
 
@@ -26,6 +26,12 @@ class ErpnextCredentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     api_key: SecretStr = Field(min_length=8, max_length=128)
     api_secret: SecretStr = Field(min_length=8, max_length=128)
+
+
+class KeyCredentials(BaseModel):
+    """Values for a provider key connection; field names are checked against the provider's own list."""
+    model_config = ConfigDict(extra="forbid")
+    fields: dict[str, SecretStr] = Field(min_length=1, max_length=4)
 
 
 @router.post("/connections/sessions", status_code=201)
@@ -49,6 +55,14 @@ def authorize(session_id: str, principal: PrincipalDep) -> dict:
 def authorize_erpnext(session_id: str, body: ErpnextCredentials, principal: PrincipalDep) -> dict:
     return service.authorize_erpnext(principal, session_id, api_key=body.api_key.get_secret_value(),
                                      api_secret=body.api_secret.get_secret_value())
+
+
+@router.post("/connections/sessions/{session_id}/credentials")
+def authorize_keyed(session_id: str, body: KeyCredentials, principal: PrincipalDep) -> dict:
+    values = {name: value.get_secret_value() for name, value in body.fields.items()}
+    if any(len(name) > 40 or len(value) > 4096 for name, value in values.items()):
+        raise validation_failed("A credential field is too long.")
+    return service.authorize_keyed(principal, session_id, values)
 
 
 @router.get("/oauth/gmail/callback")
