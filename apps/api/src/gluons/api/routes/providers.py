@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from gluons import provider_webhooks
 from gluons.api.deps import PrincipalDep
 from gluons.providers import accounts, catalog, webhooks
+from gluons.setup_guidance import SETUP_AREAS
 
 router = APIRouter(prefix="/v1/providers", tags=["providers"])
 
@@ -38,7 +39,9 @@ def list_providers(principal: PrincipalDep) -> dict[str, Any]:
         spec = webhooks.get(info.id)
         entries.append({**info.view(), "webhook_ingress": spec is not None,
                         "webhook_secret_source": spec.secret_source if spec else None})
-    return {"providers": entries}
+    areas = [{"id": area, "label": label, "description": description}
+             for area, (label, description) in SETUP_AREAS.items()]
+    return {"providers": entries, "areas": areas}
 
 
 @router.post("/{provider}/simulator-connection", status_code=201)

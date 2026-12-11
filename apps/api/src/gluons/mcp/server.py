@@ -175,6 +175,15 @@ def create_server() -> MCPServer:
         return _call(lambda p: discovery_sessions.answer(p, discovery_session_id, question_id=question_id, value=answer,
                                                          expected_version=expected_version, acknowledge=acknowledge))
 
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    def revise_business_discovery_answer(discovery_session_id: Id, question_id: Id, expected_version: Version) -> dict[str, Any]:
+        """Reopen an earlier answer the owner wants to change. It and every later answer are asked again in order.
+
+        Use only when the owner asks to change an answer. Then ask the returned question exactly as given.
+        """
+        return _call(lambda p: discovery_sessions.revise(p, discovery_session_id, question_id=question_id,
+                                                         expected_version=expected_version))
+
     @server.tool(annotations={"readOnlyHint": True})
     def get_business_discovery_state(discovery_session_id: Id | None = None) -> dict[str, Any]:
         """Return the current discovery question and progress. Without an id, the owner's latest open discovery."""

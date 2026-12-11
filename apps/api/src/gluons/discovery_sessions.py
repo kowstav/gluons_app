@@ -265,6 +265,47 @@ def start(principal: Principal, *, archetype_id: str | None = None) -> dict[str,
         return render(session, principal, row)
 
 
+def revise(principal: Principal, discovery_id: str, *, question_id: str, expected_version: int) -> dict[str, Any]:
+    """Reopens one earlier answer. It and every later answer are cleared and asked again in the server's order.
+
+    Answers are never edited in place, so later questions, callouts and recommendations always follow
+    from the answers actually kept.
+    """
+    _owner(principal, "launch:write")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        row = _load(session, principal, discovery_id, lock=True)
+        if _expired(row):
+            raise conflict("This discovery expired. Start a new one.")
+        if row.status not in OPEN:
+            raise conflict("The launch plan was already created. Start a new discovery to change these answers.")
+        check_version(row.version, expected_version)
+        index = next((i for i, item in enumerate(row.answers_json) if item["question_id"] == question_id), None)
+        if index is None:
+            raise validation_failed("That question has no saved answer to change.", question_id=question_id)
+        if row.answers_json[index].get("prefilled"):
+            raise conflict("This answer came from the business type you chose. Start a new discovery to choose another.")
+        discovery = get_chains().discovery
+        removed = row.answers_json[index:]
+        kept = row.answers_json[:index]
+        kept_keys = {(item["chain_id"], item["question_id"]) for item in kept}
+        row.answers_json = kept
+        row.warnings_acknowledged_json = [item for item in row.warnings_acknowledged_json
+                                          if (item["chain_id"], item["question_id"]) in kept_keys]
+        if any(item["chain_id"] == discovery.chain_id for item in removed):
+            # Profile answers changed, so the ranking and the chosen business type are worked out again.
+            row.recommended_archetypes_json = {}
+            row.stage, row.archetype_id = "discovery", None
+            row.chain_id, row.chain_version = discovery.chain_id, discovery.version
+        row.status, row.current_question_id = "in_progress", None
+        _advance(row)
+        row.version += 1
+        row.updated_at = utcnow()
+        audit.record(session, tenant_id=principal.tenant_id, category="launch", event_type="discovery.revised", actor=principal,
+                     resource_type="discovery_session", resource_id=row.id,
+                     data={"question_id": question_id, "answers_cleared": len(removed)})
+        return render(session, principal, row)
+
+
 def get_state(principal: Principal, discovery_id: str) -> dict[str, Any]:
     _owner(principal, "plans:read")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
