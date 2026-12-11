@@ -86,16 +86,31 @@ def inject_fault(provider_id: str, tenant_id: str, method: str, path_pattern: st
 
 
 def authorized(request: httpx.Request) -> bool:
-    for name in ("authorization", "x-api-key", "x-authorization", "cj-access-token", "shippo-auth-token", "apikey"):
+    for name in ("authorization", "x-api-key", "x-authorization", "cj-access-token", "shippo-auth-token", "apikey",
+                 "x-tts-access-token"):
         value = request.headers.get(name, "")
         if value.lower().startswith("basic "):
             try:
                 value = base64.b64decode(value[6:]).decode()
             except ValueError:
                 continue
+        elif value.lower().startswith("ghost "):
+            # Ghost sends a signed JWT; the simulator credential is its key id. The simulator
+            # itself checks the signature.
+            value = _jwt_key_id(value[6:])
         if SIM_PREFIX in value:
             return True
     return False
+
+
+def _jwt_key_id(token: str) -> str:
+    try:
+        segment = token.split(".")[0]
+        header = json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)))
+    except (ValueError, IndexError):
+        return ""
+    kid = header.get("kid") if isinstance(header, dict) else None
+    return kid if isinstance(kid, str) else ""
 
 
 def transport(provider_id: str, tenant_id: str) -> httpx.MockTransport:

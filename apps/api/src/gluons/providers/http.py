@@ -139,12 +139,19 @@ class ProviderAPI:
         json: Any = None,
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
+        content: bytes | None = None,
         idempotency_key: str | None = None,
         headers: dict[str, str] | None = None,
         read_only: bool = False,
         allow_404: bool = False,
     ) -> Any:
-        """Returns parsed JSON (or None for 204 and allowed 404s). Raises a classified ProviderError."""
+        """Returns parsed JSON (or None for 204 and allowed 404s). Raises a classified ProviderError.
+
+        `content` sends exact bytes, for providers that sign the body (TikTok Shop); the caller sets its
+        content type and must not also pass `json` or `data`.
+        """
+        if content is not None and (json is not None or data is not None):
+            raise ValueError("content cannot be combined with json or data")
         method = method.upper()
         url = self.base_url(ctx.environment) + check_path(path)
         request_headers = {"Accept-Encoding": "identity", **dict(self.static_headers), **self.headers(ctx.credentials()),
@@ -154,8 +161,8 @@ class ProviderAPI:
         writes = method not in SAFE_METHODS and not read_only
         client = self.client(ctx)
         try:
-            response = client.request(method, url, json=json, params=params, data=data, headers=request_headers,
-                                      read_only=read_only)
+            response = client.request(method, url, json=json, params=params, data=data, content=content,
+                                      headers=request_headers, read_only=read_only)
         except httpx.ConnectError as exc:
             raise ProviderError("retryable", f"{self.provider} could not be reached.") from exc
         except httpx.TimeoutException as exc:
