@@ -1,5 +1,26 @@
 # Architecture decisions
 
+## ADR-056 Signed webhooks for CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop
+
+The connectors from ADR-054 now have webhook contracts on the same ingress as ADR-046's. Each delivery's signature is checked against the raw body before parsing. The event id, type and account come from signed content only, and the stored summary keeps ids, statuses and amounts, never names, emails or addresses. Every contract has a provider-shaped sample, so each can be exercised against a simulator connection.
+
+A new secret source, `connection`, covers providers that sign with a key the connected account already holds. CJdropshipping signs with the account's openId from its access-token response, and TikTok Shop signs with the app key and secret. The owner pastes nothing. When the endpoint is created, Gluons copies the key from the connection's vault entry into the endpoint's own entry, so a rotated key needs a new endpoint. A connection without the key gets `CONFIGURATION_REQUIRED`, never a guessed secret.
+
+- CJdropshipping signs with `sign`, the base64 HMAC-SHA256 of the raw body keyed by the openId. This is official and replaces the earlier "unconfirmed" entry. The event type is `type.messageType` in lower case, and the id is `messageId`. CJ does not resend failed deliveries and may deliver out of order, so missed changes come from reading CJ's orders.
+- beehiiv delivers through Svix. The owner pastes the endpoint's secret, with or without `whsec_`, because beehiiv's docs do not show its format. The event id is `uid`.
+- Ghost does not send the event name. Gluons reads it from the body: an added, deleted, published, unpublished, scheduled or unscheduled change, otherwise edited, and `site.changed` when no resource is present. The event id is the body hash. Gluons issues the secret, and the owner sets it on each Ghost webhook. The signature scheme still rests on Ghost's code and forum, because Ghost's docs do not describe it.
+- Etsy uses Standard Webhooks with a `whsec_` secret that the owner pastes from their own app's Webhook portal. The Etsy connection holds that app's keystring. The event id is the signed `webhook-id`, which Etsy calls the call's id "even on retries". Order events carry the receipt only inside `resource_url`.
+- TikTok Shop's numeric event types are named, and unknown ones are kept as `type_<n>`. Nothing time-bound is signed, so replays are caught only by the unique notification id. The rule still comes from a third-party description of TikTok's spec and must be confirmed in Partner Center.
+
+Etsy and TikTok Shop name the shop in every delivery, and one app secret can sign deliveries for several shops. A delivery whose shop differs from the connection's account id is therefore refused as `WEBHOOK_ACCOUNT_MISMATCH`. The production connection flows that ADR-050 still needs must record the shop id as the account id. Simulator connections skip this check, as before. Gluons-issued and simulator secrets now take the shape each scheme verifies: `whsec_` for Svix and Standard Webhooks, and a key pair for TikTok Shop.
+
+Lemon Squeezy stops taking payments on March 31, 2027 (ADR-052), and three skills still listed it:
+- `digital_product_mor_and_license_ops` now reads orders and refunds from Paddle, Stripe or Razorpay. Its planned licence operation names `owner_licence_system`, because Gluons has no other licence-key connector. The operation stays `not_executed`.
+- The course and export-compliance skills drop it from their payment providers.
+- Archetype risks and discovery messages now recommend Paddle.
+
+The labelled "(closing)" discovery choice, the webhook scheme and the spec remain for sellers already on Lemon Squeezy until it shuts down.
+
 ## ADR-055 Subscription changes, settlement reconciliation, reschedules, profile consent and the Amazon stock simulator
 
 These actions extend connectors from ADR-052 and add one simulator-only connector. Like the others, they run only on offline simulators until each provider's owner connection flow exists (ADR-050).

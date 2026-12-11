@@ -2,6 +2,21 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Webhooks for CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop, and the Lemon Squeezy clean-up (2026-12-11)
+
+Claude, `claude/business-engine` at `b374f7a`: webhook contracts, the CJdropshipping scheme and the `connection` secret source (`3fc0882`), and no Lemon Squeezy recommendations in skills, archetypes or discovery messages (`b374f7a`). Deliveries are built from each contract's sample or by hand and signed with the documented scheme. They prove Gluons' verification and handling, not that a provider sent anything. No provider account, key, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1491 passed**, 0 failed, 0 skipped |
+| `test_provider_webhooks_tier3.py`: issued secrets match each scheme. Simulated CJ order and stock, beehiiv subscription, Ghost post and member, Etsy order and inventory, and TikTok order deliveries are verified, named, summarised without emails or addresses, and deduplicated. All ten Ghost event names are read from the body. Tampered and unsigned deliveries are refused for all five providers. CJ is keyed by the stored openId, and a connection without it is refused. TikTok uses the shop's app keys, refuses another shop and keeps unknown types as `type_<n>`. Etsy refuses a malformed secret, uses the signed `webhook-id` and refuses another shop. beehiiv uses the signed `uid`. | 29 passed (signed deliveries through the real ingress) |
+| `test_provider_transport.py`: CJdropshipping's `sign` header built from CJ's published formula verifies and matches the simulator signer; a changed body or wrong key is refused | 90 passed (all schemes) |
+| `test_expert_skills.py`, `test_archetype_catalog.py`, `test_discovery_sessions.py`, `test_recommender.py` after the Lemon Squeezy removal | 95 passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
+The first full run had 2 failures: the transport test builds each scheme's expected signature by hand and had no CJdropshipping case yet. The case was added and the suite was rerun on a fresh cluster.
+
 ## Subscriptions, settlements, reschedules, Klaviyo profiles and the Amazon stock simulator (2026-12-11)
 
 Claude, `claude/business-engine` at `e2aa1ca`: Paddle subscription pause, cancel and scheduled-change removal (`56889a2`), Razorpay settlement reconciliation (`25c6a1c`), Cal.com reschedule (`905b68a`), Klaviyo profile updates and email unsubscribes (`c0aceef`), and a simulator-only Amazon listing quantity connector (`e2aa1ca`). Every test uses the offline simulators; no provider account, key, AWS resource or network call was involved. The Amazon connector refuses every other environment by design.
