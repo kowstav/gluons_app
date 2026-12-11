@@ -2,6 +2,22 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Subscriptions, settlements, reschedules, Klaviyo profiles and the Amazon stock simulator (2026-12-11)
+
+Claude, `claude/business-engine` at `e2aa1ca`: Paddle subscription pause, cancel and scheduled-change removal (`56889a2`), Razorpay settlement reconciliation (`25c6a1c`), Cal.com reschedule (`905b68a`), Klaviyo profile updates and email unsubscribes (`c0aceef`), and a simulator-only Amazon listing quantity connector (`e2aa1ca`). Every test uses the offline simulators; no provider account, key, AWS resource or network call was involved. The Amazon connector refuses every other environment by design.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1460 passed**, 0 failed, 0 skipped |
+| `test_paddle_subscriptions.py`: scheduled pause then withdrawn, immediate pause with a resume date, scheduled cancel taking effect at billing, paused subscription cancels only immediately, refusals near billing, on top of a scheduled change and for the wrong change to remove, resume date before the pause, shadow, lost pause response read back and not resent, scopes | 9 passed (offline simulator) |
+| `test_razorpay_settlements.py`: a day of payments and a refund reconciled to the paisa without approval or writes, month and quiet-day reads, a short settlement reported as `unexplained_difference`, settled figures that move between reads stop for review, shadow labels the report unverified, invalid and future periods refused | 6 passed (offline simulator) |
+| `test_calcom_reschedule.py`: new booking linked to the cancelled original with attendee emails kept out of the receipt, pending stays pending, moved and cancelled bookings refused before sending, taken slot moves nothing, shadow, lost response followed to the new booking without a second move | 6 passed (offline simulator) |
+| `test_klaviyo_profiles.py`: profile created then updated by email without touching consent, consent-like properties and fields refused, conflicting external id fails, lost profile response resent to the same profile, unsubscribe pending until Klaviyo's job runs and no email in any URL, already unsubscribed sends nothing, mismatched email refused, shadow | 8 passed (offline simulator) |
+| `test_amazon_sp_api_connector.py`: catalog offers the simulator only, production and sandbox refused before any request, quantity-only merge keeps lead time, offer and title, quantity 0 pauses, sold-since-approval and Amazon-fulfilled listings refused, readback waits for an accepted change, other attribute edits are a mismatch, lost response found by reading, lost response during processing resends the same quantity, unchanged quantity sends nothing, shadow, simulator refuses merge outside stock and offer and answers validation previews | 13 passed (offline simulator) |
+| Updated pins: Paddle and Klaviyo simulator scopes, Amazon catalog availability | passed in the suite |
+| Ruff (`apps/api`) | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
 ## CJdropshipping and Tier 3 connectors: CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop (2026-12-11)
 
 Claude, `claude/business-engine` at `95d2376`: CJdropshipping order and balance payment (`def9155`), Etsy and TikTok Shop quantity-only stock updates (`e9aba1c`), beehiiv and Ghost draft and publish (`95d2376`). Every connector test uses the offline simulators; tests that check the request Gluons would send to a production host use labelled provider doubles. No provider account, key or network call was involved. TikTok Shop's signing rule and shapes come from a third-party spec, so its simulator proves Gluons follows that description, not TikTok's.
