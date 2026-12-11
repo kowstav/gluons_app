@@ -1,4 +1,4 @@
-"""Cal.com bookings: book an approved slot on one event type, or cancel one booking.
+"""Cal.com bookings: book an approved slot on one event type, move one booking, or cancel one.
 
 Cal.com API v2 needs a `cal-api-version` header per endpoint; a missing or unknown value silently
 falls back to an older contract, so every call names the version its shapes were checked against.
@@ -10,10 +10,16 @@ lookup after a lost response lists that event type's bookings around the approve
 the earlier attempt without booking again. The lookup never puts the attendee's email in a URL.
 
 A booking emails the attendee and holds a host's time; it is not a payment or a confirmed meeting.
-Readback reports `pending` when the event type needs the host to confirm. Real Cal.com accounts
-cannot be connected yet, so these actions run only against the offline simulator below. Facts
-checked 2026-12-11 against cal.com/docs/api-reference/v2 (introduction, create, get, list and cancel
-booking, get event type).
+Readback reports `pending` when the event type needs the host to confirm.
+
+Rescheduling makes a new booking with a new uid and cancels the old one, which then points at the
+new one. Only accepted and pending bookings move, and Gluons also refuses when the booking no longer
+starts at the time the owner saw, so an approval cannot move a booking someone else already moved.
+A lookup after a lost response follows the old booking to its replacement instead of moving again.
+
+Real Cal.com accounts cannot be connected yet, so these actions run only against the offline
+simulator below. Facts checked 2026-12-11 against cal.com/docs/api-reference/v2 (introduction,
+create, get, list, reschedule and cancel booking, get event type).
 """
 from __future__ import annotations
 
@@ -43,7 +49,8 @@ from gluons.providers.http import ProviderAPI
 PROVIDER = "calcom"
 BOOK = "calcom.booking.create"
 CANCEL = "calcom.booking.cancel"
-BOOKINGS_VERSION = "2026-02-25"  # create, get and cancel booking
+RESCHEDULE = "calcom.booking.reschedule"
+BOOKINGS_VERSION = "2026-02-25"  # create, get, reschedule and cancel booking
 LIST_VERSION = "2026-05-01"  # list bookings
 EVENT_TYPES_VERSION = "2026-06-12"  # get event type
 CALCOM = ProviderAPI(PROVIDER, production="https://api.cal.com", sandbox="https://api.cal.com")
@@ -263,6 +270,106 @@ class CancelConnector(_CalcomConnector):
             "uid": booking.get("uid"), "status": booking.get("status"), "start": booking.get("start")})
 
 
+class RescheduleBooking(BaseModel):
+    """Move one booking to an approved new start, if it still starts when the owner saw it."""
+
+    model_config = ConfigDict(extra="forbid")
+    booking_uid: str = Field(pattern=_UID.pattern)
+    current_start: str = Field(description="The start the owner saw, with an offset")
+    new_start: str = Field(description="The approved new start, with an offset, on a whole minute")
+    reason: str = Field(min_length=3, max_length=500, pattern=r"^[^\r\n]*\S[^\r\n]*$", description="The attendee sees this")
+
+    @field_validator("current_start", "new_start")
+    @classmethod
+    def utc_minute(cls, value: str) -> str:
+        return Booking.utc_minute(value)
+
+
+def _attendees(booking: dict[str, Any]) -> str:
+    """A hash of the attendee emails, so a receipt can compare them without holding them."""
+    emails = sorted(str(row.get("email", "")).lower() for row in booking.get("attendees") or [] if isinstance(row, dict))
+    return sha256_hex("\n".join(emails))[:32]
+
+
+def _event_type(booking: dict[str, Any]) -> Any:
+    return (booking.get("eventType") or {}).get("id", booking.get("eventTypeId"))
+
+
+class RescheduleConnector(_CalcomConnector):
+    def _check(self, ctx: ConnectorContext, payload: RescheduleBooking) -> dict[str, Any]:
+        booking = _read_booking(ctx, payload.booking_uid)
+        if not booking:
+            raise ProviderError("permanent", "Cal.com has no such booking on this account.")
+        problems = []
+        if booking.get("status") not in _ACTIVE:
+            problems.append("booking_not_active")
+        start = _parse(booking.get("start"))
+        if start != _parse(payload.current_start):
+            problems.append("booking_moved_since_approval")
+        if start is None or start <= utcnow():
+            problems.append("booking_already_started")
+        if (_parse(payload.new_start) or utcnow()) <= utcnow():
+            problems.append("new_start_in_past")
+        if _parse(payload.new_start) == start:
+            problems.append("same_start")
+        return {"status": booking.get("status"), "start": booking.get("start"), "event_type": _event_type(booking),
+                "attendees": _attendees(booking), "problems": problems}
+
+    def prepare(self, ctx: ConnectorContext, payload: RescheduleBooking) -> dict:
+        check = self._check(ctx, payload)
+        return {"would_move": payload.booking_uid, "from": check["start"], "to": payload.new_start,
+                "booking": {key: check[key] for key in ("status", "start", "problems")},
+                "notice": "Cal.com emails the attendee the new time and cancels the old booking. A pending booking stays pending."}
+
+    def execute(self, ctx: ConnectorContext, payload: RescheduleBooking, idempotency_key: str) -> ProviderResult:
+        check = self._check(ctx, payload)
+        if check["problems"]:
+            raise ProviderError("permanent", "Cal.com reschedule refused before sending: " + ", ".join(check["problems"]) + ".")
+        moved = _booking_data(_call(ctx, "POST", f"/v2/bookings/{payload.booking_uid}/reschedule", BOOKINGS_VERSION,
+                                    json={"start": payload.new_start, "reschedulingReason": payload.reason})) or {}
+        return self._result(moved, payload, check)
+
+    def _result(self, moved: dict[str, Any], payload: RescheduleBooking, check: dict[str, Any], *,
+                recovered: bool = False) -> ProviderResult:
+        uid = str(moved.get("uid", ""))
+        if not _UID.fullmatch(uid) or uid == payload.booking_uid:
+            raise ProviderError("ambiguous", "Cal.com did not confirm the new booking.")
+        receipt = {"from_uid": payload.booking_uid, "status": moved.get("status"), "start": moved.get("start"),
+                   "end": moved.get("end"), "event_type": check["event_type"], "attendees": check["attendees"]}
+        if recovered:
+            receipt["recovered_by_lookup"] = True
+        return ProviderResult(uid, receipt)
+
+    def lookup(self, ctx: ConnectorContext, payload: RescheduleBooking, idempotency_key: str) -> ProviderResult | None:
+        original = _read_booking(ctx, payload.booking_uid)
+        if not original:
+            raise ProviderError("ambiguous", "The booking can no longer be read. Check it in Cal.com before trying again.")
+        if original.get("status") in _ACTIVE and _parse(original.get("start")) == _parse(payload.current_start):
+            return None  # Nothing moved; sending again is safe.
+        successor = original.get("rescheduledToUid")
+        moved = _read_booking(ctx, successor) if isinstance(successor, str) and _UID.fullmatch(successor) else None
+        if moved and _parse(moved.get("start")) == _parse(payload.new_start):
+            return self._result(moved, payload, {"event_type": _event_type(original), "attendees": _attendees(original)},
+                                recovered=True)
+        raise ProviderError("ambiguous", "The booking changed in another way. Check it in Cal.com before trying again.")
+
+    def verify(self, ctx: ConnectorContext, payload: RescheduleBooking, result: ProviderResult) -> Readback:
+        moved = _read_booking(ctx, result.provider_object_id or "")
+        if not moved:
+            return Readback(found=False, matches=False, mismatches=("new booking not found",))
+        expected = {"start": _parse(moved.get("start")) == _parse(payload.new_start),
+                    "rescheduled_from": moved.get("rescheduledFromUid") == payload.booking_uid,
+                    "event_type": _event_type(moved) == result.receipt.get("event_type"),
+                    "attendees": _attendees(moved) == result.receipt.get("attendees"),
+                    "status": moved.get("status") in _ACTIVE}
+        original = _read_booking(ctx, payload.booking_uid) or {}
+        expected["original_cancelled"] = original.get("status") == "cancelled"
+        mismatches = tuple(name for name, ok in expected.items() if not ok)
+        return Readback(found=True, matches=not mismatches, mismatches=mismatches, record={
+            "uid": moved.get("uid"), "from_uid": payload.booking_uid, "status": moved.get("status"), "start": moved.get("start"),
+            "end": moved.get("end"), "host_confirmed": moved.get("status") == "accepted"})
+
+
 register_action(ActionSpec(
     name=BOOK, permission="create_booking", risk_tier="R2", capability="bookings", input_model=Booking,
     description="Book one approved slot on a Cal.com event type for one attendee",
@@ -275,17 +382,26 @@ register_action(ActionSpec(
     required_scopes={PROVIDER: ("BOOKING_READ", "BOOKING_WRITE")}, irreversible=True,
     resources=lambda payload: {"booking": payload.booking_uid}))
 register_connector(PROVIDER, CANCEL, CancelConnector())
+register_action(ActionSpec(
+    name=RESCHEDULE, permission="reschedule_booking", risk_tier="R2", capability="bookings", input_model=RescheduleBooking,
+    description="Move one upcoming Cal.com booking to an approved new start, with a reason the attendee sees",
+    required_scopes={PROVIDER: ("BOOKING_READ", "BOOKING_WRITE")}, irreversible=False,
+    resources=lambda payload: {"booking": payload.booking_uid}))
+register_connector(PROVIDER, RESCHEDULE, RescheduleConnector())
 
 
 # ---------------------------------------------------------------------------------------------
 # Offline simulator. It answers the paths above with Cal.com's `status`/`data` envelope and cursor
 # pagination, enforces the API version each path was checked against, the documented metadata
-# limits and one booking per slot. Error codes it invents where Cal.com documents none start with
-# `simulator_`. Every uid carries `sim`.
+# limits and one booking per slot. A reschedule copies the booking to a new uid, links the two with
+# `rescheduledFromUid` and `rescheduledToUid`, and cancels the old one; cancelled, rejected and
+# awaiting-host bookings are refused, as Cal.com documents. Error codes it invents where Cal.com
+# documents none start with `simulator_`. Every uid carries `sim`.
 # ---------------------------------------------------------------------------------------------
 
 _VERSIONS = {("POST", "create"): BOOKINGS_VERSION, ("GET", "one"): BOOKINGS_VERSION, ("POST", "cancel"): BOOKINGS_VERSION,
-             ("GET", "list"): LIST_VERSION, ("GET", "event_type"): EVENT_TYPES_VERSION}
+             ("POST", "reschedule"): BOOKINGS_VERSION, ("GET", "list"): LIST_VERSION,
+             ("GET", "event_type"): EVENT_TYPES_VERSION}
 
 
 def _error(status: int, code: str) -> httpx.Response:
@@ -319,6 +435,8 @@ class CalcomSimulator:
             return _error(404, "simulator_not_found")
         if kind == "one":
             return _ok(booking)
+        if kind == "reschedule":
+            return self._reschedule(booking, simulator.body(request), state)
         if booking["status"] == "cancelled":
             return _error(400, "simulator_already_cancelled")
         booking.update(status="cancelled", cancellationReason=simulator.body(request).get("cancellationReason"))
@@ -330,8 +448,8 @@ class CalcomSimulator:
             return ("create", "") if method == "POST" else ("list", "") if method == "GET" else None
         if method == "GET" and (match := re.fullmatch(r"/v2/event-types/(\d+)", path)):
             return "event_type", match.group(1)
-        if method == "POST" and (match := re.fullmatch(r"/v2/bookings/([A-Za-z0-9_\-]+)/cancel", path)):
-            return "cancel", match.group(1)
+        if method == "POST" and (match := re.fullmatch(r"/v2/bookings/([A-Za-z0-9_\-]+)/(cancel|reschedule)", path)):
+            return match.group(2), match.group(1)
         if method == "GET" and (match := re.fullmatch(r"/v2/bookings/([A-Za-z0-9_\-]+)", path)):
             return "one", match.group(1)
         return None
@@ -360,6 +478,28 @@ class CalcomSimulator:
                    "attendees": [{"name": attendee["name"], "email": attendee.get("email"), "timeZone": attendee["timeZone"]}]}
         state.objects[f"bk:{uid}"] = booking
         return _ok(booking, status=201)
+
+    @staticmethod
+    def _reschedule(booking: dict[str, Any], body: dict[str, Any], state: simulator.SimState) -> httpx.Response:
+        if booking["status"] not in _ACTIVE:
+            return _error(400, "simulator_booking_not_reschedulable")
+        start = _parse(body.get("start"))
+        if start is None:
+            return _error(400, "simulator_invalid_booking")
+        end = start + timedelta(minutes=booking["duration"])
+        for other in state.objects.values():
+            if (other.get("object") == "booking" and other is not booking and other["eventTypeId"] == booking["eventTypeId"]
+                    and other["status"] in _ACTIVE and _parse(other["start"]) < end and start < _parse(other["end"])):
+                return _error(409, "simulator_slot_taken")
+        state.counters["clock"] = state.counters.get("clock", 0) + 1
+        uid = state.next_id("bk")
+        moved = {**json.loads(json.dumps(booking)), "id": state.counters["clock"], "uid": uid, "created": state.counters["clock"],
+                 "start": _iso(start).replace("Z", ".000Z"), "end": _iso(end).replace("Z", ".000Z"),
+                 "rescheduledFromUid": booking["uid"], "reschedulingReason": body.get("reschedulingReason")}
+        moved.pop("rescheduledToUid", None)
+        state.objects[f"bk:{uid}"] = moved
+        booking.update(status="cancelled", rescheduled=True, rescheduledToUid=uid)
+        return _ok(moved, status=201)
 
     def _list(self, params: httpx.QueryParams, state: simulator.SimState) -> httpx.Response:
         rows = sorted((row for row in state.objects.values() if row.get("object") == "booking"), key=lambda row: row["created"])
