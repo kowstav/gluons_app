@@ -68,6 +68,9 @@ class SkillContract(BaseModel):
     id: str
     slug: str
     version: str
+    # Earlier versions this contract replaces without changing how their saved automations and
+    # runs behave. Only additive changes qualify; anything else needs a new skill or a migration.
+    replaces_versions: list[str] = Field(default_factory=list)
     title: str
     domain: str
     risk_tier: str = Field(pattern=r"^R[0-4]$")

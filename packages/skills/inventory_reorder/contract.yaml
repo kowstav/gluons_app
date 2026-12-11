@@ -1,20 +1,22 @@
 id: gluons.inventory_reorder
 slug: inventory_reorder
-version: 1.0.0
+version: 1.1.0
+# 1.1.0 only adds an optional ERP stock source, so drafts and runs saved on 1.0.0 behave as before.
+replaces_versions: ["1.0.0"]
 title: Inventory Reorder Review
 domain: inventory
 risk_tier: R0
-activation_modes: [historical_replay, shadow]
-execution_scope: draft_only
+activation_modes: [historical_replay, shadow, supervised]
+execution_scope: provider_actions
 inputs:
   type: object
-  required: [stock_location, observed_at, basis, counts]
+  required: [stock_location, observed_at, basis]
   additionalProperties: false
   properties:
     stock_location: {type: string, minLength: 1, maxLength: 100}
     observed_at: {type: string, format: date-time}
-    basis: {enum: [synthetic, owner_supplied]}
-    counts: {type: array, minItems: 1, maxItems: 60}
+    basis: {enum: [synthetic, owner_supplied, provider_read]}
+    counts: {type: array, maxItems: 60}
 outputs:
   type: object
   required: [reorder_review]
@@ -26,36 +28,52 @@ outputs:
         rows: {type: array}
         drafts: {type: array}
         currency: {type: string}
-        basis: {enum: [synthetic, owner_supplied]}
+        basis: {enum: [synthetic, owner_supplied, provider_read_verified, provider_read_unverified]}
         external_actions_performed: {const: 0}
-actions: []
-default_policy: {mode: shadow, allowed_actions: []}
+actions: [erp.stock.read]
+default_policy: {mode: shadow, allowed_actions: [erp.stock.read]}
 graph:
-  entry: evaluate_counts
+  entry: choose_source
   nodes:
+    choose_source:
+      primitive: domain
+      params: {fn: reorder.choose_source}
+      blueprint_steps: [1]
+      branches: {read: read_stock}
+      next: evaluate_counts
+    read_stock:
+      primitive: action
+      params: {action: erp.stock.read, input_from: stock_query, keep_read: true, store_as: stock_read,
+               title: Read stock from the connected ERP}
+      blueprint_steps: [1]
+      branches: {previewed: evaluate_counts}
+      next: evaluate_counts
     evaluate_counts:
       primitive: domain
       params: {fn: reorder.evaluate}
-      blueprint_steps: [1]
+      blueprint_steps: [2]
       next: prepare_drafts
     prepare_drafts:
       primitive: domain
       params: {fn: reorder.group_drafts}
-      blueprint_steps: [2]
+      blueprint_steps: [3]
       next: report
     report:
       primitive: complete
       params: {outcome: reorder_review_prepared, report: [reorder_review], record_report: false}
-      blueprint_steps: [3]
+      blueprint_steps: [4]
 failure_handling:
+  Stock read unavailable or moving between reads: read_stock
   Invalid or ambiguous counts: evaluate_counts
   Missing estimates or quantities above limit: evaluate_counts
 metrics: [items_needing_review]
 declared_status: blocked_by_external_dependency
 blockers:
-  - dependency: inventory_and_purchasing_system
-    needed: Select and verify a pilot stock source and an authorized purchase order system.
+  - dependency: purchasing_system
+    needed: Select and verify an authorized purchase order system. ERPNext stock reads exist; purchase orders, supplier messages and payments do not.
     kind: customer_system
 limitations:
-  - Uses synthetic or owner-supplied counts and estimated unit prices.
+  - Uses supplied counts, or ERPNext stock bins read through the gateway, with estimated unit prices.
+  - An ERP read is confirmed by a second independent read only in supervised runs; replay and shadow label it unverified.
+  - Shopify and supplier stock reads are not wired yet.
   - Produces grouped supplier drafts for review without contacting suppliers, issuing orders or spending.

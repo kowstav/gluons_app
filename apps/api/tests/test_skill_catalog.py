@@ -14,6 +14,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
+from gluons.actions import get_action
 from gluons.core import utcnow
 from gluons.db.models import ActionReceipt, Run, SkillEvidence
 from gluons.db.session import tenant_tx
@@ -39,7 +40,11 @@ def test_all_31_blueprint_skills_registered_and_typed():
     for skill in registry.all():
         Draft202012Validator.check_schema(skill.contract.inputs)
         Draft202012Validator.check_schema(skill.contract.outputs)
-        if skill.contract.slug != "multichannel_order_entry":
+        if skill.contract.slug == "inventory_reorder":
+            # 1.1.0 reads ERP stock through the gateway and writes nothing.
+            assert skill.contract.actions == ["erp.stock.read"] and not get_action("erp.stock.read").is_write
+            assert set(skill.contract.activation_modes) == {"historical_replay", "shadow", "supervised"}
+        elif skill.contract.slug != "multichannel_order_entry":
             assert skill.contract.execution_scope == "draft_only"
             assert not skill.contract.actions
             assert set(skill.contract.activation_modes) == {"historical_replay", "shadow"}
