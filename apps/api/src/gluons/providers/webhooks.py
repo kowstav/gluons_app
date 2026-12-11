@@ -299,7 +299,7 @@ def register(spec: WebhookSpec) -> WebhookSpec:
 
 def get(provider: str) -> WebhookSpec | None:
     from gluons.connectors import load_all
-    from gluons.providers import webhook_specs, webhook_specs_tier3  # noqa: F401  (register the built-in specs)
+    from gluons.providers import webhook_specs, webhook_specs_tier2, webhook_specs_tier3  # noqa: F401  (register the built-in specs)
 
     load_all()
     return WEBHOOK_SPECS.get(provider)
