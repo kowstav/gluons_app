@@ -82,3 +82,14 @@ bodies capped at 2 MiB while streaming, with `Accept-Encoding: identity`; no in-
 (the gateway and job queue own retries, with `Retry-After` preserved); errors carry status and a
 short provider code only, never the provider's message text; simulator connections always use
 the offline simulator and it accepts only `sim_` credentials.
+
+## Stripe API facts used by the connector (checked 2026-12-11)
+
+- `GET /v1/checkout/sessions` filters by `created`, `status` (`open`, `complete`, `expired`), `payment_intent`, `payment_link`, `customer` and `customer_details`; `limit` is 1 to 100 (default 10), with `starting_after` and `ending_before` cursors. There is no metadata or `client_reference_id` filter, so lookup scans newest-first pages for a hashed marker in metadata. ([List Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/list))
+- `GET /v1/refunds` filters by `charge`, `payment_intent` and `created`, newest first, `limit` 1 to 100. A non-existent charge id returns an error. ([List refunds](https://docs.stripe.com/api/refunds/list))
+- Reusing an idempotency key with different parameters is an error; keys last at least 24 hours on API v1, after which a reused key creates a new request. ([Idempotent requests](https://docs.stripe.com/api/idempotent_requests), [Advanced error handling](https://docs.stripe.com/error-low-level))
+- Test and live mode share `api.stripe.com`; the key decides the mode and objects carry `livemode`. Connect platforms address a connected account with the `Stripe-Account` header. Long-standing; spot-check on the first sandbox run.
+
+## ERPNext stock bins (checked 2026-12-11)
+
+Frappe keeps one `Bin` per item and warehouse with `actual_qty`, `ordered_qty` (open purchase orders), `reserved_qty` (undelivered sales orders) and `projected_qty`, among other reservation fields. Bins are a current-state cache, not a history. Gluons reads them with `GET /api/resource/Bin` and `fields` and `filters` parameters. ([Projected quantity](https://docs.frappe.io/erpnext/user/manual/en/projected-quantity); field list from a secondary source, [DeepWiki](https://deepwiki.com/frappe/erpnext/5-inventory-management); confirm on the chosen ERPNext version.)

@@ -4,7 +4,7 @@ All 31 blueprint skills are registered. Registration is not proof that a busines
 
 ## What executes locally
 
-- The inventory reorder playbook supplements the historical catalog. From supplied stock counts and saved item rules, it calculates pack quantities and prepares supplier-grouped drafts. Threshold, quantity, and price exceptions stay visible for review. The playbook runs in replay or shadow.
+- The inventory reorder playbook (1.1.0) supplements the historical catalog. From saved item rules and a stock position, it calculates pack quantities and prepares supplier-grouped drafts. Threshold, quantity, and price exceptions stay visible for review. The stock position is either supplied counts or, when the rules name the connected ERPNext, a read of its stock bins through the gateway (`erp.stock.read`, read-only, R0): on hand less reserved, plus open purchase orders. In supervised runs a second independent read must agree, so stock that moves between reads stops the run for review; replay and shadow read once and label the result `provider_read_unverified`. It still writes nothing: no purchase order, supplier message or payment. Evidence is the labelled sandbox ERP only (`apps/api/tests/test_inventory_reorder.py`).
 - All 30 preparation contracts produce schema-checked review packets, hashes of supplied sources, missing-data questions, safety flags and an explicit `not_executed` checklist for every pending blueprint step. They have no provider-action allowlist and advertise replay/shadow only. Runtime activation also rejects draft-only contracts.
 - Inventory planning computes ingredient shortfalls and estimated purchasing costs from supplied demand, stock and on-order quantities. It does not forecast demand or place purchases.
 - Bookkeeping and accounting preparation match exact invoice reference, legal entity, currency and amount, flag duplicate/ambiguous matches and never post entries.
@@ -50,6 +50,19 @@ Every draft also runs the deterministic hard constraints in `skills/domain/const
 | `title_closing_support` | Replay/shadow preparation only | customer_title_system; domain-specific action graph and real provider evidence |
 | `website_organic_growth` | Replay/shadow preparation only | customer_cms; domain-specific action graph and real provider evidence |
 | `workflow_discovery` | Replay/shadow preparation only | consented_process_log; domain-specific action graph and real provider evidence |
+
+## Planned skill upgrades mapped to the registry
+
+towards_prod #231 named four upgrades. Only `inventory_reorder` is a registered skill; the other three names are not, and none was created, because an existing workflow is close and the provider operations they need are not registered yet.
+
+| Planned name | Closest registered workflow | What exists now | Still missing before a versioned upgrade |
+|---|---|---|---|
+| `inventory_reorder` | `inventory_reorder` 1.1.0 | ERPNext stock read with independent readback (sandbox ERP) | Shopify inventory and supplier stock reads; any purchase order action |
+| `returns_and_refunds_ops` | `ecommerce_returns` (draft-only); refund rules in `dropship_margin_and_fraud_guard` and `digital_product_mor_and_license_ops` | `stripe.refund.create` with readback, offline simulator only | Loop Returns exchange/credit connector, a read of refund state the draft can use, and a supervised `ecommerce_returns` version with an owner approval node |
+| `customer_support_triage` | `multichannel_order_entry` (inbound message intake); entitlement checks in `course_cohort_lifecycle_ops` and `digital_product_mor_and_license_ops` | Gmail and WhatsApp intake; no order, course or licence status reads | Read actions for Shopify order status, course enrolment and licence state; a ticketing connector if the owner picks one |
+| `invoicing_and_collections` | `micro_saas_onboarding_and_dunning` (dunning), `freight_order_to_cash` and `bookkeeping_reconciliation` (matching), `agency_single_link_intake_and_retainer` (deposits) | `stripe.checkout.create_session` with readback, offline simulator only | Invoice and subscription actions (Stripe Billing, Razorpay, Paddle) with readback, and Cal.com deposit reads |
+
+Existing skill ids, versions and unsigned drafts are unchanged. A draft automation saved on `inventory_reorder` 1.0.0 keeps that version's graph, and its rules load in 1.1.0 with the supplied-counts source.
 
 ## Expert business packages
 

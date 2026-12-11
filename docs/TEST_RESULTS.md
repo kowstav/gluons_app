@@ -2,6 +2,24 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Owner pages, Stripe simulator and inventory stock reads (2026-12-11)
+
+Claude, `claude/business-engine` at `b962ce1` (after merging `main` at `94141d4` as `9b4ba73`): discovery answer changes and the `/discover`, `/blueprint`, `/setup` and `/providers` pages (`e7f7ca5`), the Stripe connector and offline simulator (`2b55e2c`), and `inventory_reorder` 1.1.0 ERPNext stock reads (`b962ce1`).
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1259 passed**, 0 failed, 0 skipped |
+| `test_discovery_verification.py`: answer changes, superseded and simultaneous answers, parallel and retried materialization, expiry, owner-only and cross-business refusal, resume and change from another chat over MCP | 10 passed |
+| `test_stripe_connector.py`: approval, readback without a payment claim, shadow with zero writes, lost-response recovery by lookup, tampered readback, refundable-amount and policy-limit refusals, wrong-mode key refused before any request, idempotency replay and mismatch | 10 passed (offline simulator only) |
+| `test_inventory_reorder.py`: 13 eval cases, shadow single read labelled unverified, supervised read confirmed by a second read, stock moving between reads stops the run, 1.0.0 drafts still run | 19 passed (labelled sandbox ERP only) |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+| Alembic | No new migration; single head `0023_provider_webhooks` |
+| `npm run lint` (`tsc --noEmit`) and `npm run build` in `apps/web` | Passed |
+| Playwright `discovery-flow.spec.ts` | 2 passed on desktop, 2 passed on mobile |
+| Playwright, whole suite (discovery, feed-race, owner-flow) | **28 passed** on desktop and mobile |
+
+No real Stripe account, ERPNext site or assistant host was used. Simulator and sandbox-ERP results show Gluons' handling, not provider acceptance.
+
 ## Business rules and expert packages (2026-12-11)
 
 Claude, `claude/business-engine` after `826c0d1`: 28 deterministic business rules in five domain modules, guardrails held in server-side automation config, and 13 draft-only expert packages under `packages/skills/`.
