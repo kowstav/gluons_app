@@ -2,6 +2,24 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Paddle, Razorpay, Cal.com and Klaviyo connectors (2026-12-11)
+
+Claude, `claude/business-engine` at `f046f03`: Paddle and Razorpay payment connectors (`a68cc2f`), Cal.com booking and Klaviyo draft campaign connectors (`386ef7e`), and Lemon Squeezy no longer recommended (`f046f03`). Every connector test uses the offline simulators; no provider account, key or network call was involved.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1298 passed**, 0 failed, 0 skipped |
+| `test_paddle_connector.py`: approval, readback without a payment claim, shadow with zero writes, changed price refused before sending, lost checkout and refund responses recovered by marker, cancelled transaction fails readback, refunds awaiting Paddle review, full and partial refunds, wrong-environment key refused before any request, version header required | 11 passed (offline simulator only) |
+| `test_razorpay_connector.py`: link without Razorpay notifications or partial payments, shadow, lost link and refund responses recovered by reference and receipt, expired link fails readback, capture and refundable-amount checks, live key on a test connection refused, reused reference and changed refund body refused | 10 passed (offline simulator only) |
+| `test_calcom_connector.py`: booking approval and readback, shadow reads the event type, host-confirmation bookings reported as pending, past slot refused, lost response recovered without the attendee's email in any URL, moved booking fails readback, cancellation read back and not repeated, live key and OAuth token refused on a test connection, per-endpoint API versions | 11 passed (offline simulator only) |
+| `test_klaviyo_connector.py`: draft with no message, shadow, unknown audience rejected, lost response recovered by name marker, scheduled message fails readback, simulator credential refused on a production connection | 7 passed (offline simulator only) |
+| Discovery, catalog, recommender, materializer, provider webhook and transport, skill catalog and setup tests after the Lemon Squeezy change | 295 passed |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+| Alembic | No new migration; single head `0023_provider_webhooks` |
+| Playwright `discovery-flow.spec.ts` | 2 passed on desktop, 2 passed on mobile |
+
+Problems found and fixed during this round: Lemon Squeezy closed sign-ups and shuts down on March 31, 2027, so it was the primary payment recommendation for digital products and is now replaced by Paddle; a repeated identical cancellation is stopped by the gateway as an already-used approval before it reaches Cal.com, which the test now asserts; a lookup by attendee email would have put the email in a URL, so Cal.com lookups use the event type and a time window. Not yet proven: any real provider account, Klaviyo accepting a campaign with no message, the Cal.com OAuth scope names, and Paddle's checkout link when a seller has no default payment link.
+
 ## Owner pages, Stripe simulator and inventory stock reads (2026-12-11)
 
 Claude, `claude/business-engine` at `b962ce1` (after merging `main` at `94141d4` as `9b4ba73`): discovery answer changes and the `/discover`, `/blueprint`, `/setup` and `/providers` pages (`e7f7ca5`), the Stripe connector and offline simulator (`2b55e2c`), and `inventory_reorder` 1.1.0 ERPNext stock reads (`b962ce1`).
