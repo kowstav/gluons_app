@@ -1,0 +1,41 @@
+/* Team, account security and invitation pages, on the mobile design tokens. */
+.t-page{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;color:var(--g-ink)}
+.t-page .panel{background:var(--g-surface);border-color:var(--g-line);border-radius:22px}
+.t-page .panel-heading h2{font-size:18px;font-weight:650;color:var(--g-ink)}
+.t-page .button{min-height:44px;border-radius:12px;font-size:14px}
+.t-page select,.t-page input{min-height:44px;font-size:16px;border-radius:12px;border-color:var(--g-line);background:var(--g-surface);color:var(--g-ink)}
+.t-page label{font-size:13px;font-weight:500;color:var(--g-ink-2);gap:6px;margin:0}
+.t-muted{font-size:14.5px;line-height:1.5;color:var(--g-ink-2);margin:0 0 14px}
+.t-list{list-style:none;margin:0;padding:0}
+.t-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--g-line);flex-wrap:wrap}
+.t-list li:last-child{border:0}
+.t-person{display:flex;align-items:flex-start;gap:12px;flex:1 1 240px;min-width:0}.t-person>div{min-width:0}
+.t-person strong{display:block;font-size:16px;font-weight:600;overflow-wrap:anywhere}.t-person div>span{display:block;font-size:13.5px;line-height:1.45;color:var(--g-ink-2);overflow-wrap:anywhere}
+.t-avatar{width:40px;height:40px;border-radius:50%;background:var(--g-action-soft);color:var(--g-action);display:inline-flex;align-items:center;justify-content:center;font-weight:650;flex-shrink:0}
+.t-controls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}.t-controls select{min-width:150px}.t-confirm{display:flex;gap:8px;flex-wrap:wrap}
+.t-limit{font-size:13.5px;color:var(--g-ink-2);align-self:center}
+.t-form{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:14px 0 6px;padding-top:18px;border-top:1px solid var(--g-line)}.t-form .grow{flex:1 1 240px}
+.t-subhead{font-size:15px;font-weight:600;margin:22px 0 6px;color:var(--g-ink)}
+.t-done{display:flex;align-items:center;gap:8px;font-size:14.5px;line-height:1.45;color:var(--g-action);background:var(--g-action-soft);border-radius:12px;padding:11px 14px;margin:0 0 14px}
+.t-stop{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.t-stop>div{flex:1 1 260px}.t-stop .t-muted{margin:4px 0 0}
+.onboarding-card.t-page{display:flex;flex-direction:column;gap:12px}.onboarding-card.t-page p{font-size:15px;line-height:1.5;color:var(--g-ink-2);margin:0}
+@media (max-width:640px){.t-controls,.t-controls label,.t-controls select,.t-form>*{width:100%}.t-controls .button,.t-confirm .button{flex:1}}
+.t-page .passkey-settings{margin-bottom:12px}
+/* The pages around these are light only, so the tokens stay light with them in dark mode. */
+.social-shell .t-page,.onboarding-page .t-page,.auth-form .t-page{--g-ink:#0E1512;--g-ink-2:#4A554F;--g-ink-3:#66716B;--g-line:#E7EAE6;--g-surface:#fff;--g-action:#1D7A50;--g-action-soft:#E3F2EA;--g-attention:#8B5E12;--g-attention-soft:#FFF6E5}
+.t-block{padding:16px 0;border-top:1px solid var(--g-line)}.t-choice .t-block{padding:0;border:0}
+.t-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}.t-row>div{flex:1 1 240px}
+.t-row strong{display:block;font-size:16px;font-weight:600}.t-row span{font-size:14px;line-height:1.45;color:var(--g-ink-2)}
+.t-warning{background:var(--g-attention-soft);color:var(--g-attention);border-radius:14px;padding:14px 16px;font-size:14.5px;line-height:1.5;margin:0 0 14px}.t-warning p{margin:0 0 10px;color:inherit}
+.t-setup{font-size:14.5px;line-height:1.5;color:var(--g-ink-2)}.t-steps{padding-left:20px;margin:6px 0}.t-steps li{margin-bottom:16px}.t-steps a{color:var(--g-action);font-weight:600}
+.t-steps .t-form{border:0;padding:0;margin:10px 0 0}.t-qr{display:block;width:min(212px,100%);margin:12px 0;border:1px solid var(--g-line);border-radius:14px}
+.t-key{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.t-page .mono{font-size:14px}
+.t-codes{list-style:none;padding:14px 16px;margin:10px 0 14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;background:#F5F6F3;border-radius:14px;color:var(--g-ink)}
+.t-choice{border:1px solid var(--g-line);border-radius:18px;padding:18px}.t-choice h2{font-size:17px;font-weight:650;margin:0 0 4px}.t-choice .passkey-settings{margin:12px 0}
+.auth-form .t-lost{margin-top:18px;font-size:14px!important}.t-lost-panel{margin-top:20px;border:1px solid var(--g-line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.t-lost-panel p{margin:0 0 8px;font-size:14.5px;line-height:1.5;color:var(--g-ink-2)}
+.t-more{margin-top:14px;border-top:1px solid var(--g-line);padding-top:12px}.t-more summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:14.5px;font-weight:600;color:var(--g-action)}
+.t-chips{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 10px}.t-page .checkbox-label{flex:1 1 100%;font-size:14.5px;align-items:center;margin:0;min-height:44px}.t-page .checkbox-label input{width:20px;min-height:20px;height:20px;margin:0}
+.t-form>.t-muted{flex:1 1 100%;margin:0}
+.t-account{width:min(520px,100%);margin:18px auto 0;text-align:left}.t-account>summary{min-height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:14.5px;color:var(--g-ink-2)}
+.t-chips .button::first-letter,.t-more strong::first-letter{text-transform:uppercase}

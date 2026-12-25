@@ -20,7 +20,8 @@ this catalog page sequence cannot establish an historical creation-time snapshot
 Exports include structured business/operational records: organizations and member
 roles, connection/assistant status, automations/runs, approval metadata, action
 authorizations and receipts, trials and measurements, usage, artifact metadata,
-knowledge metadata, products/customers/orders/messages/calls, launch plans and
+knowledge metadata, products/customers/orders/conversations/messages/calls,
+invitations, signed permissions, plans, incidents, phone routes, launch plans and
 supplier quotes. Verification, environment, test and measurement/cost-basis labels
 are preserved; exporting never certifies a provider transaction.
 
@@ -35,6 +36,33 @@ stock snapshots and generated reorder reviews to its respective automation and r
 records. Retrieval of raw contents must use separate authenticated,
 retention-aware business workflows; this endpoint is not a byte-for-byte account
 backup. Owner-supplied business names/addresses remain owner data and are private.
+
+## Nothing is left out by accident
+
+Every table that carries a business id is in exactly one of two lists: `DATASETS` (offered) or `EXCLUDED` (named, with
+a reason). The manifest returns the reasons as `not_included`, and Your data shows them. Erasing works the same way: a
+table is purged, cleared, purged by the system role, or kept for a stated reason in `gluons.deletion`.
+`tests/test_data_rights.py` compares both sets of lists with the models and with the database catalog, so a new table
+fails the build until someone decides.
+
+The web page downloads one file, `gluons-business.json`, with every dataset, or one dataset at a time. No file is
+stored on the server. Each page is produced for the signed-in owner on request, and its cursor stops working after an
+hour, so there is no download link to expire or leak.
+
+## The person's own account
+
+Under Team & security, or under Your account for someone who belongs to no business:
+
+- `POST /v1/auth/account/export` returns the profile, ways to sign in, sessions, one-time links by kind and date, and
+  every business the person joined, with the assistants they connected. It holds no password, secret, code or token.
+- `POST /v1/auth/account/close` needs a sign-in from the last ten minutes and the email address typed out. It is refused
+  while the person is the only owner of an open business, and it names that business. Otherwise one transaction ends
+  every membership, cancels invitations they sent, disconnects their assistants, deletes the passkey, erases the linked
+  Google subject, name and email address, signs out every session and clears its network address and browser. A notice
+  goes to the old address. Each business keeps its signed records under the account id, which no longer leads to a name.
+
+An invited address is stored on the invitation, which is erased, and no longer in the permanent audit record. Audit
+entries written before December 25, 2026 still hold the address of each person invited.
 
 Every successful page appends an audit event containing only the dataset name,
 count and pagination flag. The page includes the existing immutable audit-chain

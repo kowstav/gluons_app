@@ -194,6 +194,36 @@ def _consume_totp(user: User, secret: str, code: str, now: datetime) -> bool:
     return False
 
 
+def _accept_code(user: User, code: str, now: datetime) -> bool:
+    """Spend one authenticator or recovery code. The caller holds the user row and commits either way,
+    so a wrong guess always counts towards the lockout."""
+    if user.mfa_secret_ref is None or user.mfa_enabled_at is None:
+        raise conflict("Two-step verification is not enrolled.")
+    if user.locked_until is not None and user.locked_until > now:
+        raise GluonsError("ACCOUNT_LOCKED", "Too many attempts. Try again in a few minutes.", status=429)
+    secret = vault.open_global(f"mfa:{user.id}", user.mfa_secret_ref)
+    hashed = token_hash(code.strip().upper())
+    if _consume_totp(user, secret, code, now) or hashed in user.mfa_recovery_hashes:
+        user.mfa_recovery_hashes = [h for h in user.mfa_recovery_hashes if h != hashed]
+        user.failed_logins = 0
+        return True
+    user.failed_logins += 1
+    if user.failed_logins >= MAX_FAILED_LOGINS:
+        user.locked_until = now + LOCKOUT
+        user.failed_logins = 0
+    return False
+
+
+def _new_recovery_codes(user: User) -> list[str]:
+    codes = [base64.b32encode(new_secret_token(nbytes=8).encode()).decode()[:16] for _ in range(8)]
+    user.mfa_recovery_hashes = [token_hash(c) for c in codes]
+    return codes
+
+
+# An open request to remove a lost authenticator. See second_factor.py.
+RECOVERY_KIND = "second_factor_recovery"
+
+
 def verify_mfa(session_token: str, code: str) -> None:
     with public_tx() as session:
         identity = _load_session(session, session_token)
@@ -206,27 +236,37 @@ def verify_mfa(session_token: str, code: str) -> None:
         now = utcnow()
         if identity.revoked_at is not None or identity.expires_at <= now:
             raise auth_required()
-        if user.locked_until is not None and user.locked_until > now:
-            raise GluonsError("ACCOUNT_LOCKED", "Too many attempts. Try again in a few minutes.", status=429)
-        secret = vault.open_global(f"mfa:{user.id}", user.mfa_secret_ref)
-        hashed = token_hash(code.strip())
-        if _consume_totp(user, secret, code, now) or hashed in user.mfa_recovery_hashes:
-            user.mfa_recovery_hashes = [h for h in user.mfa_recovery_hashes if h != hashed]
-            user.failed_logins = 0
+        if _accept_code(user, code, now):
             identity.mfa_verified_at = now
+            # Whoever can still use the authenticator does not need it removed.
+            session.execute(update(UserToken).where(UserToken.user_id == user.id, UserToken.kind == RECOVERY_KIND,
+                                                    UserToken.used_at.is_(None)).values(used_at=now))
             return
         # Returning normally commits the failure count, which raising here would roll back.
-        user.failed_logins += 1
-        if user.failed_logins >= MAX_FAILED_LOGINS:
-            user.locked_until = now + LOCKOUT
-            user.failed_logins = 0
+        if user.locked_until is not None and user.locked_until > now:
             identity.revoked_at = now
     raise GluonsError("AUTH_FAILED", "That code is not valid.", status=401)
 
 
-def begin_mfa_enrollment(user_id: str) -> dict[str, Any]:
+RECENT_SIGN_IN = timedelta(minutes=10)
+
+
+def require_recent_sign_in(session: Session, user_id: str, session_id: str, *, then: str = "change your sign-in protection") -> IdentitySession:
+    """A browser left signed in, or a stolen cookie, must not be enough to change how the owner signs in."""
+    row = session.get(IdentitySession, session_id, with_for_update=True)
+    now = utcnow()
+    if row is None or row.user_id != user_id or row.revoked_at is not None or row.expires_at <= now:
+        raise auth_required()
+    if now - (row.mfa_verified_at or row.created_at) > RECENT_SIGN_IN:
+        raise GluonsError("SIGN_IN_AGAIN", f"Sign in again, then {then}.", status=403)
+    return row
+
+
+def begin_mfa_enrollment(user_id: str, *, session_id: str | None = None) -> dict[str, Any]:
     secret = pyotp.random_base32()
     with user_tx(user_id) as session:
+        if session_id is not None:
+            require_recent_sign_in(session, user_id, session_id)
         user = session.get(User, user_id)
         if user is None:
             raise not_found("User")
@@ -253,8 +293,7 @@ def confirm_mfa_enrollment(user_id: str, code: str, *, session_id: str | None = 
         secret = vault.open_global(f"mfa:{user_id}", user.mfa_secret_ref)
         if not _consume_totp(user, secret, code, now):
             raise GluonsError("AUTH_FAILED", "That code is not valid.", status=401)
-        codes = [base64.b32encode(new_secret_token(nbytes=8).encode()).decode()[:16] for _ in range(8)]
-        user.mfa_recovery_hashes = [token_hash(c) for c in codes]
+        codes = _new_recovery_codes(user)
         user.mfa_enabled_at = now
     return codes
 
@@ -490,6 +529,15 @@ def invite_member(principal: Principal, email: str, role: str) -> dict[str, Any]
     raw = new_secret_token()
     settings = get_settings()
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        member = session.scalar(
+            select(Membership.id)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.tenant_id == principal.tenant_id, Membership.removed_at.is_(None), User.email == address)
+        )
+        if member is not None:
+            raise conflict("That person is already on your team. Change their role in the team list instead.")
+        # The newest invitation replaces earlier ones, so a mistaken role cannot still be accepted.
+        cancel_invitations(session, principal, "replaced", Invitation.email == address)
         invitation = Invitation(
             id=new_id("inv"),
             tenant_id=principal.tenant_id,
@@ -508,7 +556,8 @@ def invite_member(principal: Principal, email: str, role: str) -> dict[str, Any]
             actor=principal,
             resource_type="invitation",
             resource_id=invitation.id,
-            data={"email": address, "role": target_role.value},
+            # The address stays on the invitation, which can be erased. This record cannot.
+            data={"role": target_role.value},
         )
         org = session.get(Organization, principal.tenant_id)
         org_name = org.name if org else "a business"
@@ -535,6 +584,37 @@ def list_invitations(principal: Principal) -> list[dict[str, Any]]:
              "created_at": r.created_at.isoformat(), "expires_at": r.expires_at.isoformat()}
             for r in rows
         ]
+
+
+def cancel_invitations(session: Session, principal: Principal, reason: str, *conditions: Any,
+                        roles: frozenset[Role] | None = None) -> None:
+    """Cancel pending invitations that match, leaving any the caller has no authority over."""
+    rows = session.scalars(select(Invitation).where(
+        Invitation.tenant_id == principal.tenant_id, Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None),
+        *conditions).with_for_update()).all()
+    for row in rows:
+        invited_role = Role(row.role)
+        if (roles is not None and invited_role not in roles) or (
+                principal.role != Role.OWNER and invited_role in OWNER_GRANTED_ROLES):
+            continue
+        row.revoked_at = utcnow()
+        audit.record(
+            session,
+            tenant_id=principal.tenant_id,
+            category="membership",
+            event_type="member.invitation_revoked",
+            actor=principal,
+            resource_type="invitation",
+            resource_id=row.id,
+            data={"role": row.role, "reason": reason},
+        )
+
+
+def _grantable_roles(role: Role) -> frozenset[Role]:
+    """The roles a member with this role may hand out."""
+    if role == Role.OWNER:
+        return frozenset(Role)
+    return frozenset(Role) - OWNER_GRANTED_ROLES if role == Role.ADMIN else frozenset()
 
 
 def revoke_invitation(principal: Principal, invitation_id: str) -> None:
@@ -631,7 +711,7 @@ def list_members(principal: Principal) -> list[dict[str, Any]]:
         ]
 
 
-def _active_owners(session: Session, tenant_id: str) -> int:
+def active_owners(session: Session, tenant_id: str) -> int:
     return session.execute(
         select(func.count())
         .select_from(Membership)
@@ -681,11 +761,14 @@ def update_member(principal: Principal, member_id: str, *, role: Any = _UNSET, a
         member = _tenant_member(session, principal, member_id)
         if new_role is not None:
             _require_grantable(principal, new_role, Role(member.role))
-            if member.role == Role.OWNER.value and new_role != Role.OWNER and _active_owners(session, principal.tenant_id) <= 1:
+            if member.role == Role.OWNER.value and new_role != Role.OWNER and active_owners(session, principal.tenant_id) <= 1:
                 raise conflict("A business needs at least one owner.")
         if new_role is not None and member.role != new_role.value:
             before = member.role
             member.role = new_role.value
+            # Invitations they sent do not outlive the authority that sent them.
+            cancel_invitations(session, principal, "inviter_lost_authority", Invitation.invited_by == member.user_id,
+                                roles=frozenset(Role) - _grantable_roles(new_role))
             audit.record(
                 session,
                 tenant_id=principal.tenant_id,
@@ -726,9 +809,10 @@ def remove_member(principal: Principal, member_id: str) -> None:
         session.get(Organization, principal.tenant_id, with_for_update=True)
         member = _tenant_member(session, principal, member_id)
         _require_grantable(principal, Role(member.role))
-        if member.role == Role.OWNER.value and _active_owners(session, principal.tenant_id) <= 1:
+        if member.role == Role.OWNER.value and active_owners(session, principal.tenant_id) <= 1:
             raise conflict("A business needs at least one owner.")
         member.removed_at = utcnow()
+        cancel_invitations(session, principal, "inviter_removed", Invitation.invited_by == member.user_id)
         audit.record(
             session,
             tenant_id=principal.tenant_id,

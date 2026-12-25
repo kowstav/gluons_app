@@ -1,5 +1,68 @@
 # Architecture decisions
 
+## ADR-075 Owners read words first, and the stored record is one tap away
+
+Requests, receipts, permissions, run history and the savings report were shown to owners as raw JSON. An owner cannot give informed approval to something they cannot read.
+
+- **One module turns records into words** (`apps/web/src/components/readable.tsx`): amounts in their currency, dates in the reader's zone, items as a table, and only the fields that change. Empty fields are left out.
+- **The exact record stays available** under a closed heading on the same card, unchanged, because it is what the approval covers. An unknown field is shown under its own name, never dropped.
+- **A receipt says how Gluons knows.** Confirmed means the provider was read back. Anything else says it is not confirmed. Simulator, test account and live account are always named.
+- **Measured, estimated and unchecked savings never share a line,** and a missing figure says what it needs instead of showing zero.
+- **A decision names its business.** The approval page now sends the business it was opened for, so an old tab cannot decide after a switch, and says that nothing was decided.
+- **Expected trial results are a form.** Each case has a name, and the same name can be given to a test input, so a labelled comparison can be made without writing JSON.
+
+Skill configuration is still edited as structured text under its own tab. It is meant to be set by asking in chat.
+
+## ADR-074 Every record is offered or named, and a person can close their own account
+
+The export and the erasure each kept a list of tables by hand, and nothing noticed what was missing. Nine kinds of owner record, including invitations and signed permissions, were in no download. Four tables were in no erasure list. There was no way for a person to get a copy of their own account or to close it.
+
+- **A new table forces a decision.** Tests compare both lists with the models and with the database catalog. A table is exported or excluded with a reason, and erased, cleared or kept with a reason. The page shows the owner those reasons.
+- **Raw text stays out of the download, and the page now says so.** Message, document and order-line text was already excluded because it can hold anything a customer typed. Offering it needs its own review.
+- **Closing an account is one transaction** and needs a recent sign-in. It is refused while the person is the only owner of an open business, so no business is left without anyone in charge. Businesses keep signed decisions under an account id that no longer leads to a name.
+- **An invited address is no longer copied into the audit trail,** which can never be edited. The invitation keeps it until it is erased.
+
+Two faults in closing a business were found and fixed. An owner of two businesses could not close either, because the step that ends memberships reached for both and row level security refused it. An erasure interrupted between its two database roles was marked finished with queued provider data still present; it is now marked finished last.
+
+Kept history can still contain personal details inside receipts and audit entries. How long to keep it is a legal question per country and is not decided here.
+
+## ADR-073 Google sign-in is a second key to an existing account, off by default
+
+Gluons now has the browser routes for the Google identity protocol prepared under EX-06.
+
+- **Off unless configured on purpose.** It needs `GLUONS_GOOGLE_SIGN_IN_ENABLED=true` and its own `GLUONS_GOOGLE_SIGN_IN_CLIENT_ID` and `GLUONS_GOOGLE_SIGN_IN_CLIENT_SECRET`. The Gmail client never switches it on, and signing in never grants mailbox access. It asks for `openid email profile` only.
+- **It never creates or matches an account by email.** The owner signs in another way first and adds Google under Account security within ten minutes of that sign-in. The link is to Google's permanent subject. An unlinked Google account is told so and nothing is created.
+- **It is one factor.** An enrolled authenticator is still asked for, and Google does not satisfy the owner second-factor rule.
+- **The answer is bound to the browser that asked,** works once and expires after ten minutes. Where the web and API use different hosts, a sealed two-minute ticket carries the answer to the web host, as Gmail's return does.
+- **Removing it** is allowed while a password, a passkey or a deliverable email address remains, and it works even after the feature is switched off. Adding and removing both send an email.
+- **A login ignores a session cookie the browser still holds.** The earlier internal rule refused it, which would have stopped anyone whose old session had been revoked.
+
+Proof so far is local: real token checks against a local key and an HTTP double, and a drawn stand-in for Google's page in the browser. Turning it on needs a Google Web client whose redirect is the API address plus `/v1/auth/google/callback`, a check of Google's button branding rules, and one real sign-in on staging.
+
+## ADR-072 A lost authenticator has a way back that does not hand the account to whoever has the mailbox
+
+An owner could turn on an authenticator but never change it, renew the recovery codes or remove it. Someone who changed phones used up eight recovery codes and was then locked out for good, so the owner rule in ADR-044 could not be switched on safely.
+
+- **Changing it:** a current code, or a passkey sign-in from the last ten minutes, starts a replacement. The old authenticator works until a code from the new one arrives. The pending secret travels in a sealed ticket tied to the account, the session and the authenticator it replaces, so nothing half-finished is stored.
+- **Recovery codes** can be renewed with a current code. Sign-in protection can be set up only within ten minutes of signing in, so a browser left open or a stolen cookie is not enough.
+- **Lost authenticator, passkey at hand:** a passkey sign-in with user verification already counts as a second factor (ADR-044), so it may remove the lost one at once. This narrows ADR-038, which asked for the lost code as well.
+- **Only the mailbox left:** a fresh email code starts a wait of 72 hours. The account is told by email, with a link that stops it. Entering any valid code stops it too. When the wait ends, another fresh email code removes the authenticator. If the warning cannot be sent, the wait never starts. An unused recovery lapses after seven days.
+- **Turning it off** is refused for owners who must have a second factor and have no passkey. Removing it signs other browsers out. Every change sends an email.
+- **Lockout:** wrong passwords no longer block email-code and passkey sign-in, because anyone who knows the address could trigger that. The lockout still slows password and authenticator guesses.
+
+When the owner rule is on, the web app now shows one page with both choices instead of a workspace full of errors. The setting stays off by default. Turn it on for a deployment only after a physical phone has completed setup, a code sign-in and a mailbox recovery there. Someone who loses the authenticator, the passkey and the mailbox has no self-service way back. Another owner of the business can invite them at a new address and remove the old membership.
+
+## ADR-071 Invitations follow the authority and the role that sent them
+
+A pending invitation used to stay valid for seven days whatever happened next. An owner who invited someone as an admin by mistake and invited them again as a viewer left both links working, and an administrator removed from a business could still bring people in through links sent earlier.
+
+- The newest invitation to an address replaces earlier pending ones in the same business. An administrator's invitation never cancels one that only an owner may send.
+- Removing a member cancels the invitations they sent. Changing their role cancels the ones the new role could not send.
+- Someone already on the team is not invited again. Their role is changed in the team list.
+- The invitation page opens before the business chooser, so a person with no business of their own can accept, and it names the address they are signed in with.
+
+Only the owner sees the control for a member's approval limit. It shows the risk tiers as plain words and saves on the next decision, because authority is read again on every request (ADR-043).
+
 ## ADR-060 Loop Returns cash refunds have their own approval; dispositions are read back
 
 Loop's docs do not say whether processing a return refunds the original payment, and Loop has no refund-only call. So Gluons cannot let the process approval decide whether money goes back to a customer.

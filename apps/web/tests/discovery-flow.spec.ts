@@ -159,4 +159,6 @@ test("only the owner sees discovery and a member is told why", async ({ page }) 
   await page.goto("/discover");
   await expect(page.getByRole("heading", { name: "Owner only" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start discovery" })).toHaveCount(0);
+  // A page still loading when the test ends would otherwise fail whichever test runs next.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
