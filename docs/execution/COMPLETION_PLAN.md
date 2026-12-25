@@ -18,6 +18,26 @@ Written December 25, 2026 against `claude/mvp-demo` at `b777a38` (which contains
 
 **Five build tracks** can run side by side without sharing files (section 4).
 
+## Built since this plan was written
+
+Status on December 25, 2026. All of it is local and simulator proof. No live gate is closed by it.
+
+| Item | State | Proof |
+| --- | --- | --- |
+| D-1 card | Merged (#86) | Browser tests against both host bridges |
+| R-1 orders | Merged (#92), extended in #107 | 100+ messages, full workflow tests |
+| R-2 to R-4 recovery | #96, extended in #107 | `test_recovery.py`, `test_outages.py` |
+| R-5 pilot measures | #97, page in #102 | `test_canary.py` |
+| R-6 test isolation | #104 | `test_security_hardening.py` |
+| P0-03 | Fixed capability list and owner link in #104. Real consent still needs a mailbox. | Local |
+| P0-04 | Labels, restarts, grant warnings in #104. Staging mailbox still needed. | Doubles |
+| P0-06 | [Failure table](FAILURE_MATRIX.md), one test a row | Local, Simulator |
+| P1-01 | `start_here`, business name in every setup answer | `test_entry.py` |
+| P1-03 | `scripts/second_assistant.py` and the table in [assistant setup](../ASSISTANT_SETUP.md) | Local. ChatGPT and Claude on staging still needed. |
+| P1-04 | Route, keyboard, zoom and slow network tests, [script for watching owners](OWNER_OBSERVATION.md) | Local. Nobody has been watched. |
+| P1-05 | Confirmed orders start a shipping draft without any authority | `test_linked_work.py` |
+| P1-06 | [Every alert and what to do](../runbooks/ALERTS.md), checked against the code | Local. Real inbox still needed. |
+
 ## 1. What was checked, and what differs from the handoff
 
 | Handoff claim | What the code and CI show on December 25 |
