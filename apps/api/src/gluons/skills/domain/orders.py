@@ -1,14 +1,18 @@
 """Domain steps for order taking. Skills on any channel reuse these."""
 from __future__ import annotations
 
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from gluons import orders
 from gluons.core import utcnow
-from gluons.db.models import Customer, Order
+from gluons.db.models import Customer, Order, Organization
 from gluons.db.session import tenant_tx
+from gluons.order_reader import read_order
 from gluons.policy import NON_LIVE_MODES
 from gluons.runtime.step import StepContext, StepOutcome
 from gluons.skills.contract import Node
@@ -35,22 +39,42 @@ def resolve_customer(ctx: StepContext, node: Node) -> StepOutcome:
         )
 
 
+def _sent_at(ctx: StepContext) -> datetime:
+    """When the customer wrote, on the business's own clock."""
+    with tenant_tx(ctx.tenant_id) as session:
+        zone = ZoneInfo(session.execute(select(Organization.timezone).where(Organization.id == ctx.tenant_id)).scalar_one())
+    try:
+        sent = datetime.fromisoformat(str(ctx.input.get("sent_at") or ""))
+    except ValueError:
+        sent = utcnow()
+    return (sent if sent.tzinfo else sent.replace(tzinfo=UTC)).astimezone(zone)
+
+
 @domain("orders.extract")
 def extract(ctx: StepContext, node: Node) -> StepOutcome:
-    text = str(ctx.input.get("text", ""))
-    lines, unparsed = orders.parse_lines(text)
-    delivery = orders.parse_delivery_date(text)
-    reasons = [f"Could not read this line: '{u}'." for u in unparsed]
-    if not lines:
+    sender = str(ctx.input.get("sender") or "")
+    sent = _sent_at(ctx)
+    reading = read_order(str(ctx.input.get("text", "")), subject=str(ctx.input.get("subject") or ""), sent_at=sent,
+                         names=[(ctx.state.get("customer") or {}).get("name", ""), sender.partition("@")[0], str(ctx.input.get("sender_name") or "")])
+    reasons = list(reading.questions)
+    unopened = [item for item in ctx.input.get("attachments") or [] if isinstance(item, dict) and item.get("status") != "extracted_untrusted"]
+    if unopened:
+        reasons.append(f"The message came with {len(unopened)} attachment(s) that Gluons has not read.")
+    if not reading.lines:
         reasons.append("No order lines were found in this message.")
+    today = utcnow().astimezone(sent.tzinfo).date()
+    if reading.delivery_date and reading.delivery_date < today.isoformat():
+        reasons.append(f"The delivery day the customer asked for, {reading.delivery_date}, has already passed.")
+        reading.delivery_date = None
     return StepOutcome(
-        output={"lines_found": len(lines), "unparsed": unparsed},
+        output={"lines_found": len(reading.lines), "unparsed": reading.unread, "not_part_of_the_order": len(reading.ignored)},
         state={
-            "requested_lines": [line.__dict__ for line in lines],
-            "delivery_date": delivery,
+            "requested_lines": [line.__dict__ for line in reading.lines],
+            "delivery_date": reading.delivery_date,
+            "order_notes": reading.notes,
             "review_reasons": reasons,
         },
-        model_identifier="deterministic:order-parser-v1",
+        model_identifier="deterministic:order-parser-v2",
     )
 
 
@@ -75,6 +99,11 @@ def match_catalog(ctx: StepContext, node: Node) -> StepOutcome:
     )
 
 
+def _next_day(ctx: StepContext) -> str:
+    sent = _sent_at(ctx)
+    return (max(sent, utcnow().astimezone(sent.tzinfo)).date() + timedelta(days=1)).isoformat()
+
+
 @domain("orders.build_draft")
 def build_draft(ctx: StepContext, node: Node) -> StepOutcome:
     lines = [orders.ResolvedLine(**line) for line in ctx.state.get("lines", [])]
@@ -90,11 +119,19 @@ def build_draft(ctx: StepContext, node: Node) -> StepOutcome:
         "order_summary": f"{len(lines)} line(s) for {customer.get('name', 'unknown customer')}, total {total / 100:.2f} {currency}",
     }
     if lines and not reasons:
+        # The ERP needs a day. When the customer gave none, the owner approves the one that will be written.
+        written_for = delivery or _next_day(ctx)
+        state["delivery_assumed"] = delivery is None
+        state["order_summary"] = ". ".join([
+            state["order_summary"],
+            f"Delivery {written_for}" + (" (assumed, because the customer gave no day)" if delivery is None else ""),
+            *(note.rstrip(".") for note in ctx.state.get("order_notes", [])),
+        ])
         state["erp_payload"] = orders.erp_payload(
             customer["name"],
             lines,
             reference=ctx.idempotency_key("erp"),
-            delivery_date=delivery,
+            delivery_date=written_for,
             currency=currency,
         )
     if ctx.mode not in NON_LIVE_MODES:
@@ -137,17 +174,27 @@ def apply_review(ctx: StepContext, node: Node) -> StepOutcome:
     """A reviewer resolved the problem. Their corrected lines go back through the same checks."""
     resolution = ctx.state.get("review_resolution") or {}
     corrected = resolution.get("lines")
+    state: dict[str, Any] = {"review_reasons": []}
+    if resolution.get("delivery_date"):
+        try:
+            state["delivery_date"] = date.fromisoformat(str(resolution["delivery_date"])).isoformat()
+        except ValueError:
+            return StepOutcome(output={"unreadable_delivery_date": True}, branch="stop")
     if corrected:
         lines = [orders.RequestedLine(c.get("raw", c["item_text"]), c["quantity"], c.get("unit"), c["item_text"]) for c in corrected]
         return StepOutcome(
             output={"corrected": len(lines)},
-            state={"requested_lines": [line.__dict__ for line in lines], "review_reasons": []},
+            state={**state, "requested_lines": [line.__dict__ for line in lines]},
             branch="rematch",
         )
     if ctx.state.get("duplicate_of"):
         return StepOutcome(output={"duplicate": True}, branch="stop")
     if not ctx.state.get("erp_payload"):
-        return StepOutcome(output={"unresolved": True}, branch="stop")
+        # Approving the review means "take the lines as read". Only a person's correction can fix a line that has a problem.
+        lines_read = ctx.state.get("lines", [])
+        if not lines_read or any(line["problems"] or not line["sku"] for line in lines_read):
+            return StepOutcome(output={"unresolved": True}, branch="stop")
+        return StepOutcome(output={"accepted_as_read": len(lines_read)}, state=state, branch="rematch")
     return StepOutcome(output={"accepted": True}, state={"review_reasons": []}, branch="continue")
 
 

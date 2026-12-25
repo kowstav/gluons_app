@@ -116,5 +116,5 @@ def _shipping_facts(run: Run, outcome: dict[str, Any]) -> dict[str, Any] | str:
         order = CreateErpOrder.model_validate(run.state.get("erp_payload"))
     except ValidationError:
         return "order_draft_unavailable"
-    return {"order_basis": "order_trial_draft", "currency": order.currency, "requested_delivery_date": order.delivery_date,
+    return {"order_basis": "order_trial_draft", "currency": order.currency, "requested_delivery_date": None if run.state.get("delivery_assumed") else order.delivery_date,
             "order_lines": [{"sku": item.sku, "quantity": item.quantity} for item in order.items]}

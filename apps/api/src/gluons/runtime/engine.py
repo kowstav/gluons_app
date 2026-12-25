@@ -126,6 +126,19 @@ def _next_node(skill: SkillContract, node: Node, outcome: StepOutcome) -> str | 
     return node.next
 
 
+def _reopen_step(session, run: Run, node: Node) -> None:
+    """A graph can come back to a step, such as matching the lines a reviewer corrected. That is new work.
+
+    Without this the engine takes the finished step for one it completed before a crash, replays the old
+    result and circles for ever. An action keeps its result, so coming back never writes twice.
+    """
+    step = session.execute(select(StepRun).where(StepRun.run_id == run.id, StepRun.node_id == node.id)).scalar_one_or_none()
+    if step is None or step.status != "completed" or node.primitive == "action":
+        return
+    step.status, step.attempts, step.error, step.started_at, step.finished_at = "running", 1, None, utcnow(), None
+    run_log.append(session, run.tenant_id, run.id, "step.repeated", {"node": node.id, "primitive": node.primitive})
+
+
 def _apply_outcome(session, run: Run, step: StepRun, node: Node, skill: SkillContract, outcome: StepOutcome) -> str | None:
     """Commits one step. Returns a stop reason, or None to continue with the next node."""
     if run.status in TERMINAL_RUN_STATES:
@@ -153,6 +166,7 @@ def _apply_outcome(session, run: Run, step: StepRun, node: Node, skill: SkillCon
         if target is None:
             return _finish_run(session, run, {"outcome": "completed"})
         run.cursor = target
+        _reopen_step(session, run, skill.graph.nodes[target])
         return None
 
     if outcome.kind == "complete":

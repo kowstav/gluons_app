@@ -1,0 +1,135 @@
+"""Unclear orders through the real workflow: nothing is written until a person settled what was unclear."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import select, update
+
+from gluons import approvals
+from gluons.actions import ConnectorContext, ProviderError
+from gluons.connectors.erpnext import CreateErpOrder, ErpOrderConnector
+from gluons.core import utcnow
+from gluons.db.models import Order, Organization
+from gluons.db.session import tenant_tx
+from gluons.runtime import lifecycle
+from helpers import drain
+from test_order_vertical import pending_approval, run_row
+
+
+def send(world, automation_id, event_id, text, **payload):
+    return lifecycle.submit_event(
+        world.tenant_id, automation_id, source="email", source_event_id=event_id,
+        payload={"text": text, "sender": "orders@harbor-bistro.com", "channel": "email", **payload})["run_id"]
+
+
+def decide(world, run_id, decision="approve", resolution=None):
+    with tenant_tx(world.tenant_id, world.user_id) as session:
+        approvals.decide(session, world.owner, pending_approval(world, run_id).id, decision, resolution=resolution)
+    drain()
+
+
+@pytest.fixture
+def orders_task(world, erp, sandbox_erp):
+    world.connect_erp(sandbox_erp)
+    with tenant_tx(world.tenant_id, world.user_id) as session:
+        session.execute(update(Organization).values(timezone="America/Los_Angeles"))
+    return world.supervised_automation()["id"]
+
+
+def test_the_day_written_to_the_erp_is_the_day_the_owner_approved(world, erp, orders_task):
+    run = send(world, orders_task, "no-day", "2 cases FISH-1")
+    drain()
+    approval = pending_approval(world, run)
+    day = approval.records_after_preview["delivery_date"]
+    assert day == (utcnow().astimezone(ZoneInfo("America/Los_Angeles")).date() + timedelta(days=1)).isoformat()
+    assert "assumed, because the customer gave no day" in approval.summary and day in approval.summary
+    decide(world, run)
+    assert erp.orders()[0]["delivery_date"] == day
+    assert run_row(world, run).status == "completed"
+
+
+def test_tomorrow_is_counted_from_when_the_customer_wrote(world, erp, orders_task):
+    # 21:30 on the evening of the day before, in California, is already the next day in UTC.
+    zone = ZoneInfo("America/Los_Angeles")
+    wrote = (datetime.now(zone) + timedelta(days=2)).replace(hour=21, minute=30, second=0, microsecond=0)
+    run = send(world, orders_task, "evening", "2 cases FISH-1\nDeliver tomorrow", sent_at=wrote.isoformat())
+    drain()
+    approval = pending_approval(world, run)
+    assert approval.records_after_preview["delivery_date"] == (wrote.date() + timedelta(days=1)).isoformat()
+    assert "assumed" not in approval.summary
+
+
+def test_a_day_that_passed_during_an_outage_is_not_written(world, erp, orders_task):
+    wrote = utcnow() - timedelta(days=4)
+    run = send(world, orders_task, "late", "2 cases FISH-1\nDeliver tomorrow", sent_at=wrote.isoformat())
+    drain()
+    approval = pending_approval(world, run)
+    assert approval.kind == "review" and "already passed" in approval.summary
+    assert erp.orders() == []
+
+
+@pytest.mark.parametrize("extra", ["ship to our new warehouse", "cancel the rice", "bill us in euros", "We are tax exempt", "also send some olive oil"])
+def test_a_request_outside_the_lines_stops_the_order_and_a_person_can_take_it_as_read(world, erp, orders_task, extra):
+    run = send(world, orders_task, f"extra-{extra}", f"2 cases FISH-1\n{extra}")
+    drain()
+    review = pending_approval(world, run)
+    assert review.kind == "review" and extra in review.summary and erp.orders() == []
+    decide(world, run)
+    # Settling the question is not permission to write. The exact order still needs its own approval.
+    write = pending_approval(world, run)
+    assert write.kind == "action" and write.action == "erp.order.create" and erp.orders() == []
+    decide(world, run)
+    assert len(erp.orders()) == 1 and run_row(world, run).status == "completed"
+
+
+def test_a_reviewer_can_set_the_delivery_day(world, erp, orders_task):
+    run = send(world, orders_task, "pick-day", "2 cases FISH-1\nDeliver next week")
+    drain()
+    day = (utcnow().date() + timedelta(days=9)).isoformat()
+    decide(world, run, resolution={"delivery_date": day})
+    decide(world, run)
+    assert erp.orders()[0]["delivery_date"] == day
+
+
+def test_a_correction_that_still_cannot_be_matched_asks_again(world, erp, orders_task):
+    run = send(world, orders_task, "twice", "3 oil")
+    drain()
+    first = pending_approval(world, run).id
+    decide(world, run, resolution={"lines": [{"item_text": "nothing like it", "quantity": 3}]})
+    second = pending_approval(world, run)
+    assert second.id != first and "nothing like it" in second.summary
+    # The same correction again must ask again, not circle on the old answer.
+    decide(world, run, resolution={"lines": [{"item_text": "nothing like it", "quantity": 3}]})
+    assert pending_approval(world, run).id not in {first, second.id}
+    decide(world, run, resolution={"lines": [{"item_text": "OIL-A", "quantity": 3}]})
+    decide(world, run)
+    assert [item["item_code"] for item in erp.orders()[0]["items"]] == ["OIL-A"]
+
+
+def test_approving_a_line_nobody_corrected_writes_nothing(world, erp, orders_task):
+    run = send(world, orders_task, "uncorrected", "3 oil")
+    drain()
+    decide(world, run)
+    assert erp.orders() == [] and run_row(world, run).outcome["outcome"] == "escalated_to_human"
+
+
+def test_the_same_item_twice_and_unread_files_ask_first(world, erp, orders_task):
+    twice = send(world, orders_task, "same-sku", "2 cases FISH-1\n3 cases fish-1")
+    photo = send(world, orders_task, "photo", "1 case FISH-1", attachments=[{"type": "image", "status": "requires_authorized_download"}])
+    subject = send(world, orders_task, "subject", "4 cases FISH-1", subject="Please cancel yesterday's order")
+    drain()
+    assert "more than one line" in pending_approval(world, twice).summary
+    assert "has not read" in pending_approval(world, photo).summary
+    assert "cancel" in pending_approval(world, subject).summary
+    with tenant_tx(world.tenant_id) as session:
+        assert {order.status for order in session.execute(select(Order)).scalars()} == {"needs_review"}
+
+
+def test_the_connector_never_picks_a_delivery_day():
+    payload = CreateErpOrder.model_validate({"customer": "Harbor Bistro", "reference": "r-1", "items": [{"sku": "FISH-1", "quantity": 1, "unit_price_minor": 100}]})
+    context = ConnectorContext.__new__(ConnectorContext)
+    object.__setattr__(context, "environment", "simulator")
+    with pytest.raises(ProviderError, match="no delivery day"):
+        ErpOrderConnector().prepare(context, payload)

@@ -1,6 +1,6 @@
 """The shared order transaction engine. Email, WhatsApp and voice all converge here.
 
-Matching is deterministic. Anything unclear becomes a review reason; nothing is guessed,
+Reading a message is in `order_reader`. Matching is deterministic. Anything unclear becomes a review reason; nothing is guessed,
 and arithmetic stays in integer minor units. A model may help read messy text, but its
 output goes through these same checks and can never mark a line as resolved by itself.
 """
@@ -8,44 +8,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from gluons.core import fingerprint, utcnow
+from gluons.core import fingerprint
 from gluons.db.models import CatalogItem, Customer
-
-_UNIT_ALIASES = {
-    "kg": "kg", "kgs": "kg", "kilo": "kg", "kilos": "kg",
-    "lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb",
-    "case": "case", "cases": "case", "cs": "case",
-    "box": "box", "boxes": "box",
-    "bag": "bag", "bags": "bag",
-    "each": "each", "ea": "each", "unit": "each", "units": "each", "pc": "each", "pcs": "each",
-}
-_NUMBER_WORDS = {
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
-    "ten": 10, "twelve": 12, "a": 1, "an": 1,
-}
-_LINE = re.compile(
-    r"^\s*(?:[-*•]\s*)?(?P<qty>\d+(?:\.\d+)?|" + "|".join(_NUMBER_WORDS) + r")\s*(?:x\s*)?"
-    r"(?:(?P<unit>" + "|".join(sorted(_UNIT_ALIASES, key=len, reverse=True)) + r")\b\.?\s*)?"
-    r"(?:of\s+)?(?P<item>[A-Za-z0-9][\w\s\-/&']*?)\s*[.!]?\s*$",
-    re.I,
-)
-_DELIVERY = re.compile(r"\b(?:deliver(?:y)?|ship|needed?|by)\b.{0,30}?\b(today|tomorrow|\d{4}-\d{2}-\d{2})\b", re.I)
-_SEPARATORS = re.compile(r"[\n;]|,(?=\s*(?:\d|one|two|three|four|five|six|seven|eight|nine|ten)\b)", re.I)
-_NOISE = re.compile(r"^(?:hi|hello|hey|dear|thanks|thank you|regards|best|cheers|please|order|po\b|purchase order|sent from|from:|to:|subject:)", re.I)
-
-
-@dataclass
-class RequestedLine:
-    raw: str
-    quantity: float
-    unit: str | None
-    item_text: str
+from gluons.order_reader import RequestedLine
 
 
 @dataclass
@@ -61,44 +31,6 @@ class ResolvedLine:
     match: str = "unresolved"  # sku | customer_alias | catalog_alias | name | unresolved
     candidates: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
-
-
-def parse_lines(text: str) -> tuple[list[RequestedLine], list[str]]:
-    """Returns parsed lines and any text that looked like an order line but did not parse."""
-    lines: list[RequestedLine] = []
-    unparsed: list[str] = []
-    for chunk in _SEPARATORS.split(text):
-        candidate = chunk.strip()
-        if not candidate:
-            continue
-        match = _LINE.match(candidate)
-        if match is None:
-            if re.search(r"\d", candidate) and not _NOISE.match(candidate) and not _DELIVERY.search(candidate):
-                unparsed.append(candidate)
-            continue
-        if _DELIVERY.search(candidate) and not match.group("unit"):
-            continue
-        raw_qty = match.group("qty").lower()
-        quantity = float(_NUMBER_WORDS.get(raw_qty, raw_qty))
-        unit = _UNIT_ALIASES.get((match.group("unit") or "").lower())
-        lines.append(RequestedLine(candidate, quantity, unit, match.group("item").strip()))
-    return lines, unparsed
-
-
-def parse_delivery_date(text: str, today: date | None = None) -> str | None:
-    match = _DELIVERY.search(text)
-    if match is None:
-        return None
-    value = match.group(1).lower()
-    base = today or utcnow().date()
-    if value == "today":
-        return base.isoformat()
-    if value == "tomorrow":
-        return (base + timedelta(days=1)).isoformat()
-    try:
-        return date.fromisoformat(value).isoformat()
-    except ValueError:
-        return None
 
 
 def normalize(text: str) -> str:
@@ -166,6 +98,9 @@ def resolve_lines(
                 reasons.append(f"{item.sku} has {item.in_stock} available, and {line.quantity:g} were requested.")
             if not result.problems:
                 result.line_total_minor = int(line.quantity) * item.unit_price_minor
+        if result.sku is not None and any(earlier.sku == result.sku for earlier in resolved):
+            result.problems.append("repeated_item")
+            reasons.append(f"{result.sku} is on more than one line. Check whether the customer wants both.")
         resolved.append(result)
     return resolved, reasons
 
