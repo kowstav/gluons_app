@@ -6,7 +6,7 @@ import { enrollPasskey } from "@/lib/passkeys";
 
 type PasskeyStatus = { available: boolean; enrolled: boolean; recovery_available: boolean };
 
-export default function PasskeySettings() {
+export default function PasskeySettings({ onEnrolled }: { onEnrolled?: () => Promise<void> }) {
   const [status, setStatus] = useState<PasskeyStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,6 +22,7 @@ export default function PasskeySettings() {
     try {
       await enrollPasskey();
       setStatus(await api<PasskeyStatus>("/v1/auth/passkey"));
+      await onEnrolled?.();
     } catch (error) {
       setFailure((error as Error).message);
     } finally {

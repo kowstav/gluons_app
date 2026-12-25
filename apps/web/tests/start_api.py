@@ -97,7 +97,13 @@ def main() -> None:
     get_settings.cache_clear()
     reset_engines()
 
+    from datetime import timedelta
+
+    from gluons import second_factor
     from gluons.runtime import worker
+
+    # Account recovery waits three days. Browser tests cannot, so only this test server shortens it.
+    second_factor.RECOVERY_WAIT = timedelta(seconds=6)
 
     stop = threading.Event()
 

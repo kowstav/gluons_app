@@ -5,6 +5,7 @@ import { api, Organization, Row, Session } from "@/lib/api";
 import { Alert, Heading, human, Section, Tag, useOwnerResource, Waiting } from "./business-ui";
 import Icon from "./icon";
 import PasskeySettings from "./passkey-settings";
+import { AuthenticatorSettings, Outcome, useChange } from "./second-factor";
 
 type Member = { id: string; user_id: string; email: string; display_name: string; role: string; approval_tier_limit: string | null };
 type Invitation = { id: string; email: string; role: string; expires_at: string };
@@ -28,24 +29,6 @@ const LIMITS = [
 const limitLabel = (tier: string | null) => tier === "R4" ? "No limit" : LIMITS.find(([value]) => value === (tier || ""))?.[1] || String(tier);
 const roleName = (role: string) => human(role).replace(/^\w/, letter => letter.toUpperCase());
 const when = (value: string) => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-
-/** Runs one change at a time and reports it in words, next to where it was made. */
-function useChange() {
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function run(work: () => Promise<unknown>, done = "") {
-    setBusy(true); setError(null); setNotice("");
-    try { await work(); setNotice(done); return true; }
-    catch (err) { setError((err as Error).message); return false; }
-    finally { setBusy(false); }
-  }
-  return { error, notice, busy, run, setNotice, setError };
-}
-
-function Outcome({ change }: { change: ReturnType<typeof useChange> }) {
-  return <><Alert error={change.error} />{change.notice && <p className="t-done" role="status"><Icon name="check" size={16} />{change.notice}</p>}</>;
-}
 
 function Person({ name, children }: { name: string; children: ReactNode }) {
   return <div className="t-person"><span className="t-avatar" aria-hidden="true">{(name[0] || "?").toUpperCase()}</span><div>{children}</div></div>;
@@ -156,37 +139,10 @@ function Assistants({ organizationId, canManage }: { organizationId: string; can
 }
 
 function AccountSecurity({ session, onUpdate }: { session: Session; onUpdate: () => Promise<void> }) {
-  const change = useChange();
-  const [mfa, setMfa] = useState<Row | null>(null);
-  const recoveryCodes = Array.isArray(mfa?.recovery_codes) ? mfa.recovery_codes.map(String) : [];
-  async function copy(text: string, label: string) {
-    try { await navigator.clipboard.writeText(text); change.setNotice(`${label} copied.`); }
-    catch { change.setError(`Copy failed; select the ${label.toLowerCase()} manually.`); }
-  }
-  async function confirm(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const body = Object.fromEntries(new FormData(event.currentTarget));
-    await change.run(async () => {
-      setMfa(await api<Row>("/v1/auth/mfa/confirm", { method: "POST", body }));
-      await onUpdate();
-    }, "Authenticator enabled. Save the recovery codes securely.");
-  }
   return <Section title="Account security">
-    <Outcome change={change} />
-    <p className="t-muted">Signed in as <strong>{session.user.email}</strong>. Add an authenticator for a second layer of protection.</p>
-    <PasskeySettings />
-    <button type="button" className="button secondary" disabled={change.busy}
-      onClick={() => void change.run(async () => { setMfa(await api<Row>("/v1/auth/mfa/enroll", { method: "POST" })); })}>Set up authenticator</button>
-    {mfa && <div className="mfa-setup"><p>Store this authenticator setup in your password manager. Keep it private.</p>
-      {Boolean(mfa.secret) && <div className="notice-box"><div><strong>Setup key:</strong> <code className="mono">{String(mfa.secret)}</code></div>
-        <button type="button" className="button secondary compact" onClick={() => void copy(String(mfa.secret), "Authenticator setup key")}>Copy key</button></div>}
-      {Boolean(mfa.otpauth_uri) && <details><summary>Manual authenticator URI</summary><code className="mono">{String(mfa.otpauth_uri)}</code></details>}
-      {recoveryCodes.length > 0 ? <div className="notice-box"><div><strong>Recovery codes (shown once):</strong>
-        <ul className="plain-list">{recoveryCodes.map(code => <li key={code}><code className="mono">{code}</code></li>)}</ul></div>
-        <button type="button" className="button secondary compact" onClick={() => void copy(recoveryCodes.join("\n"), "Recovery codes")}>Copy recovery codes</button></div>
-        : <form onSubmit={confirm}><label>Authenticator code<input name="code" required autoComplete="one-time-code" /></label>
-          <button className="button primary" disabled={change.busy}>Confirm authenticator</button></form>}
-    </div>}
+    <p className="t-muted">Signed in as <strong>{session.user.email}</strong>.</p>
+    <div className="t-block"><div className="t-row"><div><strong>Passkey</strong><span>Sign in with your fingerprint, face or device PIN, and approve spending.</span></div></div><PasskeySettings /></div>
+    <AuthenticatorSettings onUpdate={onUpdate} />
   </Section>;
 }
 

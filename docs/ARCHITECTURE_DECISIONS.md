@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## ADR-072 A lost authenticator has a way back that does not hand the account to whoever has the mailbox
+
+An owner could turn on an authenticator but never change it, renew the recovery codes or remove it. Someone who changed phones used up eight recovery codes and was then locked out for good, so the owner rule in ADR-044 could not be switched on safely.
+
+- **Changing it:** a current code, or a passkey sign-in from the last ten minutes, starts a replacement. The old authenticator works until a code from the new one arrives. The pending secret travels in a sealed ticket tied to the account, the session and the authenticator it replaces, so nothing half-finished is stored.
+- **Recovery codes** can be renewed with a current code. Sign-in protection can be set up only within ten minutes of signing in, so a browser left open or a stolen cookie is not enough.
+- **Lost authenticator, passkey at hand:** a passkey sign-in with user verification already counts as a second factor (ADR-044), so it may remove the lost one at once. This narrows ADR-038, which asked for the lost code as well.
+- **Only the mailbox left:** a fresh email code starts a wait of 72 hours. The account is told by email, with a link that stops it. Entering any valid code stops it too. When the wait ends, another fresh email code removes the authenticator. If the warning cannot be sent, the wait never starts. An unused recovery lapses after seven days.
+- **Turning it off** is refused for owners who must have a second factor and have no passkey. Removing it signs other browsers out. Every change sends an email.
+- **Lockout:** wrong passwords no longer block email-code and passkey sign-in, because anyone who knows the address could trigger that. The lockout still slows password and authenticator guesses.
+
+When the owner rule is on, the web app now shows one page with both choices instead of a workspace full of errors. The setting stays off by default. Turn it on for a deployment only after a physical phone has completed setup, a code sign-in and a mailbox recovery there. Someone who loses the authenticator, the passkey and the mailbox has no self-service way back. Another owner of the business can invite them at a new address and remove the old membership.
+
 ## ADR-071 Invitations follow the authority and the role that sent them
 
 A pending invitation used to stay valid for seven days whatever happened next. An owner who invited someone as an admin by mistake and invited them again as a viewer left both links working, and an administrator removed from a business could still bring people in through links sent earlier.

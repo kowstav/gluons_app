@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 
-from gluons import email_sign_in, identity, passkey_sign_in, passkeys
+from gluons import email_sign_in, identity, passkey_sign_in, passkeys, second_factor
 from gluons.api.deps import SessionDep, session_token
 from gluons.config import get_settings
 from gluons.core import GluonsError, new_secret_token
@@ -32,6 +32,16 @@ class LoginBody(BaseModel):
 
 class MfaBody(BaseModel):
     code: str = Field(min_length=6, max_length=32)
+
+
+class ChangeMfaBody(BaseModel):
+    """A code from the current authenticator, or none right after signing in with a passkey."""
+
+    code: str | None = Field(default=None, min_length=6, max_length=32)
+
+
+class ReplaceMfaBody(MfaBody):
+    ticket: str = Field(min_length=20, max_length=4000)
 
 
 class EmailCodeRequestBody(BaseModel):
@@ -182,12 +192,64 @@ def password_reset_confirm(body: ResetConfirmBody, _: None = limited("password_r
 
 @router.post("/mfa/enroll")
 def mfa_enroll(view: SessionDep) -> dict[str, str]:
-    return identity.begin_mfa_enrollment(view.user_id)
+    return identity.begin_mfa_enrollment(view.user_id, session_id=view.session_id)
 
 
 @router.post("/mfa/confirm")
 def mfa_confirm(body: MfaBody, view: SessionDep) -> dict[str, list[str]]:
-    return {"recovery_codes": identity.confirm_mfa_enrollment(view.user_id, body.code, session_id=view.session_id)}
+    codes = identity.confirm_mfa_enrollment(view.user_id, body.code, session_id=view.session_id)
+    second_factor.tell_turned_on(view.email)
+    return {"recovery_codes": codes}
+
+
+@router.get("/mfa")
+def mfa_status(view: SessionDep, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    return second_factor.status(view)
+
+
+@router.post("/mfa/recovery-codes")
+def mfa_recovery_codes(body: MfaBody, view: SessionDep, _: None = limited("mfa")) -> dict[str, list[str]]:
+    return {"recovery_codes": second_factor.renew_recovery_codes(view, body.code)}
+
+
+@router.post("/mfa/turn-off")
+def mfa_turn_off(body: ChangeMfaBody, view: SessionDep, _: None = limited("mfa")) -> dict[str, bool]:
+    second_factor.turn_off(view, body.code)
+    return {"enabled": False}
+
+
+@router.post("/mfa/replace")
+def mfa_replace(body: ChangeMfaBody, view: SessionDep, response: Response, _: None = limited("mfa")) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
+    return second_factor.begin_replacement(view, body.code)
+
+
+@router.post("/mfa/replace/confirm")
+def mfa_replace_confirm(body: ReplaceMfaBody, view: SessionDep, _: None = limited("mfa")) -> dict[str, list[str]]:
+    return {"recovery_codes": second_factor.confirm_replacement(view, body.ticket, body.code)}
+
+
+@router.post("/mfa/recovery", status_code=202)
+def mfa_recovery(view: SessionDep, _: None = limited("mfa")) -> dict[str, Any]:
+    return second_factor.request_recovery(view)
+
+
+@router.post("/mfa/recovery/finish")
+def mfa_recovery_finish(view: SessionDep, _: None = limited("mfa")) -> dict[str, bool]:
+    second_factor.finish_recovery(view)
+    return {"enabled": False}
+
+
+@router.delete("/mfa/recovery")
+def mfa_recovery_stop_own(view: SessionDep) -> dict[str, str]:
+    second_factor.stop_own_recovery(view)
+    return {"status": "stopped"}
+
+
+@router.post("/mfa/recovery/stop")
+def mfa_recovery_stop(body: TokenBody, _: None = limited("verify_email")) -> dict[str, str]:
+    return {"status": "stopped" if second_factor.stop_recovery(body.token) else "already_closed"}
 
 
 @router.get("/sessions")

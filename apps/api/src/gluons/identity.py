@@ -194,6 +194,36 @@ def _consume_totp(user: User, secret: str, code: str, now: datetime) -> bool:
     return False
 
 
+def _accept_code(user: User, code: str, now: datetime) -> bool:
+    """Spend one authenticator or recovery code. The caller holds the user row and commits either way,
+    so a wrong guess always counts towards the lockout."""
+    if user.mfa_secret_ref is None or user.mfa_enabled_at is None:
+        raise conflict("Two-step verification is not enrolled.")
+    if user.locked_until is not None and user.locked_until > now:
+        raise GluonsError("ACCOUNT_LOCKED", "Too many attempts. Try again in a few minutes.", status=429)
+    secret = vault.open_global(f"mfa:{user.id}", user.mfa_secret_ref)
+    hashed = token_hash(code.strip().upper())
+    if _consume_totp(user, secret, code, now) or hashed in user.mfa_recovery_hashes:
+        user.mfa_recovery_hashes = [h for h in user.mfa_recovery_hashes if h != hashed]
+        user.failed_logins = 0
+        return True
+    user.failed_logins += 1
+    if user.failed_logins >= MAX_FAILED_LOGINS:
+        user.locked_until = now + LOCKOUT
+        user.failed_logins = 0
+    return False
+
+
+def _new_recovery_codes(user: User) -> list[str]:
+    codes = [base64.b32encode(new_secret_token(nbytes=8).encode()).decode()[:16] for _ in range(8)]
+    user.mfa_recovery_hashes = [token_hash(c) for c in codes]
+    return codes
+
+
+# An open request to remove a lost authenticator. See second_factor.py.
+RECOVERY_KIND = "second_factor_recovery"
+
+
 def verify_mfa(session_token: str, code: str) -> None:
     with public_tx() as session:
         identity = _load_session(session, session_token)
@@ -206,27 +236,37 @@ def verify_mfa(session_token: str, code: str) -> None:
         now = utcnow()
         if identity.revoked_at is not None or identity.expires_at <= now:
             raise auth_required()
-        if user.locked_until is not None and user.locked_until > now:
-            raise GluonsError("ACCOUNT_LOCKED", "Too many attempts. Try again in a few minutes.", status=429)
-        secret = vault.open_global(f"mfa:{user.id}", user.mfa_secret_ref)
-        hashed = token_hash(code.strip())
-        if _consume_totp(user, secret, code, now) or hashed in user.mfa_recovery_hashes:
-            user.mfa_recovery_hashes = [h for h in user.mfa_recovery_hashes if h != hashed]
-            user.failed_logins = 0
+        if _accept_code(user, code, now):
             identity.mfa_verified_at = now
+            # Whoever can still use the authenticator does not need it removed.
+            session.execute(update(UserToken).where(UserToken.user_id == user.id, UserToken.kind == RECOVERY_KIND,
+                                                    UserToken.used_at.is_(None)).values(used_at=now))
             return
         # Returning normally commits the failure count, which raising here would roll back.
-        user.failed_logins += 1
-        if user.failed_logins >= MAX_FAILED_LOGINS:
-            user.locked_until = now + LOCKOUT
-            user.failed_logins = 0
+        if user.locked_until is not None and user.locked_until > now:
             identity.revoked_at = now
     raise GluonsError("AUTH_FAILED", "That code is not valid.", status=401)
 
 
-def begin_mfa_enrollment(user_id: str) -> dict[str, Any]:
+RECENT_SIGN_IN = timedelta(minutes=10)
+
+
+def require_recent_sign_in(session: Session, user_id: str, session_id: str) -> IdentitySession:
+    """A browser left signed in, or a stolen cookie, must not be enough to change how the owner signs in."""
+    row = session.get(IdentitySession, session_id, with_for_update=True)
+    now = utcnow()
+    if row is None or row.user_id != user_id or row.revoked_at is not None or row.expires_at <= now:
+        raise auth_required()
+    if now - (row.mfa_verified_at or row.created_at) > RECENT_SIGN_IN:
+        raise GluonsError("SIGN_IN_AGAIN", "Sign in again, then change your sign-in protection.", status=403)
+    return row
+
+
+def begin_mfa_enrollment(user_id: str, *, session_id: str | None = None) -> dict[str, Any]:
     secret = pyotp.random_base32()
     with user_tx(user_id) as session:
+        if session_id is not None:
+            require_recent_sign_in(session, user_id, session_id)
         user = session.get(User, user_id)
         if user is None:
             raise not_found("User")
@@ -253,8 +293,7 @@ def confirm_mfa_enrollment(user_id: str, code: str, *, session_id: str | None = 
         secret = vault.open_global(f"mfa:{user_id}", user.mfa_secret_ref)
         if not _consume_totp(user, secret, code, now):
             raise GluonsError("AUTH_FAILED", "That code is not valid.", status=401)
-        codes = [base64.b32encode(new_secret_token(nbytes=8).encode()).decode()[:16] for _ in range(8)]
-        user.mfa_recovery_hashes = [token_hash(c) for c in codes]
+        codes = _new_recovery_codes(user)
         user.mfa_enabled_at = now
     return codes
 

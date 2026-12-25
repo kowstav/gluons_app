@@ -67,8 +67,8 @@ def finish(browser: str, proof: passkeys.Proof, *, ip: str | None, user_agent: s
         session.execute(text("SELECT set_config('app.user_id', :user, true)"), {"user": user_id})
         user = session.get(User, user_id, with_for_update=True)
         key = session.get(OwnerPasskey, user_id, with_for_update=True)
-        if (key is None or user is None or user.disabled_at or not user.email_verified_at
-                or (user.locked_until and user.locked_until > now)):
+        # Not the password lockout: a passkey cannot be guessed, and strangers can trigger that one.
+        if key is None or user is None or user.disabled_at or not user.email_verified_at:
             raise passkeys._invalid()
         try:
             verified = verify_authentication_response(
