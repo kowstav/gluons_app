@@ -22,4 +22,4 @@ Setting a Klaviyo profile, unsubscribing one, and setting stock may be sent twic
 
 ## Open finding for the runtime owner
 
-When a provider is slow to show a new record, 37 of the 41 writes end as `mismatch` on the first read. That is safe, since nothing is repeated and nothing is called verified. It is also final and raises a critical incident for what may only be a delay. `gateway._perform` could treat a mismatch in the first minutes after a write as `VERIFICATION_PENDING` and read again before deciding. The pack passes with either behaviour.
+When a provider is slow to show a new record, almost every write ends as `mismatch` on the first read. That is safe, since nothing is repeated and nothing is called verified. It is also final and raises a critical incident for what may only be a delay. `gateway._perform` could treat a mismatch in the first minutes after a write as `VERIFICATION_PENDING` and read again before deciding. The pack passes with either behaviour.

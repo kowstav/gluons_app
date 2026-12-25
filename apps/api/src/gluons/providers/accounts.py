@@ -25,7 +25,8 @@ SIMULATOR_DETAIL = "Simulator: no real account. Results are labelled simulator a
 
 def _simulated_provider(provider: str) -> catalog.ProviderInfo:
     info = catalog.get(provider)
-    if info is None or info.kind in ("native", "recommendation_only") or not simulator.supports(provider):
+    # A native provider counts only once it has a simulator of its own, as Shopify does.
+    if info is None or info.kind == "recommendation_only" or not simulator.supports(provider):
         raise GluonsError("PROVIDER_UNSUPPORTED", "This provider has no offline simulator connection.", status=422)
     return info
 
@@ -38,10 +39,21 @@ def simulator_scopes(provider: str) -> list[str]:
     return sorted({scope for spec in all_actions().values() for scope in spec.required_scopes.get(provider, ())})
 
 
+def _account(provider: str, tenant_id: str) -> dict[str, Any]:
+    if provider == "shopify":
+        from gluons.commerce import shopify_simulator
+
+        # A store reports its own scopes, so its connection starts with exactly those.
+        return {**shopify_simulator.connection_fields(tenant_id), "scopes": sorted(shopify_simulator.store(tenant_id)["scopes"])}
+    return {"external_account_id": f"simulator:{provider}", "metadata": {"simulator": True},
+            "credential": simulator.credential(provider), "scopes": simulator_scopes(provider)}
+
+
 def connect_simulator(principal: Principal, provider: str) -> dict[str, Any]:
     principal.require("connections:manage")
     info = _simulated_provider(provider)
-    account_id = f"simulator:{provider}"
+    account = _account(provider, principal.tenant_id)
+    account_id = account["external_account_id"]
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         session.get(Organization, principal.tenant_id, with_for_update=True)
         existing = session.scalar(select(Connection).where(
@@ -51,9 +63,9 @@ def connect_simulator(principal: Principal, provider: str) -> dict[str, Any]:
         connection = Connection(
             id=new_id("con"), tenant_id=principal.tenant_id, provider=provider, environment="simulator",
             external_account_id=account_id, account_display=f"{info.display_name} simulator", created_by=principal.actor_id,
-            credential_ref=vault.store(session, principal.tenant_id, f"{provider}_simulator", simulator.credential(provider)),
-            granted_scopes=simulator_scopes(provider), status="connected", status_detail=SIMULATOR_DETAIL,
-            metadata_json={"simulator": True}, last_checked_at=utcnow(),
+            credential_ref=vault.store(session, principal.tenant_id, f"{provider}_simulator", account["credential"]),
+            granted_scopes=account["scopes"], status="connected", status_detail=SIMULATOR_DETAIL,
+            metadata_json=account["metadata"], last_checked_at=utcnow(),
         )
         session.add(connection)
         session.flush()

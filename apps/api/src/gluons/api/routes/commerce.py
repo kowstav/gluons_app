@@ -9,7 +9,7 @@ from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import IdempotencyKey, PrincipalDep, current_principal, current_session, idempotent
-from gluons.commerce import install, service
+from gluons.commerce import golive, install, service
 from gluons.config import get_settings
 from gluons.connectors.shopify import ProductDraft, PublishProduct, RecordFulfillment
 from gluons.core import GluonsError, validation_failed
@@ -58,6 +58,10 @@ class FulfillmentRequest(BaseModel):
     connection_id: str
     plan_id: str | None = None
     fulfillment: RecordFulfillment
+
+
+class GoLiveCheck(BaseModel):
+    test_order_id: str = Field(pattern=r"^gid://shopify/Order/[0-9]+$")
 
 
 class ProviderFact(BaseModel):
@@ -152,6 +156,23 @@ def verify(connection_id: str, principal: PrincipalDep) -> dict:
 @router.post("/plans/{plan_id}/readiness")
 def readiness(plan_id: str, principal: PrincipalDep, order_id: str | None = None) -> dict:
     return service.readiness(principal, plan_id, order_id=order_id)
+
+
+@router.post("/plans/{plan_id}/launch-manifest")
+def launch_manifest(plan_id: str, body: golive.Manifest, principal: PrincipalDep) -> dict:
+    """Fix the exact products, sales channel, shipping path and tax decision. Repeating it changes nothing."""
+    return golive.set_manifest(principal, plan_id, body)
+
+
+@router.post("/plans/{plan_id}/go-live-check")
+def go_live_check(plan_id: str, body: GoLiveCheck, principal: PrincipalDep) -> dict:
+    return golive.check(principal, plan_id, test_order_id=body.test_order_id)
+
+
+@router.post("/plans/{plan_id}/go-live-approval")
+def go_live_approval(plan_id: str, principal: PrincipalDep) -> dict:
+    """Ask the owner, in Gluons Web, to approve the checked manifest. Publishing each product still needs its own approval."""
+    return golive.request_approval(principal, plan_id)
 
 
 @router.post("/catalog/drafts")

@@ -132,7 +132,7 @@ def revoke_key(provider_id: str, tenant_id: str, revoked: bool = True) -> None:
 
 def authorized(request: httpx.Request) -> bool:
     for name in ("authorization", "x-api-key", "x-authorization", "cj-access-token", "shippo-auth-token", "apikey",
-                 "x-tts-access-token"):
+                 "x-tts-access-token", "x-shopify-access-token"):
         value = request.headers.get(name, "")
         if value.lower().startswith("basic "):
             try:
@@ -173,9 +173,9 @@ def transport(provider_id: str, tenant_id: str) -> httpx.MockTransport:
             current = state(provider_id, tenant_id)
             if current.key_revoked or not authorized(request):
                 return json_response(401, {"error": {"code": "simulator_credential_required"}})
-            path = request.url.path
-            current.requests.append((request.method, path))
-            fault = _take_fault(current, request.method, path)
+            method, path = _route(simulator, request)
+            current.requests.append((method, path))
+            fault = _take_fault(current, method, path)
             if fault is None:
                 return _answer(simulator, request, current)
             if fault.status:
@@ -207,8 +207,14 @@ def transport(provider_id: str, tenant_id: str) -> httpx.MockTransport:
 def _answer(simulator: Simulator, request: httpx.Request, current: SimState) -> httpx.Response:
     response = simulator.handle(request, current)
     if response.status_code < 300:
-        current.applied.append((request.method, request.url.path))
+        current.applied.append(_route(simulator, request))
     return response
+
+
+def _route(simulator: Simulator, request: httpx.Request) -> tuple[str, str]:
+    """What the request does. A provider with one address for everything, such as GraphQL, names its own."""
+    named = getattr(simulator, "route", None)
+    return named(request) if named else (request.method, request.url.path)
 
 
 def _take_fault(current: SimState, method: str, path: str) -> Fault | None:

@@ -306,6 +306,10 @@ def _reserve_plan_action(principal: Principal, *, plan_id: str, action: str, aut
                 raise not_found("Business launch plan")
             if plan.branch_status in ("PAUSED", "CANCELLED") or plan.state.get("store_connection_id") != connection_id:
                 raise GluonsError("PLAN_NOT_RUNNABLE", "The plan must be running and bound to this store.", status=409)
+            if action == "shopify.product.publish":
+                from gluons.commerce import golive
+
+                golive.assert_may_publish(session, plan, connection, normalized)
             context = readiness_projection.plan_action_context(plan, connection)
             intent = session.scalar(select(LaunchEvidence).where(LaunchEvidence.kind == "provider_action_intent",
                 LaunchEvidence.detail["key_hash"].as_string() == key_hash))
@@ -372,13 +376,17 @@ def execute_commerce_action(principal: Principal, *, action: str, automation_id:
         automation = session.get(Automation, automation_id)
         if automation is None:
             raise not_found("Automation")
-        _connection(session, connection_id)
+        connection = _connection(session, connection_id)
         if plan_id:
             plan = session.get(LaunchPlan, plan_id)
             if plan is None:
                 raise not_found("Business launch plan")
             if plan.branch_status in ("PAUSED", "CANCELLED") or plan.state.get("store_connection_id") != connection_id:
                 raise GluonsError("PLAN_NOT_RUNNABLE", "The plan must be running and bound to this store.", status=409)
+        elif action == "shopify.product.publish":
+            from gluons.commerce import golive
+
+            golive.assert_not_bypassed(session, connection)
         mode = automation.mode
     if plan_id:
         stop = _reserve_plan_action(principal, plan_id=plan_id, action=action, automation_id=automation_id,
@@ -584,6 +592,7 @@ def webhook(connection_id: str, raw: bytes, signature: str, event_id: str, topic
 
 
 APP_TOPICS = ("app/uninstalled", "shop/redact", "customers/redact", "customers/data_request")
+SCOPES_TOPIC = "app/scopes_update"
 ORDER_TOPICS = ("orders/paid", "orders/updated", "orders/create")
 
 
@@ -622,6 +631,9 @@ def app_webhook(raw: bytes, signature: str, webhook_id: str, topic: str, shop_he
             return {"status": "ignored_unknown_store"}
         # Order evidence is only ever recorded after reading the order back from that store.
         return webhook(active[0], raw, signature, webhook_id, topic, shop)
+    if topic == SCOPES_TOPIC:
+        # The signed body names no store, so it only prompts Gluons to ask the store what it grants now.
+        return _scopes_changed(shopify.shop_domain(shop_header))
     if topic not in APP_TOPICS:
         return {"status": "ignored_topic"}
     shop = _signed_shop(topic, payload)
@@ -643,6 +655,38 @@ def app_webhook(raw: bytes, signature: str, webhook_id: str, topic: str, shop_he
         session.execute(WebhookInbox.__table__.update().where(WebhookInbox.id == inserted[0]).values(status="processed", processed_at=utcnow(),
                                                                                                     payload={"shop": shop, "outcome": outcome}))
     return {"status": "processed", "outcome": outcome}
+
+
+def _scopes_changed(shop: str) -> dict:
+    """Read the granted access back from the store. Losing some stops the actions that need it, at the gateway."""
+    from gluons.db.session import system_tx
+    with system_tx() as session:
+        active = [(c.id, c.tenant_id) for c in _shop_connections(session, shop) if c.disconnected_at is None and c.status == "connected"]
+    if len(active) != 1:
+        return {"status": "ignored_unknown_store"}
+    connection_id, tenant_id = active[0]
+    with tenant_tx(tenant_id) as session:
+        connection = _connection(session, connection_id)
+        try:
+            identity = shopify.identity(shop, shopify.get_credential(session, tenant_id, connection)["access_token"])
+        except ProviderError as exc:
+            # Shopify sends the event again later. Nothing is changed on its word alone.
+            raise _provider_failure(exc) from exc
+        if identity["id"] != connection.external_account_id:
+            raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The Shopify account changed. Reconnect.", status=409)
+        before, now = set(connection.granted_scopes), set(identity["scopes"])
+        connection.granted_scopes, connection.last_checked_at = sorted(now), utcnow()
+        lost = sorted(before - now)
+        if before != now:
+            connection.version += 1
+            audit.record(session, tenant_id=tenant_id, category="permission", event_type="shopify.scopes_changed", actor="shopify_webhook",
+                         resource_type="connection", resource_id=connection.id, data={"added": sorted(now - before), "removed": lost})
+        if lost:
+            events.notify(session, tenant_id, kind="connection_changed", severity="action", link="/connections",
+                          title="Your Shopify store changed what Gluons may do",
+                          body="Shopify no longer allows: " + ", ".join(lost) + ". Work that needs it waits until you allow it again.",
+                          resource_type="connection", resource_id=connection.id)
+        return {"status": "processed", "outcome": {"added": sorted(now - before), "removed": lost}}
 
 
 # Each compliance body must carry its own fields and none of another topic's. A store erasure

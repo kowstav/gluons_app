@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
 from gluons import gateway
+from gluons.commerce import shopify_simulator as store
+from gluons.commerce.shipping import record as shipping_record
 from gluons.connectors import (
     amazon_sp_api,
     beehiiv,
@@ -23,11 +25,13 @@ from gluons.connectors import (
     etsy,
     ghost,
     klaviyo,
+    load_all,
     loop_returns,
     paddle,
     printful,
     printify,
     razorpay,
+    shipping,
     shippo,
     shiprocket,
     stripe_connect,
@@ -36,8 +40,11 @@ from gluons.connectors import (
 )
 from gluons.connectors import cjdropshipping as cj
 from gluons.core import utcnow
+from gluons.db.session import tenant_tx
 from gluons.providers import simulator
 from provider_flow import approve_and_run, automation, connect, request
+
+load_all()
 
 
 @dataclass
@@ -98,7 +105,8 @@ class Scenario:
     settle: Callable[[str], Any] | None = None
     # Setting a quantity twice leaves the same quantity, so a second send does no harm.
     repeat_is_harmless: bool = False
-    # When an answer is lost, Loop cannot say whether it took the request. Gluons must then stop, not send again.
+    # When an answer is lost, the provider cannot say for certain that it never took the request. Gluons must
+    # then stop, not send again.
     stops_when_unsure: bool = False
 
     def __str__(self) -> str:
@@ -312,6 +320,33 @@ def _amazon_stock(kit: Kit) -> dict[str, Any]:
     return {"sku": "MUG-1", "marketplace_id": "ATVPDKIKX0DER", "quantity": 4, "expected_quantity": 10}
 
 
+def _product(kit: Kit) -> dict[str, Any]:
+    return {"title": "Mug", "vendor": "Studio North", "description_text": "Plain clay mug", "source_evidence": ["https://studio.example.test/mug"]}
+
+
+def _publication(kit: Kit) -> dict[str, Any]:
+    draft = kit.first("shopify.product.create_draft", _product(kit))
+    store.activate_product(kit.tenant, draft.provider_object_id)
+    return {"product_id": draft.provider_object_id, "publication_id": store.PUBLICATION, "expected_title": "Mug"}
+
+
+def _fulfilment(kit: Kit) -> dict[str, Any]:
+    """A paid order whose parcel the carrier already has."""
+    order = store.place_order(kit.tenant, {"gid://shopify/Product/1": 2})
+    carrier = Kit(kit.world, replace(BY_ACTION[shippo.LABEL], also=(shippo.SHIPMENT, shipping.DISPATCH)))
+    label = carrier.first(shippo.LABEL, {**_label(carrier), "order_id": order["id"]})
+    number = label.receipt["tracking_number"]
+    shippo.simulate_scan(kit.tenant, number, "TRANSIT")
+    sent = shipping_record(kit.world.owner, label_receipt_id=label.receipt_id, fact="dispatch")
+    assert sent.verified, (sent.status, sent.reasons)
+    with tenant_tx(kit.tenant) as db:
+        carrier_name = db.get(gateway.ActionReceipt, sent.receipt_id).readback["carrier"]
+    lines = order["fulfillmentOrder"]["lineItems"]["nodes"]
+    return {"order_id": order["id"], "fulfillment_order_id": order["fulfillmentOrder"]["id"], "carrier": carrier_name,
+            "line_items": [{"id": line["id"], "quantity": line["remainingQuantity"]} for line in lines],
+            "tracking_number": number, "shipment_receipt_id": sent.receipt_id}
+
+
 _STRIPE_PAGE = {"product_name": "Hoodie pre-order", "unit_amount_minor": 6_500, "quantity": 2, "currency": "USD",
                 "reference": "order-1", "success_url": "https://shop.example.test/thanks"}
 _RAZORPAY_LINK = {"amount_minor": 149_900, "currency": "INR", "description": "Kurta set", "reference": "order-1",
@@ -364,7 +399,12 @@ SCENARIOS = (
     Scenario("etsy", etsy.SET_QUANTITY, "PUT", r"/v3/application/listings/\d+/inventory", _etsy_stock, repeat_is_harmless=True),
     Scenario("tiktok_shop", tiktok_shop.SET_INVENTORY, "POST", r".+/inventory/update", _tiktok_stock, repeat_is_harmless=True),
     Scenario("amazon_sp_api", amazon_sp_api.SET_QUANTITY, "PATCH", r"/listings/.+", _amazon_stock, repeat_is_harmless=True),
+    # A Shopify request is named by its operation. A missing product or fulfilment may only be slow to appear, so Gluons stops.
+    Scenario("shopify", "shopify.product.create_draft", "POST", "/GluonsStageProduct", _product, stops_when_unsure=True),
+    Scenario("shopify", "shopify.product.publish", "POST", "/GluonsPublishProduct", _publication, also=("shopify.product.create_draft",)),
+    Scenario("shopify", "shopify.fulfillment.create", "POST", "/GluonsRecordFulfillment", _fulfilment, stops_when_unsure=True),
 )
+BY_ACTION = {scenario.action: scenario for scenario in SCENARIOS}
 
 
 def ready(world: Any, scenario: Scenario) -> tuple[Kit, dict[str, Any]]:
