@@ -86,10 +86,25 @@ CARD_URI = "ui://gluons/card-v1.html"
 CARD_MIME = "text/html;profile=mcp-app"  # MCP Apps (ChatGPT, Claude); window.openai is feature-detected in the card.
 
 
+def _app_callable() -> dict[str, Any]:
+    """Tool metadata that lets the Gluons card call a tool when the owner taps, as well as the assistant."""
+    return {"ui": {"visibility": ["model", "app"]}, "openai/widgetAccessible": True}
+
+
 def _card(invoking: str, invoked: str) -> dict[str, Any]:
     """Tool metadata that renders a result as the Gluons card in hosts that support MCP Apps."""
-    return {"ui": {"resourceUri": CARD_URI}, "openai/outputTemplate": CARD_URI,
-            "openai/toolInvocation/invoking": invoking, "openai/toolInvocation/invoked": invoked}
+    return {"ui": {"resourceUri": CARD_URI, "visibility": ["model", "app"]}, "openai/outputTemplate": CARD_URI,
+            "openai/widgetAccessible": True, "openai/toolInvocation/invoking": invoking, "openai/toolInvocation/invoked": invoked}
+
+
+def _card_resource() -> dict[str, Any]:
+    """What the card may reach: no other site for data or files, and only Gluons Web for the links it opens."""
+    return {"ui": {"prefersBorder": False, "csp": {"connectDomains": [], "resourceDomains": []}},
+            "openai/widgetDescription": "Shows Gluons' current question with answer buttons, the work split and the finished plan. "
+                                        "The owner answers in the card, so don't repeat its question or choices in text.",
+            "openai/widgetPrefersBorder": False,
+            "openai/widgetCSP": {"connect_domains": [], "resource_domains": [],
+                                 "redirect_domains": list(get_settings().web_origins)}}
 
 
 def create_server() -> MCPServer:
@@ -101,6 +116,8 @@ def create_server() -> MCPServer:
                      "Use inspect_automation to check the skill, then take the supported step the user requested, such as saving a draft or running a shadow trial. "
                      "When the owner has no launch plan or asks for business ideas or how to start a business, call start_business_discovery "
                      "and ask only the returned question.prompt with its question.choices, verbatim and in order. "
+                     "Where the app shows the Gluons card, the owner answers there: don't repeat its question or choices, and "
+                     "read get_business_discovery_state before you continue, because answers given in the card are already saved. "
                      "For handing off existing work, use start_workflow_setup and follow its current question. "
                      "Read the operating instructions for the user's intent with get_assistant_guide. "
                      "Explain the returned decision plan and setup areas in chat. Ask for rules before planning delegated choices. "
@@ -116,9 +133,7 @@ def create_server() -> MCPServer:
 
     @server.resource(CARD_URI, name="gluons_card", title="Gluons card", mime_type=CARD_MIME,
                      description="Gluons' in-chat card for questions, the owner-fit split and the finished plan.",
-                     meta={"ui": {"prefersBorder": False, "csp": {"connectDomains": [], "resourceDomains": []}},
-                           "openai/widgetDescription": "Shows Gluons' current question, the work split and the finished plan.",
-                           "openai/widgetPrefersBorder": False})
+                     meta=_card_resource())
     def gluons_card() -> str:
         return (Path(__file__).parent / "widgets" / "card.html").read_text(encoding="utf-8")
 
@@ -183,7 +198,7 @@ def create_server() -> MCPServer:
                    "interest_tags": interest_tags or []}
         return _call(lambda p: archetype_service.recommend_for(p, profile))
 
-    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False}, meta=_card("Starting your plan", "Ready for your answers"))
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}, meta=_card("Starting your plan", "Ready for your answers"))
     def start_business_discovery(idempotency_key: Key, archetype_id: Id | None = None) -> dict[str, Any]:
         """Start server-controlled business discovery for the owner. Nothing is authorized.
 
@@ -193,7 +208,7 @@ def create_server() -> MCPServer:
         return _mutate("start_business_discovery", idempotency_key, {"archetype_id": archetype_id},
                        lambda p: discovery_sessions.start(p, archetype_id=archetype_id))
 
-    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False}, meta=_card("Saving your answer", "Answer saved"))
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}, meta=_card("Saving your answer", "Answer saved"))
     def answer_business_discovery(discovery_session_id: Id, question_id: Id,
                                   answer: str | int | float | bool | Annotated[list[str], Field(max_length=20)],
                                   expected_version: Version,
@@ -206,7 +221,7 @@ def create_server() -> MCPServer:
         return _call(lambda p: discovery_sessions.answer(p, discovery_session_id, question_id=question_id, value=answer,
                                                          expected_version=expected_version, acknowledge=acknowledge))
 
-    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}, meta=_app_callable())
     def revise_business_discovery_answer(discovery_session_id: Id, question_id: Id, expected_version: Version) -> dict[str, Any]:
         """Reopen an earlier answer the owner wants to change. It and every later answer are asked again in order.
 
@@ -215,22 +230,23 @@ def create_server() -> MCPServer:
         return _call(lambda p: discovery_sessions.revise(p, discovery_session_id, question_id=question_id,
                                                          expected_version=expected_version))
 
-    @server.tool(annotations={"readOnlyHint": True}, meta=_card("Checking your plan", "Plan loaded"))
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False}, meta=_card("Checking your plan", "Plan loaded"))
     def get_business_discovery_state(discovery_session_id: Id | None = None) -> dict[str, Any]:
         """Return the current discovery question and progress. Without an id, the owner's latest open discovery."""
         if discovery_session_id:
             return _call(lambda p: discovery_sessions.get_state(p, discovery_session_id))
         return _call(lambda p: {"discovery": discovery_sessions.latest_open(p)})
 
-    @server.tool(annotations={"readOnlyHint": True}, meta=_card("Reading your goal", "Matched a business type"))
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
     def match_business_goal(goal: Annotated[str, Field(min_length=3, max_length=300)]) -> dict[str, Any]:
         """Turn the owner's words, such as "build me an online tshirt store", into the most likely business type.
 
-        Use it first when the owner names a goal, then start_business_discovery with the matched archetype_id.
+        Use it first when the owner names a goal, then call start_business_discovery with the matched archetype_id
+        in the same turn. Don't ask the owner to confirm the match unless the alternatives are just as likely.
         """
         return _call(lambda p: archetype_service.match_goal(p, goal))
 
-    @server.tool(annotations={"readOnlyHint": True}, meta=_card("Preparing a few questions", "Questions ready"))
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False}, meta=_card("Preparing a few questions", "Questions ready"))
     def get_owner_fit_questions(archetype_id: Id) -> dict[str, Any]:
         """Four short questions about the owner's experience, designs, time and how hands-on they want to be.
 
@@ -238,7 +254,7 @@ def create_server() -> MCPServer:
         """
         return _call(lambda p: owner_fit.questions(p, archetype_id))
 
-    @server.tool(annotations={"readOnlyHint": True}, meta=_card("Splitting the work", "Work split"))
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False}, meta=_card("Splitting the work", "Work split"))
     def assess_owner_fit(archetype_id: Id, selling_experience: str, creative_assets: str, weekly_hours: str,
                          hands_on: str) -> dict[str, Any]:
         """Split the 30-day launch plan into what Gluons handles, what the owner decides and what the owner does.
@@ -249,7 +265,7 @@ def create_server() -> MCPServer:
                    "weekly_hours": weekly_hours, "hands_on": hands_on}
         return _call(lambda p: owner_fit.assess(p, archetype_id, answers))
 
-    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False}, meta=_card("Building your business", "Business set up"))
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}, meta=_card("Building your business", "Business set up"))
     def materialize_business_blueprint(discovery_session_id: Id, idempotency_key: Key) -> dict[str, Any]:
         """Create the launch plan, a setup limited to the chosen providers and paused automations from a finished discovery.
 
