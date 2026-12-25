@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from gluons import alert_routing, mail
 from gluons.authz import Role
 from gluons.config import get_settings
-from gluons.core import new_id, utcnow
-from gluons.db.models import Membership, Notification, OutboxEvent, User
+from gluons.core import GluonsError, new_id, utcnow
+from gluons.db.models import Membership, Notification, Organization, OutboxEvent, User
 from gluons.db.session import system_tx
 
 URGENT_WINDOW = timedelta(days=1)
@@ -85,7 +85,11 @@ def deliver_urgent(*, limit: int = 50) -> int:
         or_(Notification.deliver_after.is_(None), Notification.deliver_after <= now),
         or_(Notification.delivered_at.is_(None), Notification.escalate_after <= now),
     )
-    pending_query = select(Notification.id).where(*pending)
+    pending_query = (
+        select(Notification.id)
+        .join(Organization, Organization.id == Notification.tenant_id)
+        .where(Organization.deleted_at.is_(None), *pending)
+    )
     if allowed is not None:
         recipients = recipients.where(User.email.in_(allowed))
         pending_query = pending_query.where(recipients.where(
@@ -98,7 +102,7 @@ def deliver_urgent(*, limit: int = 50) -> int:
     with system_tx() as session:
         notification_ids = session.scalars(pending_query.order_by(Notification.created_at).limit(limit)).all()
     sent = 0
-    failures: list[OSError] = []
+    failures: list[Exception] = []
     for notification_id in notification_ids:
         with system_tx() as session:
             row = session.scalar(select(Notification).where(Notification.id == notification_id, *pending)
@@ -128,15 +132,16 @@ def deliver_urgent(*, limit: int = 50) -> int:
     return sent
 
 
-def _send_alert(row: Notification, recipients, body: str, failures: list[OSError]) -> bool:
+def _send_alert(row: Notification, recipients, body: str, failures: list[Exception]) -> bool:
     """Return whether all current recipients have a confirmed send."""
     emailed = set(row.emailed_user_ids)
     for user_id, address in recipients:
         if user_id in emailed:
             continue
         try:
-            mail.send(address, f"Gluons: {row.title}", body)
-        except OSError as exc:
+            safe_subject = " ".join(f"Gluons: {row.title}".replace("\r", " ").replace("\n", " ").split())
+            mail.send(address, safe_subject, body)
+        except (OSError, ValueError, GluonsError) as exc:
             failures.append(exc)
         else:
             emailed.add(user_id)

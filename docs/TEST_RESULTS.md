@@ -2,6 +2,31 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Backend production-readiness audit (2026-12-10)
+
+Claude, uncommitted work on `claude/production-readiness` based on `main` at `4c1b226`. Details: [CLAUDE_PROGRESS.md](execution/CLAUDE_PROGRESS.md).
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator | **939 passed**, 0 failed, 0 skipped |
+| Playwright against the real API and PostgreSQL, desktop Chromium and Pixel 7 | **17 passed, 1 failed** (5.2 min). The failure was desktop `Feed groups updates, Live pauses work and Insights shows recorded progress`: after Refresh the Feed still showed "Your feed is quiet". The test then passed 4 of 4 repeats on desktop and passed on mobile. Recorded as an intermittent Feed race, below |
+| Ruff across `apps/api` | Passed |
+| Traceability | 86 requirements, 0 problems |
+| `tsc --noEmit` in `apps/web` | Passed (no web files changed) |
+
+New coverage in `test_platform_hardening.py`: UTC database sessions; tenant-bound member ids; owner-only grant of owner and approver roles and of approval limits; approval limits enforced on decisions; organization country and time zone validation; the optional owner second factor (password, email code, authenticator and passkey sessions); trusted-proxy client addresses on sign-in sessions; purging ended sign-ins; hosted boot refusing file mail; `smtp://` STARTTLS and `smtps://` implicit TLS (**provider double**, no mail server contacted); stale invitations; listing and cancelling invitations; and recovery after an expired verification link.
+
+Problems found and fixed during this round:
+
+- **Time zones:** database sessions read timestamps in the server's local zone, so one instant serialised as `+00:00` or `+05:30`. This failed `test_alert_simulation.py` on an IST machine. Every engine now pins `timezone=UTC`.
+- **Authority:** an admin could grant, change or remove the approver role (ADR-043). Another business's membership id gave a 500 instead of 404, and an unknown role gave a 500 instead of 422. Accepting an older invitation could demote an active member, including the last owner.
+- **Validation:** `timezone: null` or an unknown zone on organization update gave a 500 or was stored; lower-case countries from onboarding later failed Passport confirmation.
+- **Flaky tests:** a TOTP 30-second boundary in `test_security_hardening.py`, and a load-dependent retry window in `test_business_rehearsal.py`. Both now hold under the timing that made them fail.
+
+Environment: the first Playwright start timed out because `.pgdata/web-e2e` (36 databases, 421 MB) was recovering from an unclean shutdown on November 21 and spent over 90 seconds syncing the data directory, longer than `pg_ctl`'s 60-second start limit. The Playwright results above are from the rerun after recovery finished.
+
+Not run: Docker image build, Terraform, any staging or provider sandbox step.
+
 ## Account connections and remaining work (2026-11-07)
 
 All runs are from the final commit of this round.

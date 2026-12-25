@@ -17,22 +17,28 @@ from sqlalchemy.pool import NullPool
 
 from gluons.config import get_settings
 
+# Every session reads timestamps back in UTC. Otherwise a value written as UTC returns
+# in the database server's local zone, and the same instant serialises two ways.
+UTC_SESSION = {"options": "-c timezone=UTC"}
+
 
 @lru_cache
 def app_engine() -> Engine:
-    return create_engine(get_settings().database_url, pool_pre_ping=True, pool_size=10, max_overflow=20)
+    return create_engine(get_settings().database_url, pool_pre_ping=True, pool_size=10, max_overflow=20,
+                         connect_args=UTC_SESSION)
 
 
 @lru_cache
 def system_engine() -> Engine:
-    return create_engine(get_settings().system_database_url, pool_pre_ping=True, pool_size=5, max_overflow=10)
+    return create_engine(get_settings().system_database_url, pool_pre_ping=True, pool_size=5, max_overflow=10,
+                         connect_args=UTC_SESSION)
 
 
 @lru_cache
 def lock_engine() -> Engine:
     # Locks span provider calls, so they must not occupy the application pool:
     # otherwise each lock holder could starve its own short DB transactions.
-    return create_engine(get_settings().database_url, poolclass=NullPool)
+    return create_engine(get_settings().database_url, poolclass=NullPool, connect_args=UTC_SESSION)
 
 
 def reset_engines() -> None:

@@ -1,5 +1,13 @@
 # Architecture decisions
 
+## ADR-044 Optional second factor for owners
+
+`GLUONS_MFA_REQUIRED_FOR_OWNERS` was listed in `.env.example` but nothing read it. When it is on, an owner's browser session must come from a passkey sign-in or carry a verified authenticator code before any route that needs the business principal, including assistant consent, will act for the owner. Password and email-code sessions alone answer `403 SECOND_FACTOR_REQUIRED`. Passkey and authenticator enrollment use the plain session dependency, so the owner can still satisfy the rule. `/v1/auth/session` reports `second_factor` and `owner_second_factor_required` so the web app can route there first. Other roles are unaffected. Assistant tokens issued before the setting was turned on keep their existing binding until revoked; the check applies at consent. The default stays off until the web app handles the error.
+
+## ADR-043 Approval authority is granted only by an owner
+
+Blueprint doc 08 lets an admin manage technical integrations "within delegated limits" but not override owner legal or spend limits. The approver role carries `approvals:decide`, so an admin who could invite or promote an approver (including a second account of their own) could approve spend the owner never delegated. Only an owner may now grant, change or remove the `owner` and `approver` roles. Admins keep invitations and role changes among admin, operator, viewer, field representative and support. Member ids are resolved inside the current business only: the memberships policy also shows a caller's own rows in other businesses, which previously surfaced as a database policy error instead of `404`.
+
 ## ADR-042 Owner rules for operational email alerts
 
 Expose versioned routing for supported operational email events to owners with the separately granted alert settings scope. Each rule chooses an active member role, optional quiet hours in a named timezone, and an acknowledgement deadline with owner fallback. Apply the rule when a new alert is created so a later preference change preserves the routing of alerts already emitted. Existing mandatory safety and security alerts retain their defaults.

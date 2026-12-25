@@ -27,6 +27,9 @@ def database():
     os.environ.update(db.environment())
     os.environ["GLUONS_ENV"] = "test"
     os.environ["GLUONS_MAIL_DIR"] = str(TEST_DATA / "mail")
+    # Every test client shares one address. Set in the environment so limits stay off after
+    # a test reloads settings; limiter tests turn them on with monkeypatch.
+    os.environ["GLUONS_RATE_LIMITS_ENABLED"] = "false"
     devdb.migrate(db)
 
     from gluons.config import get_settings
@@ -34,8 +37,6 @@ def database():
     from gluons.skills.registry import get_registry
 
     get_settings.cache_clear()
-    # Every test client shares one address. test_security_hardening turns limits back on.
-    get_settings().rate_limits_enabled = False
     reset_engines()
     get_registry.cache_clear()
     yield db

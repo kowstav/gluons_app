@@ -30,6 +30,7 @@ from gluons.skills.domain import dispatch, drafts, reorder
 Id = Annotated[str, Field(min_length=1, max_length=100)]
 Key = Annotated[str, Field(min_length=8, max_length=200)]
 Version = Annotated[int, Field(ge=1)]
+Provider = Literal["gmail", "whatsapp_business", "shopify", "elevenlabs", "erpnext"]
 
 
 class TokenVerifier:
@@ -375,8 +376,12 @@ def create_server() -> MCPServer:
         return _call(lambda p: {"connections": service.list_connections(p)})
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
-    def connect_service(provider: str, capabilities: list[str], idempotency_key: Key) -> dict[str, Any]:
-        """Open a secure onboarding session; visiting its URL grants no provider or operating authority."""
+    def connect_service(provider: Provider, capabilities: list[str], idempotency_key: Key) -> dict[str, Any]:
+        """Open a secure onboarding session; visiting its URL grants no provider or operating authority.
+
+        Gmail capabilities: read_order_messages, read_messages, send_order_confirmations, send_messages.
+        ERPNext capabilities: read_sales_orders.
+        """
         from gluons.connections import service
         return _mutate("connect_service", idempotency_key, {"provider": provider, "capabilities": capabilities},
                        lambda p: service.begin_session(p, provider, capabilities=capabilities))
@@ -401,9 +406,13 @@ def create_server() -> MCPServer:
         return _call(lambda p: {"connections": service.list_connections(p)})
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
-    def connection_begin(provider: str, requested_capabilities: list[str], idempotency_key: Key,
+    def connection_begin(provider: Provider, requested_capabilities: list[str], idempotency_key: Key,
                          automation_plan_id: str | None = None) -> dict[str, Any]:
-        """Return a setup link for the owner's browser. The link grants nothing until provider consent completes."""
+        """Return a setup link for the owner's browser. The link grants nothing until provider consent completes.
+
+        Gmail capabilities: read_order_messages, read_messages, send_order_confirmations, send_messages.
+        ERPNext capabilities: read_sales_orders.
+        """
         from gluons.connections import service
         args = {"provider": provider, "capabilities": requested_capabilities, "plan": automation_plan_id}
         return _mutate("connection_begin", idempotency_key, args,

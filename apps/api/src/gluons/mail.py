@@ -51,8 +51,16 @@ def send(to: str, subject: str, body: str) -> None:
     message["To"] = to
     message["Subject"] = subject
     message.set_content(body)
-    with smtplib.SMTP(url.hostname or "localhost", url.port or 587, timeout=20) as smtp:
-        smtp.starttls(context=ssl.create_default_context())
+    context = ssl.create_default_context()
+    # smtps:// is TLS from the first byte (usually port 465); smtp:// upgrades with STARTTLS.
+    # Neither form ever sends credentials or mail in clear text.
+    if url.scheme == "smtps":
+        client: smtplib.SMTP = smtplib.SMTP_SSL(url.hostname or "localhost", url.port or 465, timeout=20, context=context)
+    else:
+        client = smtplib.SMTP(url.hostname or "localhost", url.port or 587, timeout=20)
+    with client as smtp:
+        if url.scheme != "smtps":
+            smtp.starttls(context=context)
         if url.username:
             smtp.login(unquote(url.username), unquote(url.password or ""))
         smtp.send_message(message)

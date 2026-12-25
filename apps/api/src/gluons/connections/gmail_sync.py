@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import re
 import time
 from contextlib import contextmanager
@@ -60,7 +61,9 @@ MAX_ATTACHMENTS = 10
 MAX_BODY_CHARACTERS = 100_000
 MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,180}")
 SUBSCRIPTION = re.compile(r"projects/([^/]+)/subscriptions/[A-Za-z][A-Za-z0-9._~+%-]{2,254}")
+logger = logging.getLogger("gluons.connections.gmail_sync")
 _jwks_cache: tuple[float, list[dict]] = (0, [])
+_jwks_last_refresh = 0.0
 
 
 def _error(code: str, message: str, status: int = 409) -> GluonsError:
@@ -452,13 +455,15 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
             sender = next((address for _, address in getaddresses([headers.get("from", "")]) if address), "")
             if len(sender) > 320:
                 raise _error("GMAIL_INVALID_CONTENT", "The sender address exceeds intake limits.", 422)
-            text_parts, attachments = [], []
+            text_parts, html_parts, attachments = [], [], []
             total_bytes = 0
             for part in _parts(document.get("payload", {})):
                 body = part.get("body") or {}
                 filename = str(part.get("filename", ""))[:300]
                 if not filename and part.get("mimeType") == "text/plain" and body.get("data"):
                     text_parts.append(_decode(body["data"], limit=MAX_BODY_CHARACTERS).decode("utf-8", errors="replace"))
+                elif not filename and part.get("mimeType") == "text/html" and body.get("data"):
+                    html_parts.append(_decode(body["data"], limit=MAX_BODY_CHARACTERS))
                 elif filename:
                     if len(attachments) >= MAX_ATTACHMENTS:
                         raise _error("GMAIL_CONTENT_LIMIT", "The message has too many attachments.", 422)
@@ -485,6 +490,14 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                     except GluonsError as exc:
                         item["extraction_status"] = exc.code
                     attachments.append(item)
+            if not text_parts and html_parts:
+                for html_bytes in html_parts:
+                    try:
+                        extracted = extract_bytes(html_bytes, filename="body.html", limits=ExtractionLimits(max_bytes=MAX_ATTACHMENT_BYTES, max_pages=1, max_characters=MAX_BODY_CHARACTERS))
+                        if extracted["text"].strip():
+                            text_parts.append(extracted["text"])
+                    except GluonsError:
+                        continue
             text = "\n".join(text_parts)
             if len(text) > MAX_BODY_CHARACTERS:
                 raise _error("GMAIL_CONTENT_LIMIT", "The extracted message exceeds intake limits.", 422)
@@ -558,10 +571,14 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
         return {"status": "needs_review" if stored.get("attachment_review_required") else "ingested", "runs": runs, "message_id": message_id}
 
 
-def _keys() -> list[dict]:
-    global _jwks_cache
-    if time.monotonic() < _jwks_cache[0]:
+def _keys(*, force_refresh: bool = False) -> list[dict]:
+    global _jwks_cache, _jwks_last_refresh
+    now = time.monotonic()
+    if not force_refresh and now < _jwks_cache[0]:
         return _jwks_cache[1]
+    if force_refresh and now < _jwks_last_refresh + 5:
+        return _jwks_cache[1]
+    _jwks_last_refresh = now
     client = GuardedClient(("www.googleapis.com",), timeout=10)
     try:
         raw, _, status = client.get_bytes("https://www.googleapis.com/oauth2/v3/certs", max_bytes=65536)
@@ -587,7 +604,9 @@ def verify_push(authorization: str) -> None:
         header = jwt.get_unverified_header(token)
         if header.get("alg") != "RS256" or not header.get("kid"):
             raise ValueError
-        key = next(key for key in _keys() if key.get("kid") == header["kid"] and key.get("kty") == "RSA")
+        key = next((item for item in _keys() if item.get("kid") == header["kid"] and item.get("kty") == "RSA"), None)
+        if key is None:
+            key = next(item for item in _keys(force_refresh=True) if item.get("kid") == header["kid"] and item.get("kty") == "RSA")
         claims = jwt.decode(token, jwt.PyJWK.from_dict(key).key, algorithms=["RS256"], audience=settings.gmail_push_audience,
                             issuer=["https://accounts.google.com", "accounts.google.com"], options={"require": ["exp", "iat", "aud", "iss", "sub"]})
         if claims.get("email") != settings.gmail_push_service_account or claims.get("email_verified") is not True:
@@ -641,21 +660,29 @@ def maintain(*, transport: Any = None) -> dict:
                                         .where(ProviderEventSubscription.status == "active")).all()
     scheduled = 0
     for tenant_id, connection_id, subscription_id in subscriptions:
-        with tenant_tx(tenant_id) as session:
-            connection = session.get(Connection, connection_id)
-            if connection is None or connection.provider != "gmail" or connection.status != "connected" or connection.disconnected_at:
-                continue
-            automations = _grants(session, connection)
-            if not automations:
-                continue
-            row = session.get(ProviderEventSubscription, subscription_id)
-            renew = row.topic != "gmail.poll" and (row.last_renewed_at is None or row.last_renewed_at <= utcnow() - timedelta(hours=20))
-            watchers = _grants(session, connection, watch_only=True)
-            labels = json.loads(row.cursor or "{}").get("labels", [])
-            queue.enqueue(session, "gmail.sync", {"connection_id": connection_id}, tenant_id=tenant_id, dedupe_key=f"gmail.sync:{connection_id}")
-            scheduled += 1
-        if renew and watchers:
-            result = _request(tenant_id, connection_id, "/watch", method="POST", permit=True,
-                              body={"topicName": get_settings().gmail_pubsub_topic, "labelIds": labels, "labelFilterBehavior": "INCLUDE"}, transport=transport)
-            _record_watch(tenant_id, subscription_id, result)
+        try:
+            renew = False
+            watchers: list[Automation] = []
+            labels: list[str] = []
+            with tenant_tx(tenant_id) as session:
+                connection = session.get(Connection, connection_id)
+                if connection is None or connection.provider != "gmail" or connection.status != "connected" or connection.disconnected_at:
+                    continue
+                automations = _grants(session, connection)
+                if not automations:
+                    continue
+                row = session.get(ProviderEventSubscription, subscription_id)
+                if row is None:
+                    continue
+                renew = row.topic != "gmail.poll" and (row.last_renewed_at is None or row.last_renewed_at <= utcnow() - timedelta(hours=20))
+                watchers = _grants(session, connection, watch_only=True)
+                labels = json.loads(row.cursor or "{}").get("labels", [])
+                queue.enqueue(session, "gmail.sync", {"connection_id": connection_id}, tenant_id=tenant_id, dedupe_key=f"gmail.sync:{connection_id}")
+                scheduled += 1
+            if renew and watchers:
+                result = _request(tenant_id, connection_id, "/watch", method="POST", permit=True,
+                                  body={"topicName": get_settings().gmail_pubsub_topic, "labelIds": labels, "labelFilterBehavior": "INCLUDE"}, transport=transport)
+                _record_watch(tenant_id, subscription_id, result)
+        except Exception:
+            logger.exception("gmail subscription maintenance failed", extra={"tenant_id": tenant_id, "connection_id": connection_id, "subscription_id": subscription_id})
     return {"scheduled": scheduled}

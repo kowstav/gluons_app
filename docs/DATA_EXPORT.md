@@ -47,6 +47,12 @@ Account erasure and offboarding require separately established retention rules,
 provider revocation behavior and legal authorization; export does not silently
 guess those policies.
 
+Sign-in records follow their own retention. The hourly housekeeping job deletes
+browser sessions that expired or were revoked more than 30 days earlier, with
+their network address and browser string, and verification or password-reset
+links that expired or were used more than 30 days earlier
+(`identity.purge_ended`, December 10, 2026).
+
 Verification: **19 tests passed** using the isolated `export-tests` embedded
 PostgreSQL cluster and real tenant RLS. Tests cover every dataset, all non-owner
 roles, assistant/sessionless denial, same-owner multiple-business isolation,

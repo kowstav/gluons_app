@@ -88,7 +88,10 @@ def request(shop: str, method: str, path: str, *, token: str | None = None, read
             raise ProviderError("retryable" if read_only else "ambiguous", "Shopify response could not be confirmed.") from exc
         if response.status_code >= 400:
             raise classify_http(response.status_code)
-        result = response.json()
+        try:
+            result = response.json()
+        except ValueError as exc:
+            raise ProviderError("retryable" if read_only else "ambiguous", "Shopify returned an unreadable response.") from exc
         if not isinstance(result, dict):
             raise ProviderError("permanent", "Shopify returned an invalid response.")
         return result

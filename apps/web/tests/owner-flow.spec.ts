@@ -546,3 +546,99 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(consoleErrors).toEqual([]);
 });
+
+test("notification deep links, trial comparison criteria, and readable MFA setup work end to end", async ({ page }) => {
+  await signInByEmail(page, `deeplink-${crypto.randomUUID()}@example.com`);
+  await page.getByLabel("Business name", { exact: true }).fill("Deep Link QA Studio");
+  await page.getByRole("button", { name: "Create business workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
+
+  const created = await page.evaluate(async () => {
+    const sessionJson = await (await fetch("/api/v1/auth/session")).json() as { csrf_token?: string };
+    const csrf = sessionJson.csrf_token || document.cookie.split("; ").find(value => value.startsWith("gluons_csrf="))?.split("=")[1];
+    if (!csrf) throw new Error("Missing CSRF token");
+    const headers = { "Content-Type": "application/json", "X-CSRF-Token": csrf };
+    const planRes = await fetch("/api/v1/plans", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ skill_id: "multichannel_order_entry", goal: "Route order intake cleanly" }),
+    });
+    const plan = await planRes.json() as { id: string };
+    const autoRes = await fetch("/api/v1/automations", {
+      method: "POST",
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ skill_id: "multichannel_order_entry", name: "Deep Link Order Trial" }),
+    });
+    const automation = await autoRes.json() as { id: string; version: number };
+    await fetch(`/api/v1/automations/${automation.id}/start-trial`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ expected_version: automation.version, mode: "shadow" }),
+    });
+    const eventRes = await fetch(`/api/v1/automations/${automation.id}/events`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ source: "manual", source_event_id: `ev-${crypto.randomUUID()}`, payload: { text: "2 cases FISH-1" } }),
+    });
+    const run = await eventRes.json() as { run_id: string };
+    return { planId: plan.id, automationId: automation.id, runId: run.run_id };
+  });
+
+  // Check fixed deep links render real views instead of "This page is unavailable"
+  await page.goto("/approvals/apr_demo");
+  await expect(page.getByRole("heading", { name: "You have the final say.", exact: true })).toBeVisible();
+
+  await page.goto(`/plans/${created.planId}`);
+  await expect(page.getByRole("heading", { name: /multichannel order entry/i })).toBeVisible();
+
+  await page.goto(`/skills/multichannel_order_entry`);
+  await expect(page.getByRole("heading", { name: "Start with a draft", exact: true })).toBeVisible();
+
+  await page.goto(`/tasks/${created.automationId}/runs/${created.runId}`);
+  await expect(page.getByRole("heading", { name: "Every step, accounted for.", exact: true })).toBeVisible();
+
+  await page.goto("/assist/ast_demo");
+  await expect(page.getByText("No assistance sessions yet.")).toBeVisible();
+
+  await page.goto("/incidents/inc_demo");
+  await expect(page.getByRole("heading", { name: "Incidents and recovery", exact: true })).toBeVisible();
+
+  // Trial Studio sends pass_criteria (min_cases + min_accuracy)
+  let trialPayload: Record<string, unknown> | null = null;
+  await page.route(`**/v1/automations/${created.automationId}/start-trial`, async route => {
+    trialPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.continue();
+  });
+  await page.goto(`/automations/${created.automationId}`);
+  await page.getByRole("button", { name: "trials", exact: true }).click();
+  await page.getByLabel("Minimum labelled cases", { exact: true }).fill("3");
+  await page.getByLabel("Minimum accuracy (%)", { exact: true }).fill("90");
+  await page.getByRole("button", { name: "Start defined trial", exact: true }).click();
+  await expect.poll(() => trialPayload).not.toBeNull();
+  expect((trialPayload as unknown as { comparator: { pass_criteria: { min_cases: number; min_accuracy: number } } }).comparator.pass_criteria).toEqual({
+    min_cases: 3,
+    min_accuracy: 0.9,
+  });
+
+  // Check /trials/{id} deep link with the created trial
+  const listTrials = await page.evaluate(async () => {
+    const res = await fetch("/api/v1/trials");
+    return await res.json() as { trials: { id: string }[] };
+  });
+  await page.goto(`/trials/${listTrials.trials[0].id}`);
+  await expect(page.getByRole("heading", { name: `Trial ${listTrials.trials[0].id}`, exact: true })).toBeVisible();
+
+  // Account Security authenticator setup shows readable key + recovery codes list (not raw JsonView)
+  await page.goto("/security");
+  await page.getByRole("button", { name: "Set up authenticator", exact: true }).click();
+  await expect(page.getByText("Setup key:", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy key", exact: true })).toBeVisible();
+  await expect(page.getByText("Manual authenticator URI", { exact: true })).toBeVisible();
+  await page.route("**/v1/auth/mfa/confirm", route =>
+    route.fulfill({ json: { status: "enabled", recovery_codes: ["rec-alpha-1111", "rec-beta-2222"] } }),
+  );
+  await page.getByLabel("Authenticator code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Confirm authenticator", exact: true }).click();
+  await expect(page.getByText("Recovery codes (shown once):", { exact: true })).toBeVisible();
+  await expect(page.getByText("rec-alpha-1111", { exact: true })).toBeVisible();
+});

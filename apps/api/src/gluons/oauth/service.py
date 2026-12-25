@@ -407,7 +407,9 @@ def refresh_tokens(*, client_id: str, refresh_token: str, resource_uri: str, sco
     reused = False
     with tenant_tx(tenant_id) as session:
         row = session.execute(select(OAuthToken).where(
-            OAuthToken.token_hash == token_hash(refresh_token)).with_for_update()).scalar_one()
+            OAuthToken.token_hash == token_hash(refresh_token)).with_for_update()).scalar_one_or_none()
+        if row is None:
+            raise OAuthError("invalid_grant", "The refresh credential is invalid.")
         binding = session.get(AgentBinding, row.binding_id, with_for_update=True)
         _check_binding(session, binding, client_id)
         if row.kind != "refresh" or row.audience != resource_uri or row.expires_at <= utcnow() or row.revoked_at:

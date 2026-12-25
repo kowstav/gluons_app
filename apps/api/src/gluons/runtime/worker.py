@@ -15,7 +15,7 @@ from sqlalchemy import select
 from gluons import approvals, events, gateway, queue
 from gluons.config import get_settings
 from gluons.core import new_id, utcnow
-from gluons.db.models import Automation, Incident, Job, OutboxEvent
+from gluons.db.models import Automation, Incident, Job, Organization, OutboxEvent
 from gluons.db.session import system_tx, tenant_tx
 from gluons.observability import bind, configure_logging
 from gluons.runtime import engine, lifecycle
@@ -78,8 +78,8 @@ def _connection_health(job: Job, worker_id: str) -> None:
 
 @handler("housekeeping.purge")
 def _housekeeping(job: Job, worker_id: str) -> None:
-    """Rows anyone can create without signing in: consent requests, installs and rate counts."""
-    from gluons import email_sign_in, passkey_sign_in, passkeys, ratelimit
+    """Rows anyone can create without signing in, and ended sign-ins past their retention."""
+    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, ratelimit
     from gluons.commerce.install import purge_stale as purge_installs
     from gluons.oauth.service import purge_stale as purge_oauth
     purge_oauth()
@@ -88,6 +88,7 @@ def _housekeeping(job: Job, worker_id: str) -> None:
     passkeys.purge_expired()
     passkey_sign_in.purge_expired()
     ratelimit.purge()
+    identity.purge_ended()
 
 
 @handler("organizations.purge")
@@ -201,20 +202,30 @@ def _publish(topic: str, event: OutboxEvent) -> None:
 
 
 def _dead_letter(job: Job, error: str) -> None:
+    logger.error("job dead-lettered", extra={"job_id": job.id, "kind": job.kind, "tenant_id": job.tenant_id})
     if job.tenant_id is None:
-        logger.error("job dead-lettered", extra={"job_id": job.id, "kind": job.kind})
         return
     with tenant_tx(job.tenant_id) as session:
-        session.add(
-            Incident(
-                id=new_id("inc"),
-                tenant_id=job.tenant_id,
-                kind="dead_letter",
-                severity="critical",
-                run_id=job.payload.get("run_id"),
-                summary=f"Background job {job.kind} stopped after {job.attempts} attempts.",
-                diagnosis={"job_id": job.id, "kind": job.kind, "error": error[:2000]},
-            )
+        incident = Incident(
+            id=new_id("inc"),
+            tenant_id=job.tenant_id,
+            kind="dead_letter",
+            severity="critical",
+            run_id=job.payload.get("run_id"),
+            summary=f"Background job {job.kind} stopped after {job.attempts} attempts.",
+            diagnosis={"job_id": job.id, "kind": job.kind, "error": error[:2000]},
+        )
+        session.add(incident)
+        events.notify(
+            session,
+            job.tenant_id,
+            kind="job.dead_letter",
+            title=f"Background job {job.kind} failed",
+            body=incident.summary,
+            severity="action",
+            link=f"/incidents/{incident.id}",
+            resource_type="incident",
+            resource_id=incident.id,
         )
 
 
@@ -259,6 +270,9 @@ def drain(worker_id: str = "drain", *, max_rounds: int = 100) -> int:
 
 PERIODIC: dict[str, int] = {"approvals.expire": 60, "reconcile.sweep": 300, "outbox.publish": 15, "gmail.maintain": 300, "notifications.deliver": 60, "housekeeping.purge": 3600, "connections.health": 21600, "organizations.purge": 3600}
 
+# Register analytics periodic handlers (`trials.expire`, `reports.anomalies`) on worker startup.
+import gluons.analytics_jobs as _analytics_jobs  # noqa: E402, F401
+
 
 def scheduler_tick() -> None:
     now = utcnow()
@@ -266,17 +280,30 @@ def scheduler_tick() -> None:
         for kind, seconds in PERIODIC.items():
             bucket = int(now.timestamp()) // seconds
             queue.enqueue(session, kind, {}, tenant_id=None, dedupe_key=f"periodic:{kind}:{bucket}")
-        for automation in session.execute(
-            select(Automation).where(
-                Automation.status.in_(("active", "trial_shadow", "trial_replay")),
-                Automation.trigger["kind"].as_string() == "interval",
-            )
-        ).scalars():
+    with system_tx() as session:
+        automations = list(
+            session.execute(
+                select(Automation)
+                .join(Organization, Organization.id == Automation.tenant_id)
+                .where(
+                    Organization.deleted_at.is_(None),
+                    Automation.status.in_(("active", "trial_shadow", "trial_replay")),
+                    Automation.trigger["kind"].as_string() == "interval",
+                )
+            ).scalars()
+        )
+    for automation in automations:
+        try:
             _enqueue_interval_run(automation, now)
+        except Exception:
+            logger.exception("interval schedule enqueue failed", extra={"automation_id": automation.id, "tenant_id": automation.tenant_id})
 
 
 def _enqueue_interval_run(automation: Automation, now: Any) -> None:
-    seconds = int(automation.trigger.get("seconds", 3600))
+    seconds = automation.trigger.get("seconds", 3600)
+    if type(seconds) is not int or seconds < 1:
+        logger.warning("ignoring invalid interval trigger seconds", extra={"automation_id": automation.id, "seconds": seconds})
+        return
     bucket = int(now.timestamp()) // seconds
     lifecycle.submit_event(
         automation.tenant_id,

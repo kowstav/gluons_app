@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from gluons.core import fingerprint
+from gluons.core import fingerprint, utcnow
 from gluons.db.models import CatalogItem, Customer
 
 _UNIT_ALIASES = {
@@ -90,12 +90,15 @@ def parse_delivery_date(text: str, today: date | None = None) -> str | None:
     if match is None:
         return None
     value = match.group(1).lower()
-    base = today or date.today()  # noqa: DTZ011 - business calendar date
+    base = today or utcnow().date()
     if value == "today":
         return base.isoformat()
     if value == "tomorrow":
         return (base + timedelta(days=1)).isoformat()
-    return value
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None
 
 
 def normalize(text: str) -> str:

@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from gluons import approvals, audit, events, gateway, vault
-from gluons.actions import get_action
+from gluons.actions import ProviderError, get_action
 from gluons.authz import Principal
 from gluons.commerce import readiness as readiness_projection
 from gluons.commerce import shopify
@@ -180,18 +180,43 @@ def store_connection(session: Any, principal: Principal, *, shop: str, identity:
     return connection
 
 
+def _provider_failure(exc: ProviderError) -> GluonsError:
+    if exc.kind == "auth":
+        return GluonsError("CONNECTION_REAUTH_REQUIRED", str(exc), status=409)
+    return GluonsError("EXTERNAL_UNAVAILABLE", str(exc), status=502)
+
+
 def verify_connection(principal: Principal, connection_id: str) -> dict:
     principal.require("connections:manage")
+    failure: GluonsError | None = None
+    result: dict[str, Any] = {}
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         connection = _connection(session, connection_id)
-        credential = shopify.get_credential(session, principal.tenant_id, connection)
-        identity = shopify.identity(connection.metadata_json["shop"], credential["access_token"])
-        if identity["id"] != connection.external_account_id:
-            raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The Shopify account changed. Reconnect.", status=409)
-        connection.granted_scopes = identity["scopes"]
-        connection.last_checked_at = utcnow()
-        return {"id": connection.id, "provider": "shopify", "status": connection.status, "account_display": connection.account_display,
-                "scopes": connection.granted_scopes, "environment": connection.environment, "account_confirmed": connection.account_confirmed_at is not None}
+        try:
+            credential = shopify.get_credential(session, principal.tenant_id, connection)
+            identity = shopify.identity(connection.metadata_json["shop"], credential["access_token"])
+            if identity["id"] != connection.external_account_id:
+                raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The Shopify account changed. Reconnect.", status=409)
+            connection.granted_scopes = sorted(identity["scopes"])
+            connection.last_checked_at = utcnow()
+            result = {
+                "id": connection.id, "provider": "shopify", "status": connection.status,
+                "account_display": connection.account_display, "scopes": connection.granted_scopes,
+                "environment": connection.environment, "account_confirmed": connection.account_confirmed_at is not None,
+            }
+        except ProviderError as exc:
+            if exc.kind == "auth":
+                connection.status = "needs_reauth"
+                connection.status_detail = str(exc)
+            failure = _provider_failure(exc)
+        except GluonsError as exc:
+            if exc.code in ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH"):
+                connection.status = "needs_reauth"
+                connection.status_detail = exc.message
+            failure = exc
+    if failure is not None:
+        raise failure
+    return result
 
 
 def _connection(session, connection_id: str) -> Connection:  # type: ignore[no-untyped-def]
@@ -214,7 +239,10 @@ def readiness(principal: Principal, plan_id: str, *, order_id: str | None = None
         connection = _connection(session, connection_id)
         if not connection.account_confirmed_at:
             raise GluonsError("ACCOUNT_CONFIRMATION_REQUIRED", "Confirm the Shopify identity first.", status=409)
-        credential = shopify.get_credential(session, principal.tenant_id, connection)
+        try:
+            credential = shopify.get_credential(session, principal.tenant_id, connection)
+        except ProviderError as exc:
+            raise _provider_failure(exc) from exc
         token, shop = credential["access_token"], connection.metadata_json["shop"]
         snapshot = (plan.version, connection.id, connection.version, connection.external_account_id, connection.environment,
                     connection.status, connection.disconnected_at, connection.account_confirmed_at, connection.credential_ref,
@@ -222,14 +250,17 @@ def readiness(principal: Principal, plan_id: str, *, order_id: str | None = None
 
     # Provider reads run outside the tenant transaction. Token rotation above retains
     # its existing per-connection lock because refresh credentials are single-use.
-    account = shopify.identity(shop, token)
-    if account["id"] != snapshot[3]:
-        raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The store identity changed.", status=409)
-    granted = set(snapshot[9]) & set(account["scopes"])
-    if order_id and "read_orders" not in granted:
-        raise GluonsError("ORDER_READ_SCOPE_REQUIRED", "Authorize store order read access before checking this order.", status=403)
-    payments = shopify.payment_status(shop, token) if "read_shopify_payments_accounts" in granted else {"status": "permission_required", "kyc_verified": False, "live_payments_verified": False}
-    order = shopify.order_status(shop, token, order_id) if order_id else None
+    try:
+        account = shopify.identity(shop, token)
+        if account["id"] != snapshot[3]:
+            raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The store identity changed.", status=409)
+        granted = set(snapshot[9]) & set(account["scopes"])
+        if order_id and "read_orders" not in granted:
+            raise GluonsError("ORDER_READ_SCOPE_REQUIRED", "Authorize store order read access before checking this order.", status=403)
+        payments = shopify.payment_status(shop, token) if "read_shopify_payments_accounts" in granted else {"status": "permission_required", "kyc_verified": False, "live_payments_verified": False}
+        order = shopify.order_status(shop, token, order_id) if order_id else None
+    except ProviderError as exc:
+        raise _provider_failure(exc) from exc
     detail = {"store_id": account["id"], "environment": snapshot[4], "payments": payments, "order": order,
               "test_order_payment_observed": bool(order and order["is_test"] and order["payment_confirmed"]),
               "test_checkout_verified": False, "store_live": False,
@@ -405,11 +436,20 @@ def catalog_targets(principal: Principal, connection_id: str) -> dict:
     principal.require("launch:read")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         connection = _connection(session, connection_id)
-        credential = shopify.get_credential(session, principal.tenant_id, connection)
+        try:
+            credential = shopify.get_credential(session, principal.tenant_id, connection)
+        except ProviderError as exc:
+            raise _provider_failure(exc) from exc
         if not {"read_products", "read_publications"} <= set(connection.granted_scopes):
             raise GluonsError("SCOPE_INSUFFICIENT", "Authorize catalog publication read capabilities first.", status=409)
-        return shopify.graphql(connection.metadata_json["shop"], credential["access_token"],
-            "query GluonsCatalogTargets { products(first: 50) { nodes { id title handle status } pageInfo { hasNextPage } } publications(first: 50) { nodes { id name } pageInfo { hasNextPage } } }")
+        shop, token = connection.metadata_json["shop"], credential["access_token"]
+    try:
+        return shopify.graphql(
+            shop, token,
+            "query GluonsCatalogTargets { products(first: 50) { nodes { id title handle status } pageInfo { hasNextPage } } publications(first: 50) { nodes { id name } pageInfo { hasNextPage } } }",
+        )
+    except ProviderError as exc:
+        raise _provider_failure(exc) from exc
 
 
 def add_supplier(principal: Principal, *, plan_id: str, name: str, email: str, source_url: str) -> dict:
@@ -417,7 +457,10 @@ def add_supplier(principal: Principal, *, plan_id: str, name: str, email: str, s
     if not name.strip() or len(name) > 300 or not source_url.startswith("https://") or len(source_url) > 2000:
         raise validation_failed("Provide a supplier name and dated HTTPS source reference.")
     from pydantic import EmailStr, TypeAdapter
-    email = str(TypeAdapter(EmailStr).validate_python(email))
+    try:
+        email = str(TypeAdapter(EmailStr).validate_python(email))
+    except ValidationError as exc:
+        raise validation_failed("Provide a valid supplier contact email address.") from exc
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         plan = session.get(LaunchPlan, plan_id)
         if plan is None:
@@ -448,7 +491,10 @@ def supplier_inquiry(principal: Principal, *, supplier_id: str, automation_id: s
             raise GluonsError("PLAN_NOT_RUNNABLE", "Resume an uncancelled plan before supplier outreach.", status=409)
         if connection.provider != "gmail":
             raise validation_failed("Supplier inquiries use an owner-confirmed Gmail connection.")
-        payload = SupplierInquiry(to=supplier.contact_email, subject=subject, body=body, represented_entity=represented_entity).model_dump(mode="json")
+        try:
+            payload = SupplierInquiry(to=supplier.contact_email, subject=subject, body=body, represented_entity=represented_entity).model_dump(mode="json")
+        except ValidationError as exc:
+            raise validation_failed("Provide a valid supplier inquiry subject, body, and represented entity.") from exc
         action = "commerce.supplier.inquiry"
         payload_hash = fingerprint({"action": action, "connection_id": connection_id, "input": payload})
         # First/novel contact always needs a precise owner decision, regardless of

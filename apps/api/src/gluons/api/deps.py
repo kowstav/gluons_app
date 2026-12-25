@@ -8,7 +8,7 @@ from fastapi import Cookie, Depends, Header, Request
 from sqlalchemy import select
 
 from gluons import identity
-from gluons.authz import Principal
+from gluons.authz import Principal, Role
 from gluons.config import get_settings
 from gluons.core import GluonsError, auth_required, conflict, constant_time_equals, fingerprint, new_id, token_hash
 from gluons.db.models import ApiIdempotency
@@ -44,7 +44,13 @@ def current_principal(view: SessionDep, expected_organization: Annotated[str | N
         raise GluonsError("ORG_REQUIRED", "Choose a business first.", status=409)
     if expected_organization is not None and expected_organization != view.active_tenant_id:
         raise GluonsError("ORG_CHANGED", "Your active business changed in another tab. Reload to continue.", status=409)
-    return identity.principal_for_user(view.user_id, view.active_tenant_id, view.session_id)
+    principal = identity.principal_for_user(view.user_id, view.active_tenant_id, view.session_id)
+    if principal.role == Role.OWNER and not view.second_factor and get_settings().mfa_required_for_owners:
+        # Enrollment routes take SessionDep, so the owner can still add a passkey or authenticator.
+        raise GluonsError("SECOND_FACTOR_REQUIRED",
+                          "Owners must sign in with a passkey or add an authenticator before managing this business.",
+                          status=403)
+    return principal
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]

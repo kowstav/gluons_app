@@ -65,7 +65,11 @@ def test_signing_in_again_does_not_reset_the_second_factor_count():
 def test_a_correct_code_clears_the_count(monkeypatch):
     initial = identity.utcnow()
     monkeypatch.setattr(identity, "utcnow", lambda: initial)
-    user_id, email, secret = enrolled_user()
+    # Enroll with the frozen clock's code. A real-clock code taken just after a 30 second
+    # boundary would consume the next step and make the later code look like a replay.
+    user_id, email = make_user()
+    secret = identity.begin_mfa_enrollment(user_id)["secret"]
+    identity.confirm_mfa_enrollment(user_id, pyotp.TOTP(secret).at(initial))
     issued = sign_in(email)
     with pytest.raises(GluonsError):
         identity.verify_mfa(issued.token, wrong_code(secret))

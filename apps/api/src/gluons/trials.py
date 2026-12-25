@@ -344,6 +344,7 @@ def configure(principal: Principal, trial_id: str, *, pass_criteria: dict[str, A
         trial = session.get(Trial, trial_id, with_for_update=True)
         if trial is None:
             raise not_found("Trial")
+        _guard_rep(principal, trial)
         if trial.status != "running":
             raise conflict("Only a running trial can be changed.")
         started = bool(_runs(session, trial))

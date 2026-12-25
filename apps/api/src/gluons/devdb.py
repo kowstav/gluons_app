@@ -37,9 +37,9 @@ class LocalDatabase:
         }
 
 
-def start(data_dir: Path, database: str = "gluons") -> LocalDatabase:
+def start(data_dir: Path, database: str = "gluons", *, cleanup_mode: str | None = None) -> LocalDatabase:
     data_dir.mkdir(parents=True, exist_ok=True)
-    server = pgserver.get_server(data_dir, cleanup_mode=None)
+    server = pgserver.get_server(data_dir, cleanup_mode=cleanup_mode)
     admin = make_url(server.get_uri()).set(drivername="postgresql+psycopg")
     with create_engine(admin, isolation_level="AUTOCOMMIT").connect() as conn:
         exists = conn.execute(text("select 1 from pg_database where datname = :d"), {"d": database}).scalar()
