@@ -57,9 +57,11 @@ def test_every_business_table_is_exported_or_excluded_with_a_reason():
 
 
 def test_every_business_table_is_erased_cleared_or_kept_with_a_reason():
-    groups = [set(deletion.PURGED), set(deletion.SCRUBBED), set(deletion.SYSTEM_PURGED), set(deletion.RETAINED_TABLES)]
-    assert set.union(*groups) == business_tables()
-    assert sum(len(group) for group in groups) == len(business_tables()), "a table belongs to exactly one group"
+    purged, system_purged = set(deletion.PURGED), set(deletion.SYSTEM_PURGED)
+    # A kept row may still have its content cleared, so these two may name the same table.
+    kept = set(deletion.SCRUBBED) | set(deletion.RETAINED_TABLES)
+    assert purged | system_purged | kept == business_tables()
+    assert not purged & system_purged and not (purged | system_purged) & kept, "a table is erased or kept, never both"
 
 
 def test_the_database_has_no_business_table_the_models_forgot():
