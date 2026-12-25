@@ -61,7 +61,9 @@ def _claim_verified_user(session: Session, address: str) -> User | None:
     session.execute(insert(User).values(id=new_id("usr"), email=address, display_name=display_name, email_verified_at=now)
                     .on_conflict_do_nothing(index_elements=[User.email]))
     user = session.execute(select(User).where(User.email == address).with_for_update()).scalar_one()
-    if user.disabled_at is not None or (user.locked_until is not None and user.locked_until > now):
+    # The lockout slows password and authenticator guesses. It must not let someone who only knows the
+    # address keep its owner out, and this code has its own attempt limit.
+    if user.disabled_at is not None:
         return None
     if user.email_verified_at is None:
         # Someone may have started password registration before the mailbox owner arrived.

@@ -1,13 +1,13 @@
-"""Internal verified-subject linking; no provider or public route is enabled here."""
+"""Link, use and remove a verified Google subject. Callers supply a consumed intent and a verified token."""
 from __future__ import annotations
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from gluons import external_identity_intents, google_identity, identity
+from gluons import external_identity_intents, google_identity, identity, mail
 from gluons.core import GluonsError, new_id, utcnow
-from gluons.db.models import ExternalIdentityLink, User
-from gluons.db.session import public_tx
+from gluons.db.models import ExternalIdentityLink, OwnerPasskey, User
+from gluons.db.session import public_tx, user_tx
 
 
 def _invalid() -> GluonsError:
@@ -50,26 +50,38 @@ def sign_in(verified: google_identity.VerifiedIdentity, *, ip: str | None = None
         linked = session.scalar(select(ExternalIdentityLink).where(ExternalIdentityLink.issuer == verified.issuer,
             ExternalIdentityLink.subject == verified.subject))
         if linked is None or linked.revoked_at is not None:
-            raise _invalid()
+            raise GluonsError("GOOGLE_NOT_LINKED", "That Google account is not linked to a Gluons account.", status=409)
         user = session.get(User, linked.user_id, with_for_update=True)
-        if user is None or user.disabled_at is not None or user.email_verified_at is None or (user.locked_until and user.locked_until > utcnow()):
+        if user is None or user.disabled_at is not None or user.email_verified_at is None:
             raise _invalid()
         session.execute(text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": user.id})
         linked = session.scalar(select(ExternalIdentityLink).where(ExternalIdentityLink.id == linked.id).with_for_update())
         if linked is None or linked.revoked_at is not None:
             raise _invalid()
         linked.last_authenticated_at = utcnow()
-        return identity._create_session(session, user, ip, user_agent)
+        return identity._create_session(session, user, ip, user_agent, authentication_method="google")
+
+
+def linked(user_id: str) -> dict[str, str | None] | None:
+    with user_tx(user_id) as session:
+        row = session.scalar(select(ExternalIdentityLink).where(
+            ExternalIdentityLink.user_id == user_id, ExternalIdentityLink.issuer == "https://accounts.google.com",
+            ExternalIdentityLink.revoked_at.is_(None)))
+        return None if row is None else {
+            "linked_at": row.linked_at.isoformat(),
+            "last_used_at": row.last_authenticated_at.isoformat() if row.last_authenticated_at else None}
 
 
 def unlink(*, session_token: str) -> None:
-    """Do not remove the only implemented sign-in method for an account."""
+    """Keep at least one other way in: a password, a passkey, or email codes that can reach the owner."""
     with public_tx() as session:
         current = external_identity_intents._link_session(session, session_token)
         user = session.get(User, current.user_id, with_for_update=True)
-        if user is None or not user.password_hash or user.email_verified_at is None:
+        if user is None or user.email_verified_at is None:
             raise _invalid()
         session.execute(text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": user.id})
+        if not user.password_hash and not mail.recipient_allowed(user.email) and session.get(OwnerPasskey, user.id) is None:
+            raise GluonsError("LAST_SIGN_IN_METHOD", "This is your only way to sign in. Add a passkey first.", status=409)
         row = session.scalar(select(ExternalIdentityLink).where(ExternalIdentityLink.user_id == user.id,
             ExternalIdentityLink.issuer == "https://accounts.google.com").with_for_update())
         if row is None or row.revoked_at is not None:

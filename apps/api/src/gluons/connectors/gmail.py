@@ -21,6 +21,7 @@ from gluons.actions import (
     register_action,
     register_connector,
 )
+from gluons.contact_rules import assert_may_contact
 from gluons.core import sha256_hex
 from gluons.net import GuardedClient
 
@@ -80,6 +81,7 @@ class GmailSendConnector:
         sender = ctx.metadata.get("account_email", "")
         if not sender:
             raise ProviderError("auth", "Reconnect and verify the Gmail sender identity.")
+        assert_may_contact(ctx.tenant_id, str(payload.to))
         raw = base64.urlsafe_b64encode(_content(payload, idempotency_key, sender)).decode()
         body = {"raw": raw}
         if payload.thread_id:

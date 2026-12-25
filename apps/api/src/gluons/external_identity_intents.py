@@ -61,8 +61,10 @@ def _link_session(session: Session, raw_token: str | None) -> IdentitySession:
     row = session.scalar(select(IdentitySession).where(IdentitySession.token_hash == token_hash(raw_token)).with_for_update())
     user = session.get(User, row.user_id, with_for_update=True) if row else None
     now = utcnow()
+    if row is not None and row.revoked_at is None and row.created_at < now - LINK_SESSION_MAX_AGE:
+        raise GluonsError("SIGN_IN_AGAIN", "Sign in again, then change how you sign in.", status=403)
     if (row is None or user is None or row.revoked_at is not None or row.expires_at <= now
-            or row.created_at > now or row.created_at < now - LINK_SESSION_MAX_AGE
+            or row.created_at > now
             or user.disabled_at is not None or user.email_verified_at is None
             or (user.mfa_enabled_at is not None and (row.mfa_verified_at is None or row.mfa_verified_at < user.mfa_enabled_at))):
         raise _invalid()
@@ -102,8 +104,10 @@ def consume(*, state: str, browser: str, session_token: str | None = None) -> Co
             current = _link_session(session, session_token)
             if current.id != row.session_id or current.user_id != row.user_id:
                 raise _invalid()
-        elif row.purpose != "login" or session_token is not None:
+        elif row.purpose != "login":
             raise _invalid()
+        # A login ignores any session cookie the browser still holds. The new sign-in replaces it, as an
+        # email code does, and an old signed-out cookie must not block the way back in.
         verifier = vault.open_global(f"external-identity-intent:{row.id}", row.verifier_sealed)
         result = ConsumedIntent(row.purpose, row.nonce_hash, verifier, row.user_id, row.session_id, row.outer_request_id)
         row.used_at = utcnow()

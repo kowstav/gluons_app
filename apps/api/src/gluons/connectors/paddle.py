@@ -643,6 +643,8 @@ class PaddleSimulator:
         for prefix, kind in (("/transactions/", "txn"), ("/prices/", "pri"), ("/subscriptions/", "sub")):
             if path.startswith(prefix):
                 row = state.objects.get(f"{kind}:{path[len(prefix):]}")
+                if row and kind == "txn" and request.url.params.get("include") == "customer":
+                    row = {**row, "customer": state.objects.get(f"ctm:{row['customer_id']}")}
                 return _envelope(row) if row else _error(404, "not_found")
         return _error(404, "not_found")
 
@@ -715,7 +717,7 @@ class PaddleSimulator:
             return _error(400, "invalid_field")
         if transaction["status"] != "completed":
             return _error(400, "simulator_transaction_not_completed")
-        refunds = [row for row in self._all(state, "adj") if row["transaction_id"] == transaction["id"]]
+        refunds = [row for row in self._all(state, "adj") if row["transaction_id"] == transaction["id"] and row["action"] == "refund"]
         if any(row["status"] == "pending_approval" for row in refunds):
             return _error(400, "simulator_refund_pending_approval")
         paid = int(transaction["details"]["totals"]["grand_total"])
@@ -802,7 +804,8 @@ def seed_price(tenant_id: str, unit_amount_minor: int, currency: str, *, status:
         return price_id
 
 
-def simulate_customer_payment(tenant_id: str, transaction_id: str) -> dict[str, Any]:
+def simulate_customer_payment(tenant_id: str, transaction_id: str, *, email: str = "buyer@example.test",
+                              name: str = "Simulated buyer") -> dict[str, Any]:
     """Play the customer who pays a simulated checkout. Tests and demos only; no API path."""
     with simulator._LOCK:
         state = simulator.state(PROVIDER, tenant_id)
@@ -810,7 +813,21 @@ def simulate_customer_payment(tenant_id: str, transaction_id: str) -> dict[str, 
         if transaction is None or transaction["status"] not in ("draft", "ready"):
             raise ValueError("That simulated transaction cannot be paid.")
         transaction.update(status="completed", customer_id=state.next_id("ctm"), address_id=state.next_id("add"))
+        state.objects[f"ctm:{transaction['customer_id']}"] = {"id": transaction["customer_id"], "email": email, "name": name}
         return json.loads(json.dumps(transaction))
+
+
+def simulate_chargeback(tenant_id: str, transaction_id: str, action: str = "chargeback") -> str:
+    """Play Paddle recording a chargeback, its warning or its reversal. Tests and demos only; no API path."""
+    with simulator._LOCK:
+        state = simulator.state(PROVIDER, tenant_id)
+        transaction = state.objects[f"txn:{transaction_id}"]
+        total, adjustment_id = transaction["details"]["totals"]["grand_total"], state.next_id("adj")
+        state.objects[f"adj:{adjustment_id}"] = {
+            "id": adjustment_id, "action": action, "type": "full", "transaction_id": transaction_id, "reason": "Chargeback",
+            "status": "approved", "currency_code": transaction["currency_code"], "items": [], "created_at": _tick(state),
+            "totals": {"subtotal": total, "tax": "0", "total": total, "currency_code": transaction["currency_code"]}}
+        return adjustment_id
 
 
 def simulate_refund_review(tenant_id: str, adjustment_id: str, *, approve: bool = True) -> None:

@@ -9,7 +9,7 @@ from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import IdempotencyKey, PrincipalDep, current_principal, current_session, idempotent
-from gluons.commerce import install, service
+from gluons.commerce import digital, golive, install, purchasing, service
 from gluons.config import get_settings
 from gluons.connectors.shopify import ProductDraft, PublishProduct, RecordFulfillment
 from gluons.core import GluonsError, validation_failed
@@ -58,6 +58,10 @@ class FulfillmentRequest(BaseModel):
     connection_id: str
     plan_id: str | None = None
     fulfillment: RecordFulfillment
+
+
+class GoLiveCheck(BaseModel):
+    test_order_id: str = Field(pattern=r"^gid://shopify/Order/[0-9]+$")
 
 
 class ProviderFact(BaseModel):
@@ -154,6 +158,50 @@ def readiness(plan_id: str, principal: PrincipalDep, order_id: str | None = None
     return service.readiness(principal, plan_id, order_id=order_id)
 
 
+@router.post("/plans/{plan_id}/launch-manifest")
+def launch_manifest(plan_id: str, body: golive.Manifest, principal: PrincipalDep) -> dict:
+    """Fix the exact products, sales channel, shipping path and tax decision. Repeating it changes nothing."""
+    return golive.set_manifest(principal, plan_id, body)
+
+
+@router.post("/plans/{plan_id}/go-live-check")
+def go_live_check(plan_id: str, body: GoLiveCheck, principal: PrincipalDep) -> dict:
+    return golive.check(principal, plan_id, test_order_id=body.test_order_id)
+
+
+@router.post("/plans/{plan_id}/go-live-approval")
+def go_live_approval(plan_id: str, principal: PrincipalDep) -> dict:
+    """Ask the owner, in Gluons Web, to approve the checked manifest. Publishing each product still needs its own approval."""
+    return golive.request_approval(principal, plan_id)
+
+
+@router.get("/plans/{plan_id}/offers")
+def offers(plan_id: str, principal: PrincipalDep) -> dict:
+    return digital.sales(principal, plan_id)
+
+
+@router.post("/plans/{plan_id}/offers", status_code=201)
+def add_offer(plan_id: str, body: digital.Offer, principal: PrincipalDep, key: IdempotencyKey) -> dict:
+    return idempotent(principal, key, {"operation": "offer.create", "plan_id": plan_id, **body.model_dump()},
+                      lambda: digital.add_offer(principal, plan_id, body))
+
+
+@router.post("/plans/{plan_id}/offers/{offer_id}/pages")
+def offer_page(plan_id: str, offer_id: str, principal: PrincipalDep, key: IdempotencyKey) -> dict:
+    """One payment page for one buyer."""
+    return asdict(digital.sell(principal, plan_id, offer_id, idempotency_key=key))
+
+
+@router.post("/plans/{plan_id}/sales/{page_receipt_id}/access")
+def open_access(plan_id: str, page_receipt_id: str, principal: PrincipalDep, slot: digital.Slot | None = None) -> dict:
+    return asdict(digital.open_access(principal, plan_id, page_receipt_id, slot=slot))
+
+
+@router.post("/plans/{plan_id}/sales/{page_receipt_id}/access/end")
+def end_access(plan_id: str, page_receipt_id: str, principal: PrincipalDep) -> dict:
+    return asdict(digital.end_access(principal, plan_id, page_receipt_id))
+
+
 @router.post("/catalog/drafts")
 def stage_product(body: DraftRequest, principal: PrincipalDep, key: IdempotencyKey) -> dict:
     # The external action gateway owns durable idempotency and ambiguous recovery.
@@ -170,6 +218,27 @@ def add_supplier(body: SupplierRequest, principal: PrincipalDep, key: Idempotenc
 @router.post("/suppliers/{supplier_id}/inquiries")
 def inquiry(supplier_id: str, body: InquiryRequest, principal: PrincipalDep, key: IdempotencyKey) -> dict:
     return asdict(service.supplier_inquiry(principal, supplier_id=supplier_id, idempotency_key=key, **body.model_dump()))
+
+
+@router.post("/purchases", status_code=201)
+def draft_purchase(body: purchasing.Purchase, principal: PrincipalDep, key: IdempotencyKey) -> dict:
+    """Ask the owner to approve one exact purchase. Nothing is sent to the supplier and nothing is paid."""
+    return idempotent(principal, key, {"operation": "purchase.draft", **body.model_dump()}, lambda: purchasing.draft(principal, body))
+
+
+@router.get("/purchases/{purchase_id}")
+def purchase(purchase_id: str, principal: PrincipalDep) -> dict:
+    return purchasing.match(principal, purchase_id)
+
+
+@router.post("/purchases/{purchase_id}/deliveries")
+def purchase_delivery(purchase_id: str, body: purchasing.Delivery, principal: PrincipalDep) -> dict:
+    return purchasing.record(principal, purchase_id, "delivery", body)
+
+
+@router.post("/purchases/{purchase_id}/invoices")
+def purchase_invoice(purchase_id: str, body: purchasing.Invoice, principal: PrincipalDep) -> dict:
+    return purchasing.record(principal, purchase_id, "invoice", body)
 
 
 @router.get("/catalog/targets/{connection_id}")

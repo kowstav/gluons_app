@@ -4,6 +4,8 @@ import "./globals.css";
 import "./workspace.css";
 import "./business.css";
 import "./gluons-app.css";
+import "./team.css";
+import "./readable.css";
 
 export const metadata: Metadata = {
   title: "Gluons — Your business, in motion",

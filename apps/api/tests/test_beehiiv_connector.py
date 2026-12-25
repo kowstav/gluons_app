@@ -51,7 +51,7 @@ def _make_draft(world, connection_id: str, automation_id: str, publication_id: s
 def test_the_catalog_reports_beehiiv_actions_and_simulator_but_no_live_connection():
     view = catalog.get("beehiiv").view()
     assert view["connector_available"] and view["simulator_available"] and view["live_connection"] is False
-    assert accounts.simulator_scopes("beehiiv") == ["posts:read", "posts:write"]
+    assert accounts.simulator_scopes("beehiiv") == ["posts:read", "posts:write", "subscriptions:read"]
 
 
 def test_a_draft_is_saved_unsent_then_published_under_its_own_approval(world):
