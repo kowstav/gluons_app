@@ -72,7 +72,7 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
   await expect(post).toContainText("×3");
   await page.getByRole("button", { name: "Next notification" }).click();
   await expect(page.getByText("Third order details", { exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Feed", "Live", "Insights"]);
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Live", "Feed", "You"]);
   await expect(page.locator("details.advanced-menu")).toBeHidden();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("feed.png"), fullPage: true });

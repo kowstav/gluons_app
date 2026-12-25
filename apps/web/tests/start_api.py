@@ -84,6 +84,7 @@ def main() -> None:
         "GLUONS_ENV": "test",
         # Both browser projects use one loopback address. Rate limits have API tests.
         "GLUONS_RATE_LIMITS_ENABLED": "false",
+        "GLUONS_DEMO_MODE": "true",
         "GLUONS_MAIL_TRANSPORT": "file",
         "GLUONS_MAIL_DIR": str(mail_dir),
         "GLUONS_PUBLIC_API_URL": "http://localhost:8001",

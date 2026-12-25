@@ -1,4 +1,9 @@
 const paths: Record<string, string> = {
+  user: "M20 21a8 8 0 0 0-16 0M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z", feed: "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8 9h8M8 13h8M8 17h5",
+  tag: "M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9ZM8 8h.01", truck: "M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+  printer: "M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z", store: "M4 10v10h16V10M3 4h18l-1 6H4L3 4ZM9 20v-5h6v5",
+  reply: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3", chat: "M4 5h16v11H9l-5 4V5Z", card: "M3 6h18v12H3zM3 10h18M7 15h3",
+  send: "M12 19V5m-6 6 6-6 6 6", megaphone: "M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1ZM17 9a3 3 0 0 1 0 6", heart: "M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11Z",
   pulse: "M3 12h4l3-8 4 16 3-8h4", grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   layers: "m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5", search: "m21 21-5-5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z",
   check: "m5 12 4 4L19 6", shield: "M12 3 3 7v6c0 5 9 9 9 9s9-4 9-9V7l-9-4Zm-4 9 3 3 5-6",
@@ -16,3 +21,6 @@ export default function Icon({ name, size = 20, className = "" }: { name: string
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true"><path d={paths[name] || paths.layers} /></svg>;
 }
 export function Brand() { return <span className="brand"><svg width="32" height="34" viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="2.5"><path d="m9 14 28 3-11 23L9 14 24 5l13 12"/><circle cx="9" cy="14" r="4" fill="currentColor"/><circle cx="37" cy="17" r="4" fill="currentColor"/><circle cx="26" cy="40" r="4" fill="currentColor"/><circle cx="24" cy="5" r="3" fill="currentColor"/></g></svg><span>gluons<span className="brand-dot">.</span></span></span>; }
+export function GMark({ size = 38 }: { size?: number }) {
+  return <span className="g-mark" style={{ width: size, height: size, fontSize: size * 0.62 }} aria-hidden="true">g</span>;
+}
