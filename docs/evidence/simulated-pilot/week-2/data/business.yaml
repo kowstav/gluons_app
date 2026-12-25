@@ -1,0 +1,58 @@
+# SIMULATED. A second invented business, for the fresh week. No real company, person, order or price.
+# Every address uses the reserved .example domain, so nothing here can reach anyone.
+label: simulated
+name: Tallgrass Cafe Supply (simulated)
+industry: wholesale coffee and cafe supplies
+country: US
+timezone: America/Chicago
+currency: USD
+mailbox: orders@tallgrass.example
+order_label: Label_orders
+owner: {name: Morgan Ellery (simulated), email: morgan@tallgrass.example}
+operator: {name: Jules Tran (simulated), email: jules@tallgrass.example}
+
+catalog:  # price in cents, stock is a fixed figure Gluons compares each order with
+  - {sku: HOUSE-5, name: House Blend Beans 5lb, unit: bag, price: 4200, stock: 160, aliases: [house blend, house blend beans, house]}
+  - {sku: ESP-5, name: Espresso Roast Beans 5lb, unit: bag, price: 4600, stock: 160, aliases: [espresso roast, espresso roast beans, espresso]}
+  - {sku: DECAF-5, name: Decaf Beans 5lb, unit: bag, price: 4800, stock: 60, aliases: [decaf, decaf beans]}
+  - {sku: COLD-2, name: Cold Brew Grind 2lb, unit: bag, price: 2400, stock: 70, aliases: [cold brew, cold brew grind]}
+  - {sku: CUP-12, name: Paper Hot Cups 12oz, unit: case, price: 5400, stock: 120, aliases: [12oz cups, 12 oz cups, 12oz hot cups, medium cups]}
+  - {sku: CUP-16, name: Paper Hot Cups 16oz, unit: case, price: 6100, stock: 25, aliases: [16oz cups, 16 oz cups, 16oz hot cups, large cups]}
+  - {sku: CUP-COLD, name: Clear Cold Cups 16oz, unit: case, price: 5900, stock: 60, aliases: [cold cups, clear cups, clear cold cups]}
+  - {sku: LID-HOT, name: Hot Cup Lids, unit: case, price: 3300, stock: 150, aliases: [hot lids, lids]}
+  - {sku: LID-COLD, name: Cold Cup Lids, unit: case, price: 3500, stock: 80, aliases: [cold lids, lids]}
+  - {sku: SLEEVE, name: Cup Sleeves, unit: case, price: 2700, stock: 90, aliases: [sleeves]}
+  - {sku: NAPKIN, name: Beverage Napkins, unit: case, price: 2200, stock: 110, aliases: [napkins]}
+  - {sku: STIR, name: Wooden Stirrers, unit: box, price: 800, stock: 100, aliases: [stirrers]}
+  - {sku: FILTER, name: Paper Coffee Filters, unit: box, price: 1100, stock: 90, aliases: [filters, coffee filters]}
+  - {sku: OAT-1, name: Oat Milk 1L, unit: case, price: 3600, stock: 140, aliases: [oat milk, oat]}
+  - {sku: ALM-1, name: Almond Milk 1L, unit: case, price: 3400, stock: 100, aliases: [almond milk, almond]}
+  - {sku: SOY-1, name: Soy Milk 1L, unit: case, price: 3100, stock: 80, aliases: [soy milk, soy]}
+  - {sku: SYR-VAN, name: Vanilla Syrup 750ml, unit: bottle, price: 950, stock: 70, aliases: [vanilla syrup, vanilla]}
+  - {sku: SYR-CAR, name: Caramel Syrup 750ml, unit: bottle, price: 950, stock: 70, aliases: [caramel syrup, caramel]}
+  - {sku: SYR-HAZ, name: Hazelnut Syrup 750ml, unit: bottle, price: 950, stock: 50, aliases: [hazelnut syrup, hazelnut]}
+  - {sku: CHOC-2, name: Chocolate Sauce 2kg, unit: jug, price: 1900, stock: 40, aliases: [chocolate sauce, mocha sauce]}
+  - {sku: SUGAR-PK, name: Sugar Packets, unit: case, price: 1800, stock: 80, aliases: [sugar packets, sugar]}
+  - {sku: TEA-EB, name: English Breakfast Tea, unit: box, price: 1400, stock: 90, aliases: [english breakfast, breakfast tea]}
+  - {sku: TEA-GR, name: Green Tea, unit: box, price: 1400, stock: 90, aliases: [green tea]}
+  - {sku: CHAI, name: Chai Concentrate, unit: case, price: 4100, stock: 50, aliases: [chai, chai concentrate]}
+  - {sku: GLOVE-M, name: Nitrile Gloves Medium, unit: box, price: 1200, stock: 80, aliases: [medium gloves, gloves]}
+  - {sku: GLOVE-L, name: Nitrile Gloves Large, unit: box, price: 1200, stock: 80, aliases: [large gloves, gloves]}
+  - {sku: CLEAN-T, name: Espresso Machine Cleaner, unit: tub, price: 2600, stock: 12, aliases: [machine cleaner, espresso cleaner]}
+
+# Each customer keeps one way of writing all week, as people do.
+customers:
+  foxglove: {name: Foxglove Coffee House (simulated), email: hello@foxglove.example}            # types on a phone
+  millrace: {name: Millrace Roastery Cafe (simulated), email: purchasing@millrace.example}      # numbered purchase orders
+  lanternhill: {name: Lantern Hill Library Cafe (simulated), email: ingrid@lanternhill.example} # polite full sentences
+  quarry: {name: Quarry Street Espresso (simulated), email: bar@quarrystreet.example}           # item first, then x and a number
+  sundial: {name: Sundial Bakehouse (simulated), email: bea@sundialbakehouse.example}           # friendly lists
+  harborlight: {name: Harborlight Hotel (simulated), email: purchasing@harborlight.example}     # files attached
+  pebble: {name: Pebble and Pine Cafe (simulated), email: ruth@pebbleandpine.example}           # full signature every time
+  northgate: {name: Northgate College Canteen (simulated), email: canteen@northgate.example}    # formal letters
+  twosparrows: {name: Two Sparrows Tea Room (simulated), email: post@twosparrows.example}
+  ironbridge: {name: Ironbridge Diner (simulated), email: diner@ironbridge.example}             # short lists
+  clover: {name: Cloverfield Farm Shop (simulated), email: tess@cloverfield.example}            # item, dash, amount
+  riverside: {name: Riverside Cinema Kiosk (simulated), email: kiosk@riversidecinema.example}
+  birchwood: {name: Birchwood Office Catering (simulated), email: events@birchwood.example}
+  magpie: {name: Magpie Mobile Coffee (simulated), email: magpie@magpiecoffee.example}          # dictates while driving

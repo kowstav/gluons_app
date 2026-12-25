@@ -138,8 +138,12 @@ def test_the_report_names_every_possible_result():
     assert set(score.RESULTS) == set(report.NAMES)
 
 
-def test_the_published_week_is_the_scored_one_and_nobody_retyped_it():
-    folder = REPO_ROOT / "docs" / "evidence" / "simulated-pilot"
-    result = json.loads((folder / "results.json").read_text(encoding="utf-8"))
-    assert result["answer_sheet_sha256"] == STORY.digest and result["label"] == "SIMULATED" and not result["run"]["dirty"]
-    assert (folder / "RESULTS.md").read_text(encoding="utf-8") == report.markdown(result, STORY)
+@pytest.mark.parametrize(("folder", "data", "title"), [
+    ("", scenario.DATA, "Simulated pilot week: results"), ("week-2", None, "Fresh simulated week: results")])
+def test_a_published_week_is_the_scored_one_and_nobody_retyped_it(folder, data, title):
+    place = REPO_ROOT / "docs" / "evidence" / "simulated-pilot" / folder
+    story = scenario.load(data or place / "data")
+    result = json.loads((place / "results.json").read_text(encoding="utf-8"))
+    assert result["answer_sheet_sha256"] == story.digest and story.digest in (place / "EXPECTED.md").read_text(encoding="utf-8")
+    assert result["label"] == "SIMULATED" and not result["run"]["dirty"]
+    assert (place / "RESULTS.md").read_text(encoding="utf-8") == report.markdown(result, story, title=title)

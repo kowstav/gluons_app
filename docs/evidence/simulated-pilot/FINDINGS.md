@@ -1,5 +1,7 @@
 # Simulated pilot week: what it showed
 
+A [fresh week](week-2/FINDINGS.md) with new emails was played after the faults below were fixed. It got 50 of 98 right, which shows that this week's score flattered the product.
+
 > **SIMULATED.** An invented business, invented mail and a simulated clock, mailbox, owner and ERP. Nothing here describes a real customer or closes a live gate.
 
 This page is written by hand after the run. The numbers come from [RESULTS.md](RESULTS.md) and `results.json`, which the script wrote. The rules are in [EXPECTED.md](EXPECTED.md) and did not change.

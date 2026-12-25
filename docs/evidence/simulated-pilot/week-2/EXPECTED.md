@@ -1,16 +1,18 @@
 # Fresh simulated week: expected results
 
-> **SIMULATED.** The business, customers, emails, people, prices and dates are invented. The week is set in April 2027 and has not happened. Nothing here describes a real customer, and nothing here closes a live or sandbox gate.
+The week has since been played: [results](RESULTS.md) and [what they mean](FINDINGS.md). The page below is as it stood before the run, apart from where the emails are kept.
+
+> **SIMULATED.** The business, customers, emails, people, prices and dates are invented. The week is set in April 2027. Nothing here describes a real customer, and nothing here closes a live or sandbox gate.
 
 Written and committed on December 25, 2026, before this week was played once. It exists because the [first week](../FINDINGS.md) missed its pass mark, and its emails are now known to the people fixing the faults.
 
 ## The emails are sealed
 
-The emails and their right answers are **not in this repository yet**, so the fixes cannot be shaped to them. This page fixes them in advance instead:
+The emails and their right answers were kept out of this repository until the run, so the fixes could not be shaped to them. This page fixed them in advance instead. They are now in [data](data).
 
 **SHA-256 of `business.yaml`, `messages.yaml` and `schedule.yaml`:** `83e86165594a5f0fed202598c787f8aabf43ce0347256a99f59af262742a0142`
 
-The three files are published with the result. Anyone can then check them against this number with `gluons.pilot.scenario.digest`.
+Anyone can check the three files against this number with `gluons.pilot.scenario.digest`.
 
 ## The week
 
