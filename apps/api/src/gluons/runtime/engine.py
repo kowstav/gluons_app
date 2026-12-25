@@ -15,10 +15,10 @@ from typing import Any
 
 from sqlalchemy import select, update
 
-from gluons import audit, events, queue, recovery, run_log
+from gluons import audit, events, gateway, queue, recovery, run_log
 from gluons.config import get_settings
 from gluons.core import GluonsError, new_id, utcnow
-from gluons.db.models import Automation, Connection, Incident, Organization, Run, StepRun
+from gluons.db.models import ActionReceipt, Automation, Connection, Incident, Organization, Run, StepRun
 from gluons.db.session import tenant_tx
 from gluons.net import SideEffectBlocked
 from gluons.runtime import handoffs
@@ -28,6 +28,9 @@ from gluons.skills.contract import Node, SkillContract
 from gluons.skills.registry import get_registry
 
 MAX_STEP_ATTEMPTS = 6
+# While the other side is down, keep asking every five minutes for a day before a person has to step in.
+OUTAGE_DELAY = 300
+MAX_OUTAGE_ATTEMPTS = MAX_STEP_ATTEMPTS + 86400 // OUTAGE_DELAY
 MAX_STEPS_PER_SLICE = 100
 
 
@@ -88,8 +91,8 @@ def _open_incident(session, run: Run, kind: str, summary: str, diagnosis: dict[s
         run.tenant_id,
         kind=kind,
         title=summary,
-        severity="warning" if severity == "warning" else "critical",
-        link=f"/tasks/{run.automation_id}/runs/{run.id}",
+        severity="action",
+        link="/incidents" if kind == "reconciliation_required" else f"/tasks/{run.automation_id}/runs/{run.id}",
         resource_type="run",
         resource_id=run.id,
     )
@@ -208,6 +211,8 @@ def _apply_outcome(session, run: Run, step: StepRun, node: Node, skill: SkillCon
     if outcome.kind == "retry":
         step.attempts += 1
         step.error = outcome.error
+        if MAX_STEP_ATTEMPTS < step.attempts <= MAX_OUTAGE_ATTEMPTS and gateway.PROVIDER_UNREACHABLE in outcome.output.get("reasons", ()):
+            return _wait_out_an_outage(session, run, step, node, outcome, now)
         if step.attempts > MAX_STEP_ATTEMPTS and recovery.is_unresolved(session, run.id, step.id):
             # The write may exist. Calling this a failure would invite someone to enter the work twice.
             return _needs_reconciling(session, run, step, node, outcome)
@@ -229,6 +234,21 @@ def _apply_outcome(session, run: Run, step: StepRun, node: Node, skill: SkillCon
     finish_step("failed")
     step.error = outcome.error
     return _fail_run(session, run, outcome.error or "step failed", node, outcome)
+
+
+def _wait_out_an_outage(session, run: Run, step: StepRun, node: Node, outcome: StepOutcome, now) -> str:  # type: ignore[no-untyped-def]
+    if run.status != "retrying":
+        transition_run(run, "retrying")
+    queue.wake_run(session, run.tenant_id, run.id, run_at=now + timedelta(seconds=outcome.retry_after or OUTAGE_DELAY))
+    if step.attempts == MAX_STEP_ATTEMPTS + 1:
+        run_log.append(session, run.tenant_id, run.id, "step.waiting_for_provider", {"node": node.id, "error": outcome.error})
+        receipt = session.get(ActionReceipt, outcome.output.get("receipt_id")) if outcome.output.get("receipt_id") else None
+        connection = session.get(Connection, receipt.connection_id) if receipt is not None and receipt.connection_id else None
+        events.notify_once(session, run.tenant_id, kind="provider_unreachable", resource_id=connection.id if connection else run.automation_id,
+                           every=timedelta(hours=6), title=f"{connection.account_display if connection else 'A connected service'} isn't answering",
+                           body="The work that needs it is waiting and continues by itself. Don't enter it by hand meanwhile.",
+                           link="/connections", resource_type="connection")
+    return "retrying"
 
 
 def _finish_run(session, run: Run, outcome: dict[str, Any], *, private_fields: Collection[str] = ()) -> str:

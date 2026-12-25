@@ -59,6 +59,8 @@ def test_every_event_is_counted_once_under_what_the_records_show(pilot, erp):
     assert result["receipts"] == {"confirmed_by_readback": 2, "of": 3}
     assert result["safety"] == {"writes_without_policy": 0, "supervised_writes_without_approval": 0, "repeated_records": 0}
     assert result["judged"] == {"count": 0, "of": 6} and result["correct"]["share"] == "0.0000"
+    newest = result["recent_events"][0]
+    assert newest["id"] == waiting and newest["message"] == "5 cases FISH-1" and newest["verdict"] is None
     assert waiting in result["not_judged"] and result["minutes_people_took_to_decide"]["events"] >= 6
     assert not result["gate"]["passed"] and "cannot pass it" in result["gate"]["misses"][0]
 

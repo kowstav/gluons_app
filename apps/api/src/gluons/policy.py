@@ -70,6 +70,8 @@ class PolicyInput:
     pinned_policy_id: str | None = None
     skill_actions: tuple[str, ...] | None = None
     amount_currency: str | None = None
+    # Asks what the policy needs once the account works again. It never allows a write by itself.
+    assume_account_ready: bool = False
 
 
 def deny(*reasons: str, policy: AutomationPolicy | None = None) -> Decision:
@@ -193,11 +195,11 @@ def evaluate(session: Session, request: PolicyInput) -> Decision:
     connection = session.get(Connection, request.connection_id) if request.connection_id else None
     if connection is None or connection.tenant_id != request.tenant_id:
         return deny("CONNECTION_REQUIRED", policy=policy)
-    if connection.status != "connected" or connection.disconnected_at is not None:
+    if (connection.status != "connected" and not request.assume_account_ready) or connection.disconnected_at is not None:
         return deny("CONNECTION_NOT_HEALTHY", policy=policy)
     if policy.connection_ids and connection.id not in policy.connection_ids:
         return deny("CONNECTION_NOT_IN_POLICY", policy=policy)
-    if action.is_write and connection.account_confirmed_at is None:
+    if action.is_write and connection.account_confirmed_at is None and not request.assume_account_ready:
         return deny("ACCOUNT_IDENTITY_UNCONFIRMED", policy=policy)
     required_scopes = action.required_scopes.get(connection.provider, ())
     missing = [scope for scope in required_scopes if scope not in connection.granted_scopes]

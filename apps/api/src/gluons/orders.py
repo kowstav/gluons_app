@@ -13,8 +13,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from gluons.core import fingerprint
-from gluons.db.models import CatalogItem, Customer
+from gluons.core import fingerprint, not_found
+from gluons.db.models import Approval, CatalogItem, Customer, Run
 from gluons.order_reader import RequestedLine
 
 
@@ -67,6 +67,10 @@ def resolve_lines(
         result = ResolvedLine(line.raw, line.quantity, line.unit, line.item_text)
         key = normalize(line.item_text)
         item: CatalogItem | None = None
+        named = by_alias.get(normalize(line.whole or ""), [])
+        if len(named) == 1:  # "2 roll cakes" is a product here, not a cake sold by the roll.
+            line = RequestedLine(line.raw, line.quantity, None, line.whole or "")
+            result.unit, result.item_text, key = None, line.item_text, normalize(line.item_text)
         if line.item_text.lower() in by_sku:
             item, result.match = by_sku[line.item_text.lower()], "sku"
         elif key in customer_aliases and customer_aliases[key].lower() in by_sku:
@@ -105,6 +109,10 @@ def resolve_lines(
     return resolved, reasons
 
 
+def units_sold(session: Session) -> list[str]:
+    return list(session.scalars(select(CatalogItem.unit).distinct()))
+
+
 def order_business_key(customer_id: str | None, lines: list[ResolvedLine], delivery: str | None) -> str:
     """Same customer, items and delivery day means the same order, on whichever channel."""
     items = sorted((line.sku or line.item_text, line.quantity) for line in lines)
@@ -131,4 +139,21 @@ def erp_payload(
             {"sku": line.sku, "quantity": int(line.quantity), "unit_price_minor": line.unit_price_minor}
             for line in lines
         ],
+    }
+
+
+def under_review(session: Session, approval_id: str) -> dict[str, Any]:
+    approval = session.get(Approval, approval_id)
+    run = session.get(Run, approval.run_id) if approval is not None and approval.kind == "review" and approval.run_id else None
+    if run is None or not isinstance(run.state.get("lines"), list):
+        raise not_found("Order under review")
+    items = session.execute(select(CatalogItem.sku, CatalogItem.name, CatalogItem.unit).order_by(CatalogItem.name).limit(2000)).all()
+    return {
+        "approval_id": approval.id, "trust": "untrusted_customer_input", "message": str(run.input.get("text") or "")[:20_000],
+        "subject": run.input.get("subject"), "customer": (run.state.get("customer") or {}).get("name"),
+        "delivery_date": run.state.get("delivery_date"), "reasons": run.state.get("review_reasons", []),
+        "duplicate": bool(run.state.get("duplicate_of")),
+        "lines": [{key: line.get(key) for key in ("raw", "quantity", "unit", "item_text", "sku", "name", "problems", "candidates")}
+                  for line in run.state["lines"]],
+        "items": [{"sku": sku, "name": name, "unit": unit} for sku, name, unit in items],
     }

@@ -112,6 +112,20 @@ def complete(claim: Job) -> None:
             job.lease_until = None
 
 
+def postpone(claim: Job, reason: str, *, delay: float, within: timedelta) -> bool:
+    """Puts work back without counting an attempt, for as long as it is young enough. Nothing is wrong with the work itself."""
+    with system_tx() as session:
+        job = _locked_claim(session, claim)
+        if job is None:
+            return True
+        if job.created_at + within <= utcnow():
+            return False
+        job.status, job.last_error, job.leased_by, job.lease_until = "queued", reason[:2000], None, None
+        job.attempts -= 1
+        job.run_at = utcnow() + timedelta(seconds=delay)
+        return True
+
+
 def fail(claim: Job, error: str, *, retry_after: float | None = None) -> str:
     """Transition the current claim and return its status, or 'stale' after replacement."""
     with system_tx() as session:

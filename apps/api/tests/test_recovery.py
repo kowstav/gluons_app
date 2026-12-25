@@ -100,7 +100,7 @@ def test_a_revoked_key_pauses_the_order_and_a_new_key_finishes_it(shop, erp):
     # This one arrives after the account was already marked as lapsed.
     later = order_event(shop, shop.task, "arrived-during", "3 cases FISH-1")["run_id"]
     drain()
-    assert [run_row(shop, run).status for run in (waiting, later)] == ["waiting_external", "waiting_external"]
+    assert [run_row(shop, run).status for run in (waiting, later)] == ["waiting_external", "waiting_approval"], "the owner sees new orders meanwhile"
     policy = _automation(shop).current_policy_id
 
     replaced = new_key(shop)
@@ -108,7 +108,7 @@ def test_a_revoked_key_pauses_the_order_and_a_new_key_finishes_it(shop, erp):
     drain()
     assert erp.orders() == [], "a new key does nothing until the owner confirms the account"
     confirmed = service.confirm_account(shop.owner, shop.connections["erp"])
-    assert confirmed["resumed_tasks"] == 2
+    assert confirmed["resumed_tasks"] == 1
     drain()
     assert run_row(shop, waiting).status == "completed", "the earlier approval still counts"
     approve(shop, pending_approval(shop, later).id)

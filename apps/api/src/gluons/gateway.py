@@ -15,7 +15,7 @@ so even a faulty connector cannot reach a provider with a write.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
@@ -49,6 +49,8 @@ from gluons.db.session import operation_lock, tenant_tx
 from gluons.net import write_permit
 from gluons.policy import Decision, Outcome, PolicyInput, deny, evaluate
 
+# The other side isn't answering at all. Waiting for it costs nothing, and nobody could check a record there anyway.
+PROVIDER_UNREACHABLE = "PROVIDER_UNREACHABLE"
 ACCOUNT_LAPSED = frozenset({"CONNECTION_NOT_HEALTHY", "ACCOUNT_IDENTITY_UNCONFIRMED"})
 
 
@@ -229,8 +231,13 @@ def _resolve_approval(
     # A failed decision rolls its transaction back. Check the clock here as well,
     # instead of relying on the asynchronous expiry sweep to change the status.
     if found is not None and found.expires_at <= utcnow() and found.consumed_at is None:
+        # An answer that ran out while an account was down is asked again. A question nobody answered is not.
+        answered = found.status == "approved"
         found.status = "expired"
         found.version += 1
+        if answered:
+            session.flush()
+            found = None
     if found is not None and found.status in ("denied", "expired", "cancelled"):
         outcome = deny(f"APPROVAL_{found.status.upper()}")
         _log_authorization(session, request, outcome, payload_hash, amount, found.id)
@@ -352,27 +359,33 @@ def _decide(
             ),
         )
 
-    decision = evaluate(
-        session,
-        PolicyInput(
-            tenant_id=request.tenant_id,
-            automation_id=request.automation_id,
-            mode=request.mode,
-            action=spec,
-            connection_id=request.connection_id,
-            amount_minor=amount,
-            resources=resources,
-            amount_currency=payload_dump.get("currency"),
-            pinned_policy_id=request.pinned_policy_id,
-            skill_actions=request.skill_actions,
-        ),
+    question = PolicyInput(
+        tenant_id=request.tenant_id,
+        automation_id=request.automation_id,
+        mode=request.mode,
+        action=spec,
+        connection_id=request.connection_id,
+        amount_minor=amount,
+        resources=resources,
+        amount_currency=payload_dump.get("currency"),
+        pinned_policy_id=request.pinned_policy_id,
+        skill_actions=request.skill_actions,
     )
+    decision = evaluate(session, question)
     in_doubt = existing is not None and existing.status in ("pending", "uncertain")
 
     if decision.outcome == Outcome.DENY:
         _log_authorization(session, request, decision, payload_hash, amount)
         if set(decision.reasons) <= ACCOUNT_LAPSED and connection.disconnected_at is None:
-            # Nobody refused the work. It waits for the owner to reconnect or confirm this account.
+            # Nobody refused the work. It waits for the owner to reconnect or confirm this account. Whatever needs a
+            # decision is asked meanwhile, so the owner sees the work and it goes out as soon as the account is back.
+            later = evaluate(session, replace(question, assume_account_ready=True))
+            if later.outcome == Outcome.REQUIRE_APPROVAL and not in_doubt:
+                asked = _find_decided_approval(session, request, payload_hash)
+                if asked is None or asked.status != "approved":
+                    stop, _ = _resolve_approval(session, request, spec, later, payload_dump, payload_hash, amount)
+                    if stop is not None:
+                        return _Plan(result=stop)
             return _Plan(result=ActionResult(status="waiting_external", reasons=decision.reasons))
         if request.run_id:
             run_log.append(
@@ -546,7 +559,7 @@ def _mark_connection_needs_reauth(request: ActionRequest, detail: str) -> None:
                 kind="connection_needs_reauth",
                 title=f"Reconnect {connection.account_display}",
                 body="Gluons paused work that depends on this account until you reconnect it.",
-                severity="warning",
+                severity="action",
                 link="/connections",
                 resource_type="connection",
                 resource_id=connection.id,
@@ -669,13 +682,14 @@ def _handle_provider_error(request: ActionRequest, receipt_id: str, error: Provi
     if error.kind == "ambiguous":
         _update_receipt(request, receipt_id, status="uncertain", warnings=[str(error)])
         return ActionResult(
-            status="retry", receipt_id=receipt_id, reasons=("OUTCOME_UNCERTAIN",), retry_after=error.retry_after
+            status="retry", receipt_id=receipt_id, retry_after=error.retry_after,
+            reasons=("OUTCOME_UNCERTAIN", PROVIDER_UNREACHABLE) if error.unreachable else ("OUTCOME_UNCERTAIN",),
         )
     if error.kind == "retryable":
         # Rate limited or unavailable before processing: the write did not land.
         _update_receipt(request, receipt_id, status="not_applied", warnings=[str(error)])
         return ActionResult(
-            status="retry", receipt_id=receipt_id, reasons=("PROVIDER_UNAVAILABLE",), retry_after=error.retry_after
+            status="retry", receipt_id=receipt_id, reasons=("PROVIDER_UNAVAILABLE", PROVIDER_UNREACHABLE), retry_after=error.retry_after
         )
     if error.kind == "auth":
         _update_receipt(request, receipt_id, status="not_applied", warnings=[str(error)])
@@ -728,7 +742,7 @@ def _perform(
             status="retry",
             provider_object_id=result.provider_object_id,
             receipt_id=receipt_id,
-            reasons=("VERIFICATION_PENDING",),
+            reasons=("VERIFICATION_PENDING", PROVIDER_UNREACHABLE) if error.unreachable else ("VERIFICATION_PENDING",),
             warnings=(str(error),),
         )
     return _finish_success(request, payload_hash, policy_id, receipt_id, result, readback, latency_ms)

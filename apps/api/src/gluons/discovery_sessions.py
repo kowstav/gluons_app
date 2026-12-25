@@ -373,7 +373,7 @@ def answer(principal: Principal, discovery_id: str, *, question_id: str, value: 
         if pending:
             view = render(session, principal, row)
             view.update(status="acknowledgement_required", callouts=[c.view() for c in triggered],
-                        pending_acknowledgement=[c.id for c in pending],
+                        pending_acknowledgement=[c.id for c in pending], pending_answer=normalized,
                         next_step={"tool": "answer_business_discovery",
                                    "instruction": ("Show the owner each callout's title and message. Resubmit the same answer with "
                                                    "acknowledge set to the callout ids only if the owner accepts the risk, or ask "

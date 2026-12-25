@@ -13,9 +13,9 @@ from typing import Any
 
 from sqlalchemy import select
 
-from gluons import approvals, audit
+from gluons import approvals, audit, events
 from gluons.core import fingerprint, new_id
-from gluons.db.models import ActionReceipt, Approval, Incident
+from gluons.db.models import ActionReceipt, Approval, ApprovalDecision, Incident
 from gluons.db.session import tenant_tx
 from gluons.policy import NON_LIVE_MODES
 from gluons.runtime.step import StepContext, StepOutcome, outcome_from_action
@@ -248,6 +248,13 @@ def escalate(ctx: StepContext, node: Node) -> StepOutcome:
                     diagnosis={"reasons": reasons},
                 )
             )
+            # Someone who just refused or settled this already knows. Everyone else has to be told.
+            decided = session.scalar(select(ApprovalDecision.id).join(Approval, Approval.id == ApprovalDecision.approval_id)
+                                     .where(Approval.run_id == ctx.run_id).limit(1))
+            if decided is None:
+                events.notify(session, ctx.tenant_id, kind="human_escalation", severity="action", title="A case needs a person",
+                              body=node.params.get("summary", "This case needs a person."), link=f"/tasks/{ctx.automation_id}/runs/{ctx.run_id}",
+                              resource_type="run", resource_id=ctx.run_id)
             audit.record(
                 session,
                 tenant_id=ctx.tenant_id,

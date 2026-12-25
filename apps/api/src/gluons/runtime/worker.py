@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from gluons import approvals, events, gateway, queue, recovery
 from gluons.config import get_settings
-from gluons.core import new_id, utcnow
+from gluons.core import GluonsError, new_id, utcnow
 from gluons.db.models import Automation, Incident, Job, Organization, OutboxEvent
 from gluons.db.session import system_tx, tenant_tx
 from gluons.observability import bind, configure_logging
@@ -30,6 +30,39 @@ class RetryLater(Exception):
     def __init__(self, retry_after: float) -> None:
         super().__init__(f"retry after {retry_after}s")
         self.retry_after = retry_after
+
+
+class WaitForAccount(Exception):
+    """The mailbox or service is down, or waits for the owner. The work is fine, so it isn't counted as a failure."""
+
+    def __init__(self, reason: str, *, delay: float, within: timedelta) -> None:
+        super().__init__(reason)
+        self.delay, self.within = delay, within
+
+
+GMAIL_DOWN = frozenset({"GMAIL_UNAVAILABLE", "EXTERNAL_UNAVAILABLE"})
+GMAIL_LAPSED = frozenset({"GMAIL_RECONNECT_REQUIRED", "GMAIL_CONNECTION_REQUIRED", "CONNECTION_REAUTH_REQUIRED", "CONNECTION_REQUIRED"})
+
+
+def _wait_for_gmail(job: Job, exc: GluonsError, *, keep: bool) -> None:
+    """Turns a mailbox problem into a wait and one alert. `keep` is for work that nothing else would queue again."""
+    from gluons.connections.health import mark_needs_reauth
+
+    connection_id = job.payload["connection_id"]
+    if exc.code == "GMAIL_BUSY":
+        raise WaitForAccount(exc.message, delay=15, within=timedelta(hours=1))
+    if exc.code in GMAIL_DOWN:
+        if job.created_at <= utcnow() - timedelta(minutes=10):
+            with tenant_tx(job.tenant_id) as session:
+                events.notify_once(session, job.tenant_id, kind="provider_unreachable", resource_id=connection_id, every=timedelta(hours=6),
+                                   title="Gmail isn't answering", link="/connections", resource_type="connection",
+                                   body="New orders wait in the mailbox and are read as soon as it answers. Nothing is lost.")
+        raise WaitForAccount(exc.message, delay=60, within=timedelta(days=2))
+    if exc.code in GMAIL_LAPSED:
+        if mark_needs_reauth(job.tenant_id, connection_id, exc.message) and keep:
+            raise WaitForAccount(exc.message, delay=300, within=timedelta(days=14))
+        return
+    raise exc
 
 
 def handler(kind: str) -> Callable[[Handler], Handler]:
@@ -50,13 +83,19 @@ def _run_advance(job: Job, worker_id: str) -> None:
 @handler("gmail.sync")
 def _gmail_sync(job: Job, worker_id: str) -> None:
     from gluons.connections.gmail_sync import sync_connection
-    sync_connection(job.tenant_id, job.payload["connection_id"])
+    try:
+        sync_connection(job.tenant_id, job.payload["connection_id"])
+    except GluonsError as exc:
+        _wait_for_gmail(job, exc, keep=False)  # Maintenance queues the next look once the account is back.
 
 
 @handler("gmail.ingest")
 def _gmail_ingest(job: Job, worker_id: str) -> None:
     from gluons.connections.gmail_sync import ingest_or_hold
-    ingest_or_hold(job.tenant_id, job.payload["connection_id"], job.payload["message_id"])
+    try:
+        ingest_or_hold(job.tenant_id, job.payload["connection_id"], job.payload["message_id"])
+    except GluonsError as exc:
+        _wait_for_gmail(job, exc, keep=True)
 
 
 @handler("gmail.maintain")
@@ -153,6 +192,9 @@ def _reconcile_sweep(job: Job, worker_id: str) -> None:
                             diagnosis=item,
                         )
                     )
+                    events.notify(session, tenant_id, kind="stale_action", severity="action", title="A write never got a clear answer",
+                                  body="Check whether the record exists before anything is sent again.", link="/incidents",
+                                  resource_type="action_receipt", resource_id=item["receipt_id"])
         recovery.sweep(tenant_id)
 
 
@@ -243,6 +285,10 @@ def _handle(job: Job, worker_id: str) -> None:
     except RetryLater as retry:
         if queue.fail(job, "not ready", retry_after=retry.retry_after) == "dead":
             _dead_letter(job, "The work was still busy after every attempt.")
+        return
+    except WaitForAccount as wait:
+        if not queue.postpone(job, str(wait), delay=wait.delay, within=wait.within) and queue.fail(job, str(wait)) == "dead":
+            _dead_letter(job, str(wait))
         return
     except Exception as exc:  # noqa: BLE001 - a failing job must never stop the worker
         logger.exception("job failed", extra={"job_id": job.id, "kind": job.kind})

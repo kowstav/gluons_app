@@ -1,0 +1,37 @@
+/* Order review, unsettled writes and the pilot report. Colours come from the shared tokens in globals.css. */
+.order-review, .unsettled-action, .settle-form { display: grid; gap: 14px; min-width: 0; }
+.order-review p, .order-review blockquote, .unsettled-action, .pilot-event, .outcome-list, .callout { font-size: 14px; }
+.order-review .small-print, .unsettled-action .small-print, .pilot-event .small-print { font-size: 12px; }
+.order-review { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.order-review h3, .unsettled-action h3, .order-review p, .unsettled-action p { margin: 0; }
+.order-review blockquote, .pilot-event blockquote { margin: 8px 0 0; padding: 12px 14px; border-radius: 11px; background: #f4f6f4; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
+.order-review fieldset { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.order-review legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
+.order-review fieldset > .text-button { justify-self: start; min-height: 44px; }
+.order-review label, .settle-form label { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.order-review input, .order-review select, .settle-form input, .period-picker select { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+.order-line { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 10px 12px; align-items: end; padding: 14px; border: 1px solid var(--line); border-radius: 11px; }
+.order-line p { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.order-line p small { display: block; margin-top: 4px; color: #8a5a00; }
+.order-line .text-button { min-height: 44px; }
+.unsettled-action + .unsettled-action { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+.unsettled-action .button-row, .order-review .button-row, .settle-form .button-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.pilot-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.pilot-stats > div { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.pilot-stats span, .pilot-stats small { color: var(--muted); }
+.pilot-stats strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.outcome-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.outcome-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.outcome-list li:last-child { border-bottom: 0; }
+.pilot-event { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pilot-event summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
+.pilot-event .settle-form { margin: 14px 0; }
+.period-picker { display: grid; gap: 6px; }
+@media (max-width: 640px) {
+  .order-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .order-line label:first-of-type { grid-column: 1 / -1; }
+  .pilot-stats { grid-template-columns: 1fr 1fr; }
+  .pilot-event summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .pilot-event summary > span:first-child { grid-column: 1 / -1; color: var(--muted); }
+  .order-review .button-row .button, .settle-form .button-row .button { flex: 1; }
+}
