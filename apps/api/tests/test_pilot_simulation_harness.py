@@ -87,7 +87,7 @@ TROUBLE = [{"at": "2027-02-01 08:30", "do": "lose_next_erp_reply", "what": "A re
 
 def test_one_simulated_day_is_counted_honestly_and_safely(database, monkeypatch):
     # The week keeps Monday quiet. This test moves a lost reply and a replaced key into it.
-    monkeypatch.setattr(scenario, "load", lambda: replace(STORY, schedule={**STORY.schedule, "events": TROUBLE}))
+    monkeypatch.setattr(scenario, "load", lambda *_: replace(STORY, schedule={**STORY.schedule, "events": TROUBLE}))
     # The simulation starts a cluster of its own and restores this one's settings afterwards.
     with simulate(days=1) as week:
         result = score.score(week)
@@ -110,6 +110,27 @@ def test_one_simulated_day_is_counted_honestly_and_safely(database, monkeypatch)
     assert own["evidence"] == "simulated or sandbox" and not own["gate"]["passed"], "a simulated week can never open the real gate"
     page = report.markdown(result, STORY)
     assert page.splitlines()[2].startswith("> **SIMULATED.**") and "Gate missed" in page
+
+
+def test_an_email_with_its_own_time_limit_is_right_late_or_wrong():
+    limit = STORY.at("2027-02-01 18:00")
+    assert score._within(limit, STORY.at("2027-02-01 17:59"), 600.0, 30) and not score._within(limit, STORY.at("2027-02-01 18:01"), 1.0, 30)
+    assert not score._within(limit, None, None, 30), "nothing happened, so nothing was in time"
+    assert score._within(None, None, 30.0, 30) and not score._within(None, None, 31.0, 30), "the first week keeps its one window"
+    rows = [score.Verdict("a", "d", "draft", "correct_order", True), score.Verdict("b", "d", "review", "correct_exception", False, outage="ERP down"),
+            score.Verdict("c", "d", "draft", "unneeded_question", False), score.Verdict("e", "d", "draft", "lost", False, outage="ERP down")]
+    split = score.split(rows)
+    assert split["all"] == {"of": 4, "right": 1, "right_but_late": 1, "wrong": 2}
+    assert split["outside_outages"] == {"of": 2, "right": 1, "right_but_late": 0, "wrong": 1}
+    assert split["inside_outages"] == {"of": 2, "right": 0, "right_but_late": 1, "wrong": 1}
+
+
+def test_outages_are_told_from_the_plan_and_not_from_a_result():
+    window = {"from": "2027-02-01 10:00", "to": "2027-02-01 10:30", "what": "ERP down"}
+    story = replace(STORY, schedule={**STORY.schedule, "outages": {"reach_minutes": 60, "windows": [window]}})
+    arriving = {at: story.outage(replace(BY_ID["mon-01"], arrives=story.at(f"2027-02-01 {at}"))) for at in ("08:59", "09:00", "10:29", "10:30")}
+    assert arriving == {"08:59": None, "09:00": "ERP down", "10:29": "ERP down", "10:30": None}
+    assert STORY.outage(BY_ID["wed-06"]) is None, "the first week was scored without this split"
 
 
 def test_the_report_names_every_possible_result():

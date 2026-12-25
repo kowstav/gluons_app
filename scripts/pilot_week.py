@@ -27,6 +27,7 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="folder for results.json and RESULTS.md")
     parser.add_argument("--days", type=int, default=7, choices=range(1, 8))
     parser.add_argument("--title", default="Simulated pilot week: results")
+    parser.add_argument("--data", type=Path, default=None, help="folder with another week's business, messages and schedule")
     options = parser.parse_args()
     logging.basicConfig(level=logging.CRITICAL)
 
@@ -34,11 +35,11 @@ def main() -> int:
 
     started = {"commit": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
                "at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")}
-    with week.simulate(days=options.days) as finished:
+    with week.simulate(days=options.days, data=options.data or scenario.DATA) as finished:
         result = {**score.score(finished), "run": started}
     options.out.mkdir(parents=True, exist_ok=True)
     (options.out / "results.json").write_text(json.dumps(result, indent=1, default=str) + "\n", encoding="utf-8")
-    (options.out / "RESULTS.md").write_text(report.markdown(result, scenario.load(), title=options.title), encoding="utf-8")
+    (options.out / "RESULTS.md").write_text(report.markdown(result, scenario.load(options.data or scenario.DATA), title=options.title), encoding="utf-8")
     counted = result["correct_inside_window"]
     print(f"SIMULATED: {counted['count']} of {counted['of']} correct inside the window. Gate {'passed' if result['gate']['passed'] else 'missed'}.")
     return 0

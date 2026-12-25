@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,7 @@ class Message:
     attachment: dict[str, Any] | None = None
     redelivery_of: str | None = None
     why: str = ""
+    by: datetime | None = None  # The email's own time limit. The first week had one window for all instead.
 
 
 @dataclass(frozen=True)
@@ -57,13 +58,21 @@ class Scenario:
     def at(self, local: str) -> datetime:
         return _local(local, self.zone)
 
+    def outage(self, message: Message) -> str | None:
+        """The planned outage an email falls into, decided from the schedule alone and never from a result."""
+        plan = self.schedule.get("outages") or {"windows": []}
+        for window in plan["windows"]:
+            if self.at(window["from"]) - timedelta(minutes=plan["reach_minutes"]) <= message.arrives < self.at(window["to"]):
+                return window["what"]
+        return None
+
 
 def _local(value: Any, zone: ZoneInfo) -> datetime:
     return datetime.strptime(str(value), "%Y-%m-%d %H:%M").replace(tzinfo=zone)
 
 
 def _line(value: str) -> tuple[str, int]:
-    match = re.fullmatch(r"([A-Z-]+)\*([1-9]\d*)", value)
+    match = re.fullmatch(r"([A-Z0-9-]+)\*([1-9]\d*)", value)
     if match is None:
         raise ValueError(f"{value!r} is not SKU*quantity")
     return match.group(1), int(match.group(2))
@@ -93,7 +102,7 @@ def _message(row: dict[str, Any], business: dict[str, Any], zone: ZoneInfo) -> M
         sender=business["customers"][customer]["email"] if customer else row["from"], customer=customer,
         subject=row.get("subject", "Order"), body=row.get("body", ""),
         labels=tuple(row.get("labels", [business["order_label"]])), expected=expected,
-        attachment=row.get("attach"), redelivery_of=row.get("redelivery_of"), why=row.get("why", ""),
+        attachment=row.get("attach"), redelivery_of=row.get("redelivery_of"), why=row.get("why", ""), by=_local(row["by"], zone) if "by" in row else None,
     )
 
 

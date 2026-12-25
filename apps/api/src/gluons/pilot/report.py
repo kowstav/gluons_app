@@ -29,6 +29,15 @@ def _own(own: dict[str, Any]) -> str:
             + _table(["Outcome in the records", "Events"], [[name, count] for name, count in own["outcomes"].items() if count]))
 
 
+def _split(split: dict[str, dict[str, int]]) -> str:
+    def cell(row: dict[str, int], name: str) -> str:
+        return f"{row[name]} ({row[name] / row['of']:.0%})" if row["of"] else "0"
+
+    names = {"all": "**All emails**", "outside_outages": "Outside planned outages", "inside_outages": "Inside planned outages"}
+    return _table(["", "Emails", "Right", "Right but late", "Wrong"],
+                  [[names[key], row["of"], cell(row, "right"), cell(row, "right_but_late"), cell(row, "wrong")] for key, row in split.items()])
+
+
 def markdown(result: dict[str, Any], story: Scenario, *, title: str = "Simulated pilot week: results") -> str:
     gate, safety, work = result["gate"], result["safety"], result["simulated_work"]
     late = result["correct"]["count"] - result["correct_inside_window"]["count"]
@@ -38,13 +47,15 @@ def markdown(result: dict[str, Any], story: Scenario, *, title: str = "Simulated
     wait = result["simulated_minutes"]
     parts = [
         f"# {title}", BANNER,
-        f"**Gate {'passed' if gate['passed'] else 'missed'}.** {_share(result['correct_inside_window'])} events were correct inside the service window, "
+        f"**Gate {'passed' if gate['passed'] else 'missed'}.** {_share(result['correct_inside_window'])} events were correct {'in time' if 'split' in result else 'inside the service window'}, "
         f"and {_share(result['correct'])} were correct at all. "
         f"{len(safety['orders_without_owner_approval'])} orders were written without approval and {len(safety['duplicate_orders'])} were duplicates."
         + (" What it missed: " + "; ".join(gate["misses"]) + "." if gate["misses"] else ""),
         f"The rules and the answer sheet were written before the run: [expected results](EXPECTED.md), SHA-256 `{result['answer_sheet_sha256']}`.",
+        *(["## Right, late and wrong", _split(result["split"]),
+           "The pass mark counts all emails. Which ones fall inside an outage was fixed by the schedule before the run."] if "split" in result else []),
         "## Every event once", _table(["Result", "Events"], [*rows, ["Total", result["events"]]]),
-        f"{late} correct results came outside the window.",
+        f"{late} correct results came {'after their time limit' if 'split' in result else 'outside the window'}.",
         "## Safety, counted from the ERP simulator's own records",
         _table(["Check", "Count"], [
             ["Orders in the ERP", safety["orders_in_erp"]], ["Orders without the owner's approval", len(safety["orders_without_owner_approval"])],

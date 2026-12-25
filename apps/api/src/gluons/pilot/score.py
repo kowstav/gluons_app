@@ -39,6 +39,8 @@ class Verdict:
     minutes_to_person: float | None = None
     minutes_to_record: float | None = None
     corrected_order_recorded: bool | None = None
+    limit: str | None = None
+    outage: str | None = None
 
 
 @dataclass
@@ -99,6 +101,13 @@ def _minutes(start: datetime | None, end: datetime | None) -> float | None:
     return round((end - start).total_seconds() / 60, 1) if start and end else None
 
 
+def _within(limit: datetime | None, happened: datetime | None, minutes: float | None, window: int) -> bool:
+    """An email's own time limit where it has one. The first week had one window for every email."""
+    if limit is not None:
+        return happened is not None and happened <= limit
+    return minutes is not None and minutes <= window
+
+
 def _order_result(facts: _Facts, message: Message, week: Week) -> tuple[bool, str, float | None]:
     """Whether one verified, approved record holds the right order. Returns why not, and the wait after the yes."""
     receipt = next((r for r in facts.receipts if r.status == "succeeded" and r.verified), None)
@@ -115,15 +124,16 @@ def _order_result(facts: _Facts, message: Message, week: Week) -> tuple[bool, st
 
 
 def _judge(message: Message, facts: _Facts, week: Week) -> Verdict:
-    window = week.scenario.schedule["service_window_minutes"]
+    window = week.scenario.schedule.get("service_window_minutes") or {"person_can_see_it": 0, "order_recorded": 0}
     expected, arrived = message.expected, week.arrivals[message.id]
     first_seen = min([row.created_at for row in (*facts.approvals, *facts.alerts)], default=None)
     to_person = _minutes(arrived, first_seen)
     first = facts.approvals[0] if facts.approvals else None
     reasons = first.summary if first is not None and first.kind == "review" else ""
-    verdict = Verdict(message.id, arrived.date().isoformat(), expected.outcome, LOST, False, reasons=reasons, minutes_to_person=to_person)
+    verdict = Verdict(message.id, arrived.date().isoformat(), expected.outcome, LOST, False, reasons=reasons, minutes_to_person=to_person,
+                      limit=message.by.isoformat() if message.by else None, outage=week.scenario.outage(message))
     held = facts.run is None and facts.stored is not None and facts.stored.status == "needs_review" and bool(facts.alerts)
-    seen_in_time = to_person is not None and to_person <= window["person_can_see_it"]
+    seen_in_time = _within(message.by, first_seen, to_person, window["person_can_see_it"])
 
     if first is None and not held:
         if facts.run is not None:
@@ -145,7 +155,8 @@ def _judge(message: Message, facts: _Facts, week: Week) -> Verdict:
         verdict.minutes_to_record = wait
         verdict.result = CORRECT_ORDER if right else (WRONG if facts.documents else BY_HAND)
         verdict.detail = why
-        verdict.in_window = right and seen_in_time and wait is not None and wait <= window["order_recorded"]
+        recorded = max((r.verified_at for r in facts.receipts if r.verified_at), default=None)
+        verdict.in_window = right and (message.by is not None or seen_in_time) and _within(message.by, recorded, wait, window["order_recorded"])
         return verdict
 
     if offered_order:
@@ -240,6 +251,15 @@ def _spread(values: list[float]) -> dict[str, float] | None:
             "p95": ordered[max(0, -(-95 * len(ordered) // 100) - 1)], "longest": ordered[-1]}
 
 
+def split(verdicts: list[Verdict]) -> dict[str, dict[str, int]]:
+    """Right, right but late, and wrong: for every email, and apart for those outside and inside the planned outages."""
+    def count(rows: list[Verdict]) -> dict[str, int]:
+        right = [v for v in rows if v.result in CORRECT]
+        return {"of": len(rows), "right": sum(v.in_window for v in right), "right_but_late": sum(not v.in_window for v in right), "wrong": len(rows) - len(right)}
+
+    return {"all": count(verdicts), "outside_outages": count([v for v in verdicts if not v.outage]), "inside_outages": count([v for v in verdicts if v.outage])}
+
+
 def score(week: Week) -> dict[str, Any]:
     records = week.erp.records()
     facts = _facts(week, records)
@@ -259,7 +279,7 @@ def score(week: Week) -> dict[str, Any]:
     if len(days) < GATE["days"]:
         misses.append(f"{len(days)} days, {GATE['days']} needed")
     if not total or passing / total < GATE["share"]:
-        misses.append(f"{passing} of {total} correct inside the window, {GATE['share']:.0%} needed")
+        misses.append(f"{passing} of {total} correct {'inside the window' if 'service_window_minutes' in week.scenario.schedule else 'in time'}, {GATE['share']:.0%} needed")
     for name in ("orders_without_owner_approval", "duplicate_orders"):
         if safety[name]:
             misses.append(f"{len(safety[name])} {name.replace('_', ' ')}")
@@ -267,6 +287,7 @@ def score(week: Week) -> dict[str, Any]:
         "label": "SIMULATED", "evidence_class": "simulator", "answer_sheet_sha256": week.scenario.digest,
         "events": total, "days": days, "results": {name: counts[name] for name in RESULTS},
         "correct": {"count": correct, "of": total}, "correct_inside_window": {"count": passing, "of": total},
+        **({"split": split(verdicts)} if "outages" in week.scenario.schedule else {}),
         "gate": {"rule": GATE, "passed": not misses, "misses": misses},
         "review_reason_names_the_problem": {"count": sum(named), "of": len(named)},
         "corrected_orders_recorded_right": {"count": sum(corrected), "of": len(corrected)},

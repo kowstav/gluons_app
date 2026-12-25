@@ -337,14 +337,14 @@ def disposable_database(folder: Path) -> Iterator[Any]:
 
 
 @contextmanager
-def simulate(*, days: int = 7) -> Iterator[Week]:
+def simulate(*, days: int = 7, data: Path = scenario.DATA) -> Iterator[Week]:
     """Plays the first `days` days and yields the finished week with its database still open."""
     if get_settings().env not in ENVIRONMENTS:
         raise RuntimeError("The simulated pilot runs on a developer machine or in CI only.")
     from gluons.db import session as _session  # noqa: F401 - loads modules the clock must reach
     from gluons.runtime import worker  # noqa: F401
 
-    story = scenario.load()
+    story = scenario.load(data)
     folder = Path(tempfile.mkdtemp(prefix="gluons-pilot-"))
     begins = story.at(story.schedule["week"]["starts"])
     ends = story.at(story.schedule["week"]["ends"])

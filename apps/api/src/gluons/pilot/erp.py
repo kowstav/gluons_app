@@ -26,7 +26,7 @@ def _free_port() -> int:
 
 
 class ErpSimulator:
-    ACCOUNT = "gluons-orders@larkfen.example"
+    ACCOUNT = "gluons-orders@erp-simulator.example"
 
     def __init__(self, folder: Path) -> None:
         self._database = folder / "erp.sqlite3"
