@@ -241,9 +241,10 @@ test("a risk warning can be accepted or answered differently in the card", async
   await host.asks(launch);
   await host.card.getByRole("button", { name: /pre-?order/i }).first().click();
   await host.tap("I understand, keep my answer");
+  // The warning already hides the question, so wait for the accepting call itself to reach the host.
+  await expect.poll(() => host.calls.filter(call => call.args.acknowledge).length).toBe(1);
   await expect(host.card.getByRole("heading", { name: launch })).toBeHidden();
   const accepted = host.calls.filter(call => call.args.acknowledge);
-  expect(accepted).toHaveLength(1);
   expect(accepted[0].args.acknowledge).toEqual(["preorder_reserve"]);
 });
 
