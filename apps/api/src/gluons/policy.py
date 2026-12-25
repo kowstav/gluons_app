@@ -38,7 +38,7 @@ from gluons.db.models import ActionReceipt, Automation, AutomationPolicy, Connec
 
 NON_LIVE_MODES = ("historical_replay", "shadow")
 # Statuses that have consumed, or may yet consume, the policy's spend allowance.
-SPEND_COUNTED = ("pending", "succeeded", "uncertain", "mismatch")
+SPEND_COUNTED = ("pending", "succeeded", "uncertain", "mismatch", "closed_unverified")
 
 
 class Outcome(StrEnum):

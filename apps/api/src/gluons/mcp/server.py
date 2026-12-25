@@ -15,7 +15,17 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import EmailStr, Field
 
-from gluons import alert_routing, approvals, assistant_guides, billing, discovery_sessions, setup_guidance, setup_sessions, tasks
+from gluons import (
+    alert_routing,
+    approvals,
+    assistant_guides,
+    billing,
+    discovery_sessions,
+    recovery,
+    setup_guidance,
+    setup_sessions,
+    tasks,
+)
 from gluons.api.deps import idempotent
 from gluons.archetypes import materializer, owner_fit, recommender
 from gluons.archetypes import service as archetype_service
@@ -319,6 +329,20 @@ def create_server() -> MCPServer:
         """Update business configuration with concurrency control; cannot sign operating policies."""
         return _mutate("configure_automation", idempotency_key, {"id": automation_id, "config": config, "version": expected_version},
                        lambda p: lifecycle.configure(p, automation_id, config, expected_version))
+
+    @server.tool(annotations={"readOnlyHint": True})
+    def list_unresolved_actions() -> dict[str, Any]:
+        """Writes Gluons sent and could not confirm, or that differ from what was approved, with what each one waits on."""
+        return _call(lambda p: {"actions": recovery.unresolved(p)})
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
+    def check_unresolved_action(receipt_id: Id) -> dict[str, Any]:
+        """Look one unresolved write up at its provider and compare it with what was approved. Writes nothing there.
+
+        If it matches, the waiting task continues by itself. Sending a write again, or closing it as handled
+        outside Gluons, is the owner's decision in Gluons Web.
+        """
+        return _call(lambda p: recovery.check_action(p, receipt_id))
 
     @server.tool(annotations={"readOnlyHint": True})
     def list_running_tasks() -> dict[str, Any]:

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
-from gluons import audit, identity
+from gluons import audit, identity, recovery
 from gluons.api.deps import PrincipalDep, SessionDep
 from gluons.core import not_found, validation_failed
 from gluons.db.models import Organization
@@ -142,6 +142,8 @@ def update_current(body: UpdateOrganization, principal: PrincipalDep) -> dict[st
         for key, value in changes.items():
             setattr(org, key, value)
         org.version += 1
+        if "monthly_budget_usd" in changes:
+            recovery.wake_waiting(session, principal.tenant_id, reason="budget_changed", budget=True)
         audit.record(
             session,
             tenant_id=principal.tenant_id,

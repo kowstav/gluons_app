@@ -147,13 +147,44 @@ def test_duplicate_message_creates_one_channel_record_and_one_shared_order_run(i
     second = gmail.ingest_message(world.tenant_id, connection_id, "message-1", transport=transport)
     assert first["runs"][0]["run_id"] == second["runs"][0]["run_id"]
     assert second["runs"][0]["duplicate"] is True
-    assert len(provider.requests) == 1
+    assert [r.url.params["format"] for r in provider.requests] == ["minimal", "full"], "one download, after the label check"
     with tenant_tx(world.tenant_id) as session:
         assert session.execute(select(func.count()).select_from(ChannelMessage)).scalar_one() == 1
         assert session.execute(select(func.count()).select_from(Run)).scalar_one() == 1
         assert session.execute(select(func.count()).select_from(ActionReceipt)).scalar_one() == 0
         run = session.execute(select(Run)).scalar_one()
         assert run.input["thread_id"] == "thread-1" and run.mode == "shadow"
+
+
+def test_mail_outside_the_chosen_label_is_never_downloaded(intake):
+    world, owner, connection_id, automation_id, provider, transport = intake
+    setup_intake(intake)
+    provider.requests.clear()
+    provider.document["labelIds"] = ["PERSONAL"]
+    assert gmail.ingest_message(world.tenant_id, connection_id, "message-1", transport=transport)["status"] == "outside_owner_label_scope"
+    assert [r.url.params["format"] for r in provider.requests] == ["minimal"]
+
+
+def test_an_unreadable_email_goes_to_a_person_once_and_is_not_retried(intake):
+    world, owner, connection_id, automation_id, provider, transport = intake
+    setup_intake(intake)
+    provider.document["payload"]["parts"][0]["body"]["data"] = "%%% not base64 %%%"
+    for _ in range(2):
+        held = gmail.ingest_or_hold(world.tenant_id, connection_id, "message-1", transport=transport)
+        assert held["status"] == "needs_review" and held["runs"] == []
+    with tenant_tx(world.tenant_id) as session:
+        message = session.execute(select(ChannelMessage)).scalar_one()
+        notice = session.execute(select(Notification).where(Notification.kind == "gmail_message_unreadable")).scalar_one()
+        assert session.execute(select(func.count()).select_from(Run)).scalar_one() == 0
+    assert message.status == "needs_review" and "could not read" in message.body and notice.resource_id == message.id
+
+
+def test_an_outage_is_still_retried(intake):
+    world, owner, connection_id, automation_id, provider, transport = intake
+    setup_intake(intake)
+    with pytest.raises(GluonsError) as down:
+        gmail.ingest_or_hold(world.tenant_id, connection_id, "message-1", transport=httpx.MockTransport(lambda request: httpx.Response(503)))
+    assert down.value.code == "GMAIL_UNAVAILABLE"
 
 
 def test_attachments_are_encrypted_and_extracted_as_untrusted_input(intake):

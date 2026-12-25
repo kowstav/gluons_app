@@ -58,7 +58,8 @@ def wake_run(session: Session, tenant_id: str, run_id: str, *, run_at: datetime 
             index_elements=[Job.dedupe_key],
             index_where=text("dedupe_key is not null and status in ('queued','leased')"),
             set_={"status": "queued", "run_at": stmt.excluded.run_at, "leased_by": None, "lease_until": None},
-            where=(Job.status == "leased") & (Job.tenant_id == tenant_id) & (Job.kind == "run.advance"),
+            # A turn waiting out a backoff is brought forward when there is a reason to run now.
+            where=((Job.status == "leased") | (Job.run_at > stmt.excluded.run_at)) & (Job.tenant_id == tenant_id) & (Job.kind == "run.advance"),
         )
     )
 

@@ -26,11 +26,14 @@ class ProviderError(Exception):
     permanent: the provider refused the request. Retrying cannot help.
     """
 
-    def __init__(self, kind: str, message: str, *, status: int | None = None, retry_after: float | None = None):
+    def __init__(self, kind: str, message: str, *, status: int | None = None, retry_after: float | None = None,
+                 looked_and_absent: bool = False):
         super().__init__(message)
         self.kind = kind
         self.status = status
         self.retry_after = retry_after
+        # Set by a lookup that reached the provider and found nothing. Not proof, but enough for a person to act on.
+        self.looked_and_absent = looked_and_absent
 
 
 def classify_http(status: int, body: str = "") -> ProviderError:

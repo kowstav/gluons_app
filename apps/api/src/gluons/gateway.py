@@ -49,6 +49,8 @@ from gluons.db.session import operation_lock, tenant_tx
 from gluons.net import write_permit
 from gluons.policy import Decision, Outcome, PolicyInput, deny, evaluate
 
+ACCOUNT_LAPSED = frozenset({"CONNECTION_NOT_HEALTHY", "ACCOUNT_IDENTITY_UNCONFIRMED"})
+
 
 @dataclass(frozen=True)
 class ActionRequest:
@@ -330,6 +332,8 @@ def _decide(
     existing = _load_receipt(session, request, lock=True)
     if existing is not None and existing.payload_hash != payload_hash:
         return _Plan(result=ActionResult(status="denied", reasons=("IDEMPOTENCY_PAYLOAD_MISMATCH",)))
+    if existing is not None and existing.status == "closed_unverified":
+        return _Plan(result=ActionResult(status="denied", reasons=("ACTION_CLOSED_BY_PERSON",), receipt_id=existing.id))
     if existing is not None and (existing.status == "mismatch" or (existing.status == "succeeded" and existing.verified)):
         return _Plan(result=_result_from_receipt(existing, duplicate=True))
 
@@ -367,6 +371,9 @@ def _decide(
 
     if decision.outcome == Outcome.DENY:
         _log_authorization(session, request, decision, payload_hash, amount)
+        if set(decision.reasons) <= ACCOUNT_LAPSED and connection.disconnected_at is None:
+            # Nobody refused the work. It waits for the owner to reconnect or confirm this account.
+            return _Plan(result=ActionResult(status="waiting_external", reasons=decision.reasons))
         if request.run_id:
             run_log.append(
                 session,
@@ -432,7 +439,7 @@ def _decide(
     )
 
 
-def _connector_context(request: ActionRequest) -> ConnectorContext:
+def connector_context(request: ActionRequest) -> ConnectorContext:
     connection: Connection | None = None
     if request.connection_id:
         with tenant_tx(request.tenant_id) as session:
@@ -477,7 +484,7 @@ def _preview(
     request: ActionRequest, spec: ActionSpec, payload: BaseModel, payload_dump: dict[str, Any], payload_hash: str
 ) -> ActionResult:
     """Never opens a write permit. A connector's own preview may read, and nothing else."""
-    context = _connector_context(request)
+    context = connector_context(request)
     connector = get_connector(context.provider, request.action) if context.provider else None
     preview: dict[str, Any] = {"would_perform": request.action, "input": payload_dump}
     warnings: list[str] = []
@@ -691,7 +698,7 @@ def _perform(
     known: ProviderResult | None = None,
 ) -> ActionResult:
     """`known` skips the write: the provider object already exists and only needs confirming."""
-    context = _connector_context(request)
+    context = connector_context(request)
     started = time.monotonic()
     result = known
     try:
@@ -729,7 +736,7 @@ def _perform(
 
 def _lookup_after_denial(request: ActionRequest, plan: _Plan, payload: BaseModel, payload_hash: str) -> ActionResult:
     """Policy refused a retry. Report what the earlier attempt actually did, write nothing."""
-    context = _connector_context(request)
+    context = connector_context(request)
     try:
         found = plan.connector.lookup(context, payload, request.idempotency_key)
     except ProviderError:
