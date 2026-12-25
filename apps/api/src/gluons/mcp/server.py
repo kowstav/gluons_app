@@ -393,10 +393,11 @@ def create_server() -> MCPServer:
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False})
     def configure_trial_handoff(automation_id: Id, target_automation_id: Id | None,
                                 expected_version: Version) -> dict[str, Any]:
-        """Link inventory reorder to hardware procurement or order intake to outbound shipping trial review.
+        """Link inventory reorder to hardware procurement, or order intake to outbound shipping review.
 
-        Confirm both automations with the owner. Both trials must be in the same mode to run the
-        handoff. The destination stays draft-only. Pass null to unlink it.
+        Confirm both automations with the owner. Two trials must be in the same mode. A working order automation
+        hands on only orders that were read back from the ERP, and the shipping draft must be in a shadow trial.
+        The destination stays draft-only and gets no authority. Pass null to unlink it.
         """
         return _call(lambda p: handoffs.configure(p, automation_id, target_automation_id, expected_version))
 
