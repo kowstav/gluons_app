@@ -30,9 +30,14 @@ def proposal(*lines: tuple[str, float, str | None, str], delivery: str | None = 
                                     lines=[order_model.ModelLine(quote=q, quantity=n, unit=u, item=i) for q, n, u, i in lines])
 
 
+def line(quote, quantity, unit, item):
+    return {"quote": quote, "quantity": quantity, "unit": unit, "item": item}
+
+
 def checked(text: str, answer: order_model.ModelReading):
     reading = read_order(text, sent_at=SENT)
-    questions = order_model.check(reading, answer, text=text, subject="", sent_at=SENT, names=[], units=[])
+    # In the product, check() sees exactly the message the model was sent.
+    questions = order_model.check(reading, answer, text=order_model.user_message(text), subject="", sent_at=SENT, names=[], units=[])
     return reading, questions
 
 
@@ -70,6 +75,12 @@ def test_a_line_that_is_not_in_the_email_as_written_goes_to_a_person(line, probl
     reading, questions = checked("Please send FISH-1 x two cases", proposal(line))
     assert any(problem in question for question in questions)
     assert reading.lines == [] and reading.questions, "the rules' own question stays as well"
+
+
+def test_a_model_cannot_swap_one_product_code_for_another():
+    text = "Please send FISH-1 x two cases"
+    reading, questions = checked(text, proposal((text, 2, "cases", "FISH-2")))
+    assert any("item 'FISH-2' is not in" in question for question in questions) and reading.lines == []
 
 
 def test_disagreeing_with_a_line_the_rules_read_goes_to_a_person():
@@ -115,6 +126,57 @@ def test_only_the_customers_own_words_are_sent():
     assert message == "Subject: Order\n\n2 cases FISH-1"
 
 
+# gmail_sync's own shape: the body, then each readable attachment under its "[Attachment: name]" line.
+WITH_ATTACHMENT = "Hi, our order is attached. Thanks, Ana\n[Attachment: order.csv]\n2 cases FISH-1\nDeliver on Thursday"
+
+
+def test_attachment_text_is_never_sent_to_the_model():
+    assert order_model.user_message(WITH_ATTACHMENT, "Order") == "Subject: Order\n\nHi, our order is attached. Thanks, Ana"
+    unreadable = "[Attachment requires human review; automatic order submission is not permitted.]\n" + WITH_ATTACHMENT
+    assert order_model.user_message(unreadable, "Order") == "Subject: Order\n\nHi, our order is attached. Thanks, Ana"
+
+
+def test_lines_and_a_day_read_from_an_attachment_stand_on_the_rules_alone():
+    reading, questions = checked(WITH_ATTACHMENT, proposal(is_order=False))
+    assert questions == [], "the model never saw the attachment, so its silence is not a disagreement"
+    assert [(line.quantity, line.item_text) for line in reading.lines] == [(2, "FISH-1")]
+    assert reading.delivery_date is not None
+
+
+def test_an_attachment_the_rules_cannot_read_still_goes_to_a_person():
+    text = "Order attached\n[Attachment: order.pdf]\nPlease send FISH-1 x two cases"
+    reading, questions = checked(text, proposal(("Please send FISH-1 x two cases", 2, "cases", "FISH-1")))
+    assert reading.questions == ["Could not read this line: 'Please send FISH-1 x two cases'."]
+    assert any("not in the email" in question for question in questions), "the model cannot fill in what it was not sent"
+    assert reading.lines == []
+
+
+@pytest.mark.parametrize("answer, right", [
+    ({"lines": [line("1 bag of rice please", 1, "bag", "rice"), line("2 cases FISH-1", 2, "case", "fish-1")]}, True),
+    ({"lines": [line("2 cases FISH-1", 3, "cases", "FISH-1"), line("1 bag of rice", 1, "bag", "rice")]}, False),
+    ({"lines": [line("2 cases FISH-1", 2, "cases", "FISH-2"), line("1 bag of rice", 1, "bag", "rice")]}, False),
+    ({"lines": [line("2 cases FISH-1", 2, "cases", "FISH-1"), line("1 bag of rice", 1, "bag", "brown rice")]}, False),
+    ({"lines": [line("2 cases FISH-1", 2, None, "FISH-1"), line("1 bag of rice", 1, "bag", "rice")]}, False),
+    ({"lines": [line("2 cases FISH-1", 2, "cases", "FISH-1")]}, False),
+    ({"lines": [line("2 cases FISH-1", 2, "cases", "FISH-1"), line("1 bag of rice", 1, "bag", "rice"), line("Thursday", 1, None, "Thursday")]}, False),
+    ({"lines": [line("2 crates FISH-1", 2, "crates", "FISH-1"), line("1 bag of rice", 1, "bag", "rice")]}, False),
+    ({"delivery_quote": "Thursday please"}, True),
+    ({"delivery_quote": "on Friday"}, False),
+    ({"delivery_quote": None}, False),
+    ({"unclear": ["is it the large bag?"]}, False),
+    ({"is_order": False}, False),
+])
+def test_the_heldout_runner_judges_what_an_answer_means(answer, right):
+    email = "Subject: Order\n\n2 cases FISH-1\n1 bag of rice please\nThursday please"
+    expect = {"is_order": True, "lines": [line("2 cases FISH-1", 2, "cases", "FISH-1"), line("1 bag of rice", 1, "bag", "rice")],
+              "delivery_quote": "Thursday", "unclear": []}
+    value = {**{"is_order": True, "lines": expect["lines"], "delivery_quote": "Thursday", "unclear": []}, **answer}
+    assert order_model.same_reading(value, expect, email) is right
+    case = heldout.Case(id="c1", input=email, expect=expect)
+    task = heldout.TASKS[order_model.MODEL_PURPOSE]
+    assert heldout._judge(case, json.dumps(value), True, task.schema, task.judge) is right
+
+
 def test_the_heldout_runner_tests_the_exact_words_and_shape_the_product_sends(world, monkeypatch):
     sent = {}
     monkeypatch.setattr(model_gateway, "is_configured", lambda *_: True)
@@ -149,10 +211,6 @@ def simulated_model(monkeypatch, answer: dict | None):
 
     monkeypatch.setattr(providers, "infer", infer)
     return calls
-
-
-def line(quote, quantity, unit, item):
-    return {"quote": quote, "quantity": quantity, "unit": unit, "item": item}
 
 
 def test_without_an_evaluated_model_the_rules_work_alone(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
@@ -233,3 +291,12 @@ def test_live_mode_still_asks_the_owner_about_an_order_the_model_read(world, erp
     review = pending_approval(world, run)
     assert review.kind == "review" and "model helped read this order" in review.summary
     assert erp.orders() == []
+
+
+def test_the_model_is_sent_only_the_email_body_not_its_attachments(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
+    register(purpose)
+    calls = simulated_model(monkeypatch, {"is_order": False, "lines": [], "delivery_quote": None, "unclear": []})
+    run = send(world, orders_task, "attached", WITH_ATTACHMENT)
+    drain()
+    assert calls == ["Hi, our order is attached. Thanks, Ana"]
+    assert run_row(world, run).state["read_by_model"] is True

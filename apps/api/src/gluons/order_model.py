@@ -12,7 +12,11 @@ trust:
 
 The email is untrusted data. The model only proposes; it cannot approve, write or send anything, and the
 owner still approves each order it helped read (`orders.build_draft`). Only the subject and the
-customer's own text go to the model provider: quoted earlier mail is left out.
+customer's own words in the email body go to the model provider. Quoted earlier mail and the text of
+attachments are left out. A line the fixed rules read from an attachment stands on the rules alone, as it
+did before the model, and an attachment the rules can't read still goes to a person.
+
+`same_reading` is how the held-out runner judges an answer: by what it means, not by its exact words.
 
 The model is used only when `model_gateway` has a configured provider with a registered price and a
 passing held-out evaluation for MODEL_PURPOSE. Until then the fixed rules work alone, exactly as before.
@@ -28,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gluons import model_gateway
 from gluons.core import GluonsError
-from gluons.order_reader import Reading, RequestedLine, _grammar, _without_quote, read_order
+from gluons.order_reader import ATTACHMENT_MARK, Reading, RequestedLine, _grammar, _without_quote, read_order
 
 MODEL_PURPOSE = "order_email_reading"
 MODEL_SYSTEM = (
@@ -40,6 +44,8 @@ MODEL_SYSTEM = (
 )
 MAX_EMAIL_CHARACTERS = 20_000
 UNREADABLE = "Could not read this line: '{}'."
+# gmail_sync puts this line first when an attachment could not be read. It is Gluons' own note, not the customer's.
+REVIEW_NOTE = re.compile(r"^\[Attachment requires human review[^\]]{0,200}\]$")
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
                 "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "dozen": 12, "a dozen": 12,
                 "half a dozen": 6, "a couple": 2, "a couple of": 2}
@@ -71,8 +77,18 @@ class Checked:
 
 
 def user_message(text: str, subject: str = "") -> str:
-    """What the provider receives: the subject and the customer's own words, without the mail they quote."""
-    kept, _ = _without_quote([line.rstrip() for line in text.splitlines()])
+    """What the provider receives: the subject and the customer's own words in the email body.
+
+    gmail_sync adds each readable attachment after the body, under an "[Attachment: name]" line. Everything
+    from the first such line on is left out, and so is the mail the body quotes.
+    """
+    body: list[str] = []
+    for line in text.splitlines():
+        if ATTACHMENT_MARK.match(line.strip()):
+            break
+        if not REVIEW_NOTE.match(line.strip()):
+            body.append(line.rstrip())
+    kept, _ = _without_quote(body)
     body = "\n".join(kept).strip()
     return f"Subject: {subject.strip()}\n\n{body}" if subject.strip() else body
 
@@ -82,7 +98,9 @@ def _plain(text: str) -> str:
 
 
 def _words(text: str) -> set[str]:
-    return {word.removesuffix("s") for word in re.findall(r"[a-z0-9]+", text.casefold()) if len(word) >= 2}
+    """Words and codes, so "FISH-1" and "FISH-2" stay different. A plural "s" doesn't change the word."""
+    found = re.findall(r"[a-z0-9]+(?:[-/.][a-z0-9]+)*", text.casefold())
+    return {word.removesuffix("s") if word.isalpha() else word for word in found if len(word) >= 2 or word.isdigit()}
 
 
 def _numbers(text: str) -> set[float]:
@@ -133,10 +151,12 @@ def check(reading: Reading, proposal: ModelReading, *, text: str, subject: str, 
             questions.append(problem)
         else:
             accepted.append(line)
-    if not proposal.is_order and reading.lines:
+    # The model sees only the body, so lines the rules read from an attachment stand on the rules alone.
+    seen = [rule for rule in reading.lines if _plain(rule.raw) in email]
+    if not proposal.is_order and seen:
         questions.append("The model says this email is not an order, but the fixed rules read order lines in it.")
     used: set[int] = set()
-    for rule in reading.lines:
+    for rule in seen:
         match = next((index for index, line in enumerate(accepted) if index not in used and _same(rule, line)), None)
         if match is None:
             questions.append(f"The fixed rules read '{rule.raw}', and the model read it differently or not at all.")
@@ -172,7 +192,7 @@ def check(reading: Reading, proposal: ModelReading, *, text: str, subject: str, 
         elif not reading.delivery_date and not any("delivery day" in question for question in reading.questions):
             reading.delivery_date = day
             reading.notes.append(f"Delivery day read from '{quote}'")
-    elif reading.delivery_date:
+    elif reading.delivery_date and read_order(text, subject=subject, sent_at=sent_at, names=names, units=units).delivery_date:
         questions.append(f"The fixed rules found a delivery day ({reading.delivery_date}), and the model found none.")
     questions += [f"The model was unsure: {item.strip()[:300]}" for item in proposal.unclear if item.strip()]
     return questions
@@ -201,3 +221,53 @@ def read(reading: Reading, *, tenant_id: str, text: str, subject: str = "", sent
     checked.questions = check(reading, result.value, text=message, subject="", sent_at=sent_at,
                               names=list(names or []), units=list(units or []))
     return checked
+
+
+ARTICLES = {"the", "an"}
+
+
+def _key(line: dict[str, Any]) -> tuple[float, frozenset[str], frozenset[str]]:
+    return (float(line.get("quantity") or 0), frozenset(_words(line.get("unit") or "")),
+            frozenset(_words(line.get("item") or "") - ARTICLES))
+
+
+def _same_delivery(got: str | None, wanted: str | None, email: str) -> bool:
+    if not (wanted or "").strip():
+        return not (got or "").strip()
+    if not (got or "").strip() or _plain(got) not in email:
+        return False
+    ours, theirs = read_order(got).delivery_date, read_order(wanted).delivery_date
+    return ours == theirs and (ours is not None or _overlaps(got, wanted))
+
+
+def same_reading(value: dict[str, Any], expect: dict[str, Any], email: str) -> bool:
+    """For the held-out runner: does the model's answer mean what the person who labelled the case expected?
+
+    Lines are compared by quantity, unit and item in any order, so "cases" and "case", or the same lines
+    listed the other way round, are both right. Each quote the model gives must pass the same check the
+    product makes (`_line_problem`); the expected quote is not compared, since a longer or shorter piece of
+    the same sentence means the same. A wrong quantity, unit or item, a missing or extra line, or a quote
+    not in the email is still wrong. A delivery quote is right if the fixed rules read the same day from it.
+    unclear is right if the model raised doubt exactly when the label does. Anything else must match.
+    """
+    sent = _plain(email)
+    for name, wanted in expect.items():
+        got = value.get(name)
+        if name == "lines":
+            lines = got or []
+            try:
+                if any(_line_problem(ModelLine.model_validate(line), sent) for line in lines):
+                    return False
+            except ValueError:
+                return False
+            if sorted(map(_key, lines), key=repr) != sorted(map(_key, wanted or []), key=repr):
+                return False
+        elif name == "delivery_quote":
+            if not _same_delivery(got, wanted, sent):
+                return False
+        elif name == "unclear":
+            if bool(got) != bool(wanted):
+                return False
+        elif (got.strip().casefold() if isinstance(got, str) else got) != (wanted.strip().casefold() if isinstance(wanted, str) else wanted):
+            return False
+    return True

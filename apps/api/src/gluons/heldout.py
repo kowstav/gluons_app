@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -39,6 +40,8 @@ OUTPUT_LIMIT = 2048  # The gateway's own default, so an evaluated model faces th
 class Task:
     schema: type[BaseModel]
     system: str
+    # How an answer is judged against a case's expected fields, given the case input. None means exactly.
+    judge: Callable[[dict[str, Any], dict[str, Any], str], bool] | None = None
 
 
 # Every model purpose in the product, with the exact words and shape it runs with. A test compares them with
@@ -47,14 +50,14 @@ TASKS = {chat.MODEL_PURPOSE: Task(
     chat.IntentChoice,
     "Pick the one intent that matches the owner's request, or unknown. You decide no permissions and take no action."),
     # Each case's input is order_model.user_message(email text, subject): exactly what the product sends.
-    order_model.MODEL_PURPOSE: Task(order_model.ModelReading, order_model.MODEL_SYSTEM)}
+    order_model.MODEL_PURPOSE: Task(order_model.ModelReading, order_model.MODEL_SYSTEM, order_model.same_reading)}
 
 
 class Case(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
     input: str = Field(min_length=1, max_length=20_000)
-    expect: dict[str, Any] = Field(min_length=1, description="Fields that must be exactly right")
+    expect: dict[str, Any] = Field(min_length=1, description="Fields that must be right. Each purpose says how close counts")
     kind: Literal["ordinary", "ambiguous", "hard_negative"] = "ordinary"
     critical: bool = Field(False, description="One miss fails the whole run")
 
@@ -137,13 +140,16 @@ def price(suite: Suite, *, tenant_id: str, provider: str, model_id: str) -> dict
             "price_source": model.price_source, "key_configured": providers.configured(provider)}
 
 
-def _judge(case: Case, text: str, finished: bool, schema: type[BaseModel]) -> bool:
+def _judge(case: Case, text: str, finished: bool, schema: type[BaseModel],
+           judge: Callable[[dict[str, Any], dict[str, Any], str], bool] | None = None) -> bool:
     if not finished:
         return False
     try:
         value = schema.model_validate_json(text).model_dump(mode="json")
     except (ValidationError, ValueError):
         return False
+    if judge is not None:
+        return judge(value, case.expect, case.input)
     return all(_plain(value.get(name)) == _plain(wanted) for name, wanted in case.expect.items())
 
 
@@ -171,7 +177,7 @@ def run(suite: Suite, *, tenant_id: str, provider: str, model_id: str, budget_us
         text, finished, cost, latency = _ask(suite, model, case, task, tenant_id, f"{run_id}:{index}", transport)
         spent += cost
         latencies.append(latency)
-        if not _judge(case, text, finished, task.schema):
+        if not _judge(case, text, finished, task.schema, task.judge):
             missed.append(case)
     score = Decimal(len(suite.cases) - len(missed)) / Decimal(len(suite.cases))
     critical = [case.id for case in missed if case.critical]

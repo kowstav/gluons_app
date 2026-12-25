@@ -116,6 +116,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
     google_genai_project: str | None = None
+    # Where Gemini runs: a region such as us-central1, or global. Defaults to the deployment's own region.
+    google_genai_location: str | None = None
     private_llm_base_url: str | None = None
     private_llm_api_key: str | None = None
 
