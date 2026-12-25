@@ -16,7 +16,7 @@ from pydantic import EmailStr, Field
 
 from gluons import alert_routing, approvals, assistant_guides, billing, discovery_sessions, setup_guidance, setup_sessions, tasks
 from gluons.api.deps import idempotent
-from gluons.archetypes import materializer, recommender
+from gluons.archetypes import materializer, owner_fit, recommender
 from gluons.archetypes import service as archetype_service
 from gluons.authz import Principal
 from gluons.config import get_settings
@@ -192,6 +192,25 @@ def create_server() -> MCPServer:
         if discovery_session_id:
             return _call(lambda p: discovery_sessions.get_state(p, discovery_session_id))
         return _call(lambda p: {"discovery": discovery_sessions.latest_open(p)})
+
+    @server.tool(annotations={"readOnlyHint": True})
+    def get_owner_fit_questions(archetype_id: Id) -> dict[str, Any]:
+        """Four short questions about the owner's experience, designs, time and how hands-on they want to be.
+
+        Ask them one at a time after the business type is chosen, offering only the listed choices.
+        """
+        return _call(lambda p: owner_fit.questions(p, archetype_id))
+
+    @server.tool(annotations={"readOnlyHint": True})
+    def assess_owner_fit(archetype_id: Id, selling_experience: str, creative_assets: str, weekly_hours: str,
+                         hands_on: str) -> dict[str, Any]:
+        """Split the 30-day launch plan into what Gluons handles, what the owner decides and what the owner does.
+
+        Show the three lists briefly and ask whether the split looks right. It grants no authority.
+        """
+        answers = {"selling_experience": selling_experience, "creative_assets": creative_assets,
+                   "weekly_hours": weekly_hours, "hands_on": hands_on}
+        return _call(lambda p: owner_fit.assess(p, archetype_id, answers))
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
     def materialize_business_blueprint(discovery_session_id: Id, idempotency_key: Key) -> dict[str, Any]:

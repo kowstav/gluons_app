@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gluons import discovery_sessions
 from gluons.api.deps import IdempotencyKey, PrincipalDep, idempotent
-from gluons.archetypes import materializer, service
+from gluons.archetypes import materializer, owner_fit, service
 from gluons.archetypes.recommender import DiscoveryProfile
 
 router = APIRouter(prefix="/v1", tags=["discovery"])
@@ -42,6 +42,21 @@ def list_archetypes(principal: PrincipalDep) -> dict:
 @router.get("/archetypes/{archetype_id}")
 def get_archetype(archetype_id: str, principal: PrincipalDep) -> dict:
     return service.get_archetype(principal, archetype_id)
+
+
+class OwnerFitAnswers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answers: dict[str, str] = Field(max_length=8)
+
+
+@router.get("/archetypes/{archetype_id}/owner-fit")
+def owner_fit_questions(archetype_id: str, principal: PrincipalDep) -> dict:
+    return owner_fit.questions(principal, archetype_id)
+
+
+@router.post("/archetypes/{archetype_id}/owner-fit")
+def assess_owner_fit(archetype_id: str, body: OwnerFitAnswers, principal: PrincipalDep) -> dict:
+    return owner_fit.assess(principal, archetype_id, body.answers)
 
 
 @router.post("/discovery/recommend")
