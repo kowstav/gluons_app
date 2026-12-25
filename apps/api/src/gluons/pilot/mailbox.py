@@ -1,6 +1,6 @@
 """TEST DOUBLE for the Gmail read API, holding the invented mail.
 
-It answers the five read calls Gluons makes and nothing else. No Google account, consent or
+It answers the six read calls Gluons makes and nothing else. No Google account, consent or
 network is involved, so it proves how Gluons behaves and nothing about Gmail.
 """
 from __future__ import annotations
@@ -58,8 +58,8 @@ def attachment_bytes(spec: dict[str, Any]) -> bytes:
 class Mailbox:
     """History ids grow with every delivery, as Gmail's do. Handlers get this as an httpx transport."""
 
-    def __init__(self, address: str) -> None:
-        self.address = address
+    def __init__(self, address: str, order_label: str = "Label_orders") -> None:
+        self.address, self.order_label = address, order_label
         self.available = True
         self.messages: dict[str, dict[str, Any]] = {}
         self.files: dict[tuple[str, str], bytes] = {}
@@ -117,6 +117,8 @@ class Mailbox:
         params = request.url.params
         if path == "/profile":
             return httpx.Response(200, json={"emailAddress": self.address, "historyId": str(self.current)})
+        if path == "/labels":
+            return httpx.Response(200, json={"labels": [{"id": name} for name in ("INBOX", "SPAM", self.order_label)]})
         if path == "/history":
             since = int(params["startHistoryId"])
             if since < self.floor:

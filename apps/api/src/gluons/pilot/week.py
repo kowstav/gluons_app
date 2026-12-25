@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -137,26 +138,24 @@ def _business(week_scenario: scenario.Scenario, erp: ErpSimulator, mailbox: Mail
 
 
 def _point_at_simulators(mailbox: Mailbox, erp: ErpSimulator) -> Callable[[], None]:
-    """Gives the worker's mail jobs the test double, and lets account setup reach the ERP simulator.
+    """Gives mail intake the test double as its transport, and lets account setup reach the ERP simulator.
 
-    Setup insists on HTTPS and turns simulators away, so its address and identity check are the two things replaced.
-    Returns the undo."""
+    The worker's own jobs stay as they are, so what they do in an outage is the product's doing. Setup insists on
+    HTTPS and turns simulators away, so its address and identity check are replaced too. Returns the undo."""
     from gluons.connections import erpnext, gmail_sync, google
-    from gluons.runtime import worker
 
-    saved = {kind: worker.HANDLERS[kind] for kind in ("gmail.sync", "gmail.ingest")}
-    checks = google.identity, erpnext.target, erpnext.identity
-    transport = mailbox.transport
-    worker.HANDLERS["gmail.sync"] = lambda job, _: gmail_sync.sync_connection(job.tenant_id, job.payload["connection_id"], transport=transport)
-    worker.HANDLERS["gmail.ingest"] = lambda job, _: gmail_sync.ingest_or_hold(
-        job.tenant_id, job.payload["connection_id"], job.payload["message_id"], transport=transport)
+    saved = [(module, name, getattr(module, name)) for module, name in (
+        (gmail_sync, "sync_connection"), (gmail_sync, "ingest_or_hold"), (gmail_sync, "maintain"),
+        (google, "identity"), (erpnext, "target"), (erpnext, "identity"))]
+    for module, name, original in saved[:3]:
+        setattr(module, name, partial(original, transport=mailbox.transport))
     google.identity = lambda *args, **kwargs: {"sub": "simulated-mailbox", "email": mailbox.address}
     erpnext.target = lambda: (erp.base_url, "simulator")
     erpnext.identity = lambda site, credentials: erp.identify(credentials)
 
     def undo() -> None:
-        worker.HANDLERS.update(saved)
-        google.identity, erpnext.target, erpnext.identity = checks
+        for module, name, original in saved:
+            setattr(module, name, original)
 
     return undo
 

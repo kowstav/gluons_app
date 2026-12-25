@@ -39,6 +39,7 @@ def test_the_mailbox_double_answers_like_a_mailbox():
     assert [m["id"] for m in _get(mailbox, "/messages", labelIds="Label_orders").json()["messages"]] == ["sim-mon-06"]
     assert set(_get(mailbox, "/messages/sim-wed-15", format="minimal").json()) == {"id", "labelIds"} and mailbox.downloaded == []
     assert _get(mailbox, "/messages/sim-mon-06", format="full").json()["payload"]["parts"] and mailbox.downloaded == ["sim-mon-06"]
+    assert "Label_orders" in {label["id"] for label in _get(mailbox, "/labels").json()["labels"]}
     mailbox.expire_history()
     assert _get(mailbox, "/history", startHistoryId=start).status_code == 404
     mailbox.available = False

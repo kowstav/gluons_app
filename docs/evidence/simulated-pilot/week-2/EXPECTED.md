@@ -71,6 +71,21 @@ A trial with 21 placeholder emails was played to prove that this week's business
 - They are not a sample of real mail, so the share says little about a real business.
 - The mailbox, ERP, clock and owner are simulated. The limits of the [first week](../EXPECTED.md) apply here too.
 
+## Added on December 25, 2026, after the page was fixed and before the run
+
+Nothing in the sealed files changed.
+
+**What the build work had seen.** It read the description of pull request 103, which lists the first week's faults with short examples, and fixed them in general. It has not seen the sealed emails. Ten sealed emails share a pattern with one of those examples, so the result is also given without them:
+
+| Pattern named in pull request 103 | Sealed emails |
+|---|---|
+| "Our order is attached", or a table with headings | `mo-11`, `tu-10`, `we-08`, `fr-10` |
+| "1 tub" | `tu-18`, `fr-03` |
+| A remark that names a weekday, or a weekly repeat with no day | `mo-01`, `tu-13`, `su-05` |
+| "Tomorrow" on a delayed email | `th-17` |
+
+**Changes to the test itself.** Mail now reaches Gluons through the worker's own mail jobs, so what they do in an outage is the product's doing. Before, the test called the reading functions for them. The mailbox double also answers the new check that the owner's label still exists. A trial with the 21 placeholder emails passed again.
+
 ## Amendments
 
 None.
