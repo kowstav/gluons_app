@@ -2,10 +2,23 @@
 from __future__ import annotations
 
 from gluons import provider_webhooks
-from gluons.db.models import Job
+from gluons.commerce import shipping
+from gluons.db.models import Job, ProviderWebhookEvent
+from gluons.db.session import tenant_tx
 from gluons.runtime import worker
 
 
 @worker.handler(provider_webhooks.PROCESS_JOB)
 def _process(job: Job, worker_id: str) -> None:
     provider_webhooks.process(job.tenant_id, job.payload["event_id"])
+    _follow_parcel(job.tenant_id, job.payload["event_id"])
+
+
+def _follow_parcel(tenant_id: str, event_id: str) -> None:
+    """A tracking update makes Gluons ask the carrier about parcels it bought labels for."""
+    with tenant_tx(tenant_id) as session:
+        event = session.get(ProviderWebhookEvent, event_id)
+        if event is None or event.provider != "shippo" or event.event_type != "track_updated" or event.status == "dead_letter":
+            return
+        connection_id, summary = event.connection_id, dict(event.summary or {})
+    shipping.on_tracking_event(tenant_id, connection_id, summary)
