@@ -9,7 +9,7 @@ import { postKind, timeAgo } from "./gluons-app";
 const human = (value: string) => value.replaceAll("_", " ").replaceAll(".", " ").toLowerCase();
 
 type Notice = {
-  id: string; kind: string; severity: string; title: string; body: string; link: string | null;
+  id: string; kind: string; severity: string; title: string; body: string; link: string | null; email?: string | null;
   read: boolean; acknowledged: boolean; escalated: boolean; created_at: string; recipient_role?: string | null;
 };
 type FeedPage = { notifications: Notice[]; next_cursor: string | null };
@@ -98,6 +98,8 @@ function FeedPost({ entries, canAcknowledge, timeZone, act }: {
       {current.body && <p className="feed-full-body">{current.body}</p>}
       <div className="feed-post-meta">{current.acknowledged && <span>Acknowledged</span>}
         {current.escalated && <span>Escalated</span>}{current.recipient_role && <span>For {human(current.recipient_role)}</span>}
+        {current.email === "grouped" && <span>No separate email, because many came at once</span>}
+        {current.email === "not_sent" && <span>No email went out. Check the addresses in Team &amp; security.</span>}
       </div>
       <div className="button-row">
         {link && <Link href={link} className="button secondary compact">Open related item<Icon name="arrow" size={14} /></Link>}

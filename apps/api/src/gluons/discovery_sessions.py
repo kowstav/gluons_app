@@ -159,7 +159,7 @@ def render(session: Session, principal: Principal, row: DiscoverySession) -> dic
     question = chain.question(row.current_question_id) if row.current_question_id and status == "in_progress" else None
     known = facts(row)
     result: dict[str, Any] = {
-        "discovery_session_id": row.id, "status": status, "stage": row.stage, "version": row.version,
+        "discovery_session_id": row.id, "business": {"id": principal.tenant_id, "name": session.get(Organization, principal.tenant_id).name}, "status": status, "stage": row.stage, "version": row.version,
         "chain": {"id": chain.chain_id, "version": chain.version, "title": chain.title, "summary": chain.summary},
         "archetype_id": row.archetype_id,
         "question": _question_view(session, principal, row, question) if question is not None else None,
@@ -241,7 +241,7 @@ def start(principal: Principal, *, archetype_id: str | None = None) -> dict[str,
         open_count = session.scalar(select(func.count()).select_from(DiscoverySession).where(
             DiscoverySession.principal_id == principal.user_id, DiscoverySession.status.in_(OPEN)))
         if (open_count or 0) >= MAX_OPEN_SESSIONS:
-            raise conflict("Finish or let an earlier discovery expire before starting another.")
+            raise conflict("You have many unfinished plans. Finish one, or drop one you no longer want, before starting another.")
         row = DiscoverySession(
             id=new_id("dis"), tenant_id=principal.tenant_id, principal_id=principal.user_id, created_via=principal.via,
             stage="discovery", chain_id=discovery.chain_id, chain_version=discovery.version, status="in_progress",
@@ -263,6 +263,20 @@ def start(principal: Principal, *, archetype_id: str | None = None) -> dict[str,
                      resource_type="discovery_session", resource_id=row.id,
                      data={"chain_id": discovery.chain_id, "chain_version": discovery.version, "archetype_id": archetype_id})
         return render(session, principal, row)
+
+
+def drop(principal: Principal, discovery_id: str, *, expected_version: int) -> dict[str, Any]:
+    """Forget a plan the owner never finished, so the next one starts clean. A finished plan is kept."""
+    _owner(principal, "launch:write")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        row = _load(session, principal, discovery_id, lock=True)
+        if row.status not in OPEN:
+            raise conflict("This plan was already created, so it stays. Pause or cancel its automations instead.")
+        check_version(row.version, expected_version)
+        session.delete(row)
+        audit.record(session, tenant_id=principal.tenant_id, category="launch", event_type="discovery.dropped", actor=principal,
+                     resource_type="discovery_session", resource_id=row.id, data={"answers": len(row.answers_json or [])})
+    return {"discovery_session_id": discovery_id, "dropped": True, "notice": "The unfinished plan and its answers were removed. Nothing else changed."}
 
 
 def revise(principal: Principal, discovery_id: str, *, question_id: str, expected_version: int) -> dict[str, Any]:
@@ -373,7 +387,7 @@ def answer(principal: Principal, discovery_id: str, *, question_id: str, value: 
         if pending:
             view = render(session, principal, row)
             view.update(status="acknowledgement_required", callouts=[c.view() for c in triggered],
-                        pending_acknowledgement=[c.id for c in pending],
+                        pending_acknowledgement=[c.id for c in pending], pending_answer=normalized,
                         next_step={"tool": "answer_business_discovery",
                                    "instruction": ("Show the owner each callout's title and message. Resubmit the same answer with "
                                                    "acknowledge set to the callout ids only if the owner accepts the risk, or ask "

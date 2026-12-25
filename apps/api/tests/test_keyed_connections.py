@@ -280,11 +280,16 @@ def test_a_provider_that_is_not_switched_on_offers_only_its_simulator(owner, mon
         get_settings.cache_clear()
 
 
-def test_the_same_account_cannot_be_connected_twice(enabled, owner):
-    service.authorize_keyed(owner, _begin(owner, "circle"), {"api_key": "c" * 40}, transport=httpx.MockTransport(_circle))
+def test_the_same_account_is_never_connected_twice_and_takes_a_new_key_in_place(enabled, owner, world):
+    first = service.authorize_keyed(owner, _begin(owner, "circle"), {"api_key": "c" * 40}, transport=httpx.MockTransport(_circle))
+    service.confirm_account(owner, first["connection_id"])
     with pytest.raises(GluonsError) as duplicate:
-        service.authorize_keyed(owner, _begin(owner, "circle"), {"api_key": "d" * 40}, transport=httpx.MockTransport(_circle))
+        service.authorize_keyed(owner, _begin(owner, "circle"), {"api_key": "c" * 40}, transport=httpx.MockTransport(_circle))
     assert duplicate.value.code == "CONNECTION_ALREADY_EXISTS"
+    rotated = service.authorize_keyed(owner, _begin(owner, "circle"), {"api_key": "d" * 40}, transport=httpx.MockTransport(_circle))
+    row, credential = _connection(world, rotated["connection_id"])
+    assert rotated["connection_id"] == first["connection_id"] and credential["api_key"] == "d" * 40
+    assert row.status == "connected" and row.account_confirmed_at is None, "a new key is confirmed again before it is used"
 
 
 def test_printful_needs_a_store_id_when_the_token_reaches_several_stores(enabled, owner, world):

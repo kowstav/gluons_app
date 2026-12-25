@@ -5,6 +5,7 @@ import { api, ApiError, Approval, Row } from "@/lib/api";
 import { Alert, Heading, human, Section, Tag, Tone, Waiting } from "./business-ui";
 import { actionName, amount, Change, dollars, sentence, StoredRecord, when } from "./readable";
 import { Outcome, useChange } from "./second-factor";
+import { OrderReview } from "./order-review";
 
 const TABS = ["pending", "approved", "denied", "expired"] as const;
 const TONE: Record<string, Tone> = { pending: "amber", approved: "green", consumed: "green", denied: "red" };
@@ -32,6 +33,7 @@ function Card({ approval, organizationId, canDecide, chosen, onDecided }: {
       await onDecided(decision === "approve" ? `Approved: ${approval.title}` : `Denied: ${approval.title}. Nothing was sent.`);
     });
   }
+  const form = <DecisionForm canDecide={canDecide} busy={change.busy} onSubmit={decide} />;
   return <Section title={approval.title} meta={<Tag tone={TONE[approval.status]}>{approval.status === "pending" ? "Needs you" : sentence(human(approval.status))}</Tag>}>
     <Outcome change={change} />
     {approval.amount_minor != null && <p className="r-amount">{amount(approval.amount_minor, currency)}</p>}
@@ -44,14 +46,20 @@ function Card({ approval, organizationId, canDecide, chosen, onDecided }: {
     <Change before={approval.records_before} after={approval.records_after_preview} currency={currency} />
     <StoredRecord label="Exact record and where it came from" value={{ action: approval.action, before: approval.records_before, after: approval.records_after_preview,
       source_evidence: approval.source_evidence, risk_tier: approval.risk_tier, approval_id: approval.id }} />
-    {approval.status === "pending" && <form className="r-decide" onSubmit={decide}>
+    {approval.status === "pending" && approval.kind === "review" && <OrderReview approval={approval} organizationId={organizationId} canDecide={canDecide}
+      onDone={() => onDecided(`Settled: ${approval.title}`)} fallback={form} />}
+    {approval.status === "pending" && approval.kind !== "review" && form}
+  </Section>;
+}
+
+function DecisionForm({ canDecide, busy, onSubmit }: { canDecide: boolean; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+  return <form className="r-decide" onSubmit={onSubmit}>
       <label>Note<input name="reason" placeholder="Optional, kept with your decision" maxLength={2000} /></label>
       <p className="t-muted">Nothing is sent until you approve, and only this exact record can be sent.</p>
-      <div className="r-actions"><button name="decision" value="deny" className="button secondary" disabled={!canDecide || change.busy}>Deny</button>
-        <button name="decision" value="approve" className="button primary" disabled={!canDecide || change.busy}>Approve</button></div>
+      <div className="r-actions"><button name="decision" value="deny" className="button secondary" disabled={!canDecide || busy}>Deny</button>
+        <button name="decision" value="approve" className="button primary" disabled={!canDecide || busy}>Approve</button></div>
       {!canDecide && <p className="t-muted">Your role can see this request but not decide it.</p>}
-    </form>}
-  </Section>;
+    </form>;
 }
 
 export default function Approvals({ can, focusId, organizationId }: { can: (permission: string) => boolean; focusId?: string; organizationId: string }) {

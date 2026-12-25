@@ -94,7 +94,8 @@ class GmailSendConnector:
         result = self._request(ctx, "GET", BASE, params={"q": f"in:sent rfc822msgid:{_message_id(idempotency_key)}", "maxResults": 2})
         matches = result.get("messages", [])
         if len(matches) != 1:
-            raise ProviderError("ambiguous", "Sent-mail lookup is inconclusive. A person must reconcile before any resend.")
+            raise ProviderError("ambiguous", "Sent-mail lookup is inconclusive. A person must reconcile before any resend.",
+                                looked_and_absent=not matches)
         return ProviderResult(matches[0]["id"], receipt={"recovered_by_lookup": True, "message_id": _message_id(idempotency_key)})
 
     def verify(self, ctx: ConnectorContext, payload: SendEmail, result: ProviderResult) -> Readback:

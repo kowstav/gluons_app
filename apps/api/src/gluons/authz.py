@@ -167,7 +167,29 @@ class Principal:
 
     def require(self, permission: str) -> None:
         if not self.can(permission):
+            if self.kind == "assistant" and permission in ROLE_PERMISSIONS.get(self.role, frozenset()):
+                raise forbidden("This assistant wasn't given permission for that. The owner can do it in Gluons.",
+                                details=_owner_step(permission))
             raise forbidden(f"This requires the '{permission}' permission.")
+
+
+# Where the person can take the step that their assistant may not.
+OWNER_PAGES = {"connections:manage": "/connections", "phone:manage": "/channels", "approvals:decide": "/approvals", "automations:activate": "/automations",
+               "alerts:manage": "/security", "tasks:control": "/automations", "models:manage": "/automations", "launch:write": "/business-launch",
+               "billing:manage": "/costs", "policies:sign": "/automations", "data:export": "/data", "org:delete": "/data"}
+
+
+def _owner_step(permission: str) -> dict[str, str]:
+    from gluons.config import get_settings
+
+    scope = next((name for name, granted in ASSISTANT_SCOPES.items() if permission in granted), None)
+    page = get_settings().public_web_url.rstrip("/") + OWNER_PAGES.get(permission, "/")
+    step = {"owner_url": page, "next_step": "Give the owner this link. Don't try the same tool again until they say it's done."}
+    if scope is not None and permission not in WEB_ONLY_PERMISSIONS:
+        step["missing_scope"] = scope
+        step["next_step"] = ("Give the owner this link to do it there. To let this assistant do it instead, "
+                             "they can connect Gluons to it again and allow this permission.")
+    return step
 
 
 def system_principal(tenant_id: str) -> Principal:

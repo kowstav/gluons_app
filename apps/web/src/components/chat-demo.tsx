@@ -38,7 +38,7 @@ type Block = { id: string; who: "user" | "gluons"; node: ReactNode };
 
 function ChipRow({ choices, chosen, onPick, disabled }: { choices: Choice[]; chosen?: string | string[]; onPick: (id: string) => void; disabled?: boolean }) {
   const picked = (id: string) => Array.isArray(chosen) ? chosen.includes(id) : chosen === id;
-  const any = Array.isArray(chosen) ? chosen.length > 0 : chosen !== undefined;
+  const any = Array.isArray(chosen) ? chosen.length > 0 && disabled : chosen !== undefined;
   return <div className="c-chips">{choices.map(choice => <button key={choice.id} type="button" disabled={disabled}
     className={picked(choice.id) ? "c-chip c-chip--on" : any ? "c-chip c-chip--dim" : "c-chip"}
     aria-pressed={picked(choice.id)} title={choice.description} onClick={() => onPick(choice.id)}>{choice.label}</button>)}</div>;
@@ -108,10 +108,14 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
     const choices = question.input_type === "boolean" ? [{ id: "true", label: "Yes" }, { id: "false", label: "No" }] : question.choices;
     function Card() {
       const [chosen, setChosen] = useState<string | undefined>();
+      const [several, setSeveral] = useState<string[]>([]);
       const [text, setText] = useState(question.suggested_value || "");
+      const multiple = question.input_type === "multi_choice";
+      const most = question.max_selected || choices.length;
+      const toggle = (id: string) => setSeveral(now => now.includes(id) ? now.filter(item => item !== id) : now.length < most ? [...now, id] : now);
       async function answer(raw: string) {
         setChosen(raw);
-        const value = question.input_type === "boolean" ? raw === "true" : question.input_type === "number" ? Number(raw) : raw;
+        const value = multiple ? several : question.input_type === "boolean" ? raw === "true" : question.input_type === "number" ? Number(raw) : raw;
         lastValue.current = value;
         try {
           const result = await call<Discovery>(`/v1/discovery/sessions/${state.discovery_session_id}/answers`,
@@ -122,7 +126,9 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
       return <div className="c-card">
         <h3>{question.prompt}</h3>
         {question.help && <p className="c-help">{question.help}</p>}
-        {choices.length > 0
+        {multiple ? <><ChipRow choices={choices} chosen={several} disabled={chosen !== undefined} onPick={toggle} />
+          <button className="c-primary" disabled={several.length < (question.min_selected || 1) || chosen !== undefined} onClick={() => void answer("several")}>Continue</button></>
+          : choices.length > 0
           ? <ChipRow choices={choices} chosen={chosen} disabled={chosen !== undefined} onPick={id => void answer(id)} />
           : <form className="c-inline" onSubmit={event => { event.preventDefault(); void answer(text.trim()); }}>
             <input aria-label={question.prompt} value={text} onChange={event => setText(event.target.value)} disabled={chosen !== undefined} />

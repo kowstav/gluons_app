@@ -6,6 +6,7 @@ so nothing here shows that a particular assistant product works.
 from __future__ import annotations
 
 import json
+import re
 import socket
 import threading
 import time
@@ -1281,14 +1282,26 @@ def test_mutating_tools_replay_idempotently(mcp_url, world):
 
 
 
+def test_every_tool_says_whether_it_can_reach_outside_gluons(mcp_url, world):
+    listed, _ = session(mcp_url, world)
+    hints = {tool.name: tool.annotations.open_world_hint for tool in listed.tools}
+    assert None not in hints.values(), [name for name, hint in hints.items() if hint is None]
+    assert {name for name, hint in hints.items() if hint} == {
+        "activate_automation", "resume_task", "approve_action", "check_unresolved_action", "connection_disconnect",
+        "start_business_launch_plan", "resume_business_launch_plan"}
+
+
 def test_plan_tools_render_the_gluons_card_in_mcp_app_hosts(mcp_url, world):
     listed, _ = session(mcp_url, world)
     tools = {tool.name: tool for tool in listed.tools}
-    for name in ("match_business_goal", "start_business_discovery", "answer_business_discovery",
+    for name in ("start_business_discovery", "answer_business_discovery", "get_business_discovery_state",
                  "get_owner_fit_questions", "assess_owner_fit", "materialize_business_blueprint"):
         meta = tools[name].meta or {}
         assert meta["ui"]["resourceUri"] == "ui://gluons/card-v1.html" == meta["openai/outputTemplate"]
-    assert "ui" not in (tools["get_assistant_guide"].meta or {})
+        assert tools[name].annotations.open_world_hint is False
+    # Matching a goal is a step for the assistant. A card there would put an extra tap before the first question.
+    for name in ("get_assistant_guide", "match_business_goal"):
+        assert "ui" not in (tools[name].meta or {})
     _, _, pair = issue(world, scopes=ALL_SCOPES)
 
     async def read():
@@ -1299,3 +1312,18 @@ def test_plan_tools_render_the_gluons_card_in_mcp_app_hosts(mcp_url, world):
     card = anyio.run(read).contents[0]
     assert card.mime_type == "text/html;profile=mcp-app"
     assert "ui/notifications/tool-result" in card.text and "answer_business_discovery" in card.text
+
+    # ChatGPT lets a card call only the tools that say so. Every tool named in the card has to be one of them, and
+    # nothing that signs, approves, connects or spends may be.
+    called = set(re.findall(r'callTool\("([a-z_]+)"', card.text))
+    reachable = {name for name, tool in tools.items() if (tool.meta or {}).get("openai/widgetAccessible") is True}
+    assert called and called <= reachable
+    assert reachable == {"start_business_discovery", "answer_business_discovery", "revise_business_discovery_answer",
+                         "get_business_discovery_state", "get_owner_fit_questions", "assess_owner_fit",
+                         "materialize_business_blueprint"}
+    assert all(tools[name].meta["ui"]["visibility"] == ["model", "app"] for name in reachable)
+    # It loads nothing from anywhere, and may only open Gluons Web.
+    assert card.meta["ui"]["csp"] == {"connectDomains": [], "resourceDomains": []}
+    assert card.meta["openai/widgetCSP"] == {"connect_domains": [], "resource_domains": [],
+                                             "redirect_domains": get_settings().web_origins}
+    assert not re.search(r"""(?:src|href)=["']https?:|@import|url\(""", card.text)

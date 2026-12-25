@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import or_, select, tuple_
 
-from gluons import audit
+from gluons import audit, events
 from gluons.authz import Principal, Role
 from gluons.core import not_found, utcnow
 from gluons.db.models import (
@@ -214,6 +214,7 @@ def notification_page(principal: Principal, *, unread_only: bool = False, before
                 "recipient_role": n.recipient_role,
                 "acknowledged": n.acknowledged_at is not None,
                 "escalated": n.escalated_at is not None,
+                "email": events.email_state(n),
                 "created_at": n.created_at.isoformat(),
             }
             for n in rows[:limit]
