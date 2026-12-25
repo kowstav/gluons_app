@@ -22,6 +22,7 @@ from gluons.authz import Principal
 from gluons.core import new_id
 from gluons.db.models import Connection, Organization, Plan, SkillEvidence, SkillVersion
 from gluons.db.session import public_tx, system_tx, tenant_tx
+from gluons.skills import releases
 from gluons.skills.registry import LoadedSkill, get_registry
 
 # Owners search by problem, not by automation name (doc 01, Explore).
@@ -41,6 +42,9 @@ PROBLEM_SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 
+EVIDENCE_LABELS = (("live_receipt", "live"), ("sandbox_receipt", "sandbox"), ("eval_suite", "simulator"), ("draft_eval_suite", "simulator"))
+
+
 def evidence_by_skill(session: Session) -> dict[str, list[SkillEvidence]]:
     rows = session.execute(select(SkillEvidence).order_by(SkillEvidence.recorded_at.desc())).scalars()
     grouped: dict[str, list[SkillEvidence]] = defaultdict(list)
@@ -51,7 +55,12 @@ def evidence_by_skill(session: Session) -> dict[str, list[SkillEvidence]]:
 
 def capability_status(skill: LoadedSkill, evidence: list[SkillEvidence]) -> dict[str, Any]:
     version = skill.contract.version
-    current = [e for e in evidence if e.version == version and e.passed]
+    # Newest first, one per kind: a newer failure withdraws an older pass.
+    newest: dict[str, SkillEvidence] = {}
+    for item in evidence:
+        if item.version == version:
+            newest.setdefault(item.kind, item)
+    current = [item for item in newest.values() if item.passed]
     kinds = {e.kind for e in current}
     last = current[0].recorded_at.isoformat() if current else None
     if skill.contract.execution_scope == "draft_only":
@@ -66,6 +75,8 @@ def capability_status(skill: LoadedSkill, evidence: list[SkillEvidence]) -> dict
         status = "blocked_by_external_dependency" if skill.contract.blockers else "implemented_unverified"
     return {
         "status": status,
+        # Where the strongest evidence for this version came from. A simulator proves Gluons' side only.
+        "evidence_label": next((label for kind, label in EVIDENCE_LABELS if kind in kinds), "none"),
         "evidence_kinds": sorted(kinds),
         "last_verified_at": last,
         "blockers": [b.model_dump() for b in skill.contract.blockers],
@@ -90,6 +101,7 @@ def _summary(skill: LoadedSkill, evidence: list[SkillEvidence]) -> dict[str, Any
         "execution_scope": contract.execution_scope,
         "connectors": [c.model_dump() for c in contract.connectors],
         "capability": capability_status(skill, evidence),
+        "release": releases.view(contract.slug, contract.version),
     }
 
 

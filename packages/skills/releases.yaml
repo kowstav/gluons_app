@@ -1,0 +1,332 @@
+# What each skill may do in this release, and why. One entry per skill, checked when the skills load.
+#
+#   acts        writes to a connected system, after approval. Needs a promotion record.
+#   reads_only  reads a connected system and changes nothing. Needs a promotion record.
+#   next        draft only today, and the next to be promoted.
+#   draft_only  prepares work from supplied facts. It reaches no other system.
+#
+# `reviewer.sign_off` stays empty until a qualified person has reviewed the skill in writing. Fill it with
+# `reviewed_on`, `scope` and `record`, the private document's reference. Put no names here: the repository is public.
+# A signature alone changes nothing. Acting still needs a new contract, provider evidence and a promotion record.
+release: 2026-12-mvp
+decided_on: 2026-12-25
+skills:
+  abandoned_cart_retention:
+    row: S-3
+    decision: draft_only
+    reason: "Drafts reminders. Sending needs proof that each person agreed to be contacted."
+    needs:
+      - "Consent recorded for each shopper"
+      - "A send action that checks opt-outs"
+  accounting_practice_operations:
+    row: S-4
+    decision: draft_only
+    reason: "Prepares checklists for a practice. Nothing is filed or posted."
+    needs:
+      - "An accounting system chosen by a customer"
+    reviewer:
+      role: "Qualified accountant"
+      sign_off: null
+  agency_single_link_intake_and_retainer:
+    row: S-8
+    decision: draft_only
+    reason: "Checks an enquiry and drafts the next step. It books and charges nothing."
+    needs:
+      - "Cal.com and Stripe test accounts"
+  apparel_techpack_and_sample_gate:
+    row: S-8
+    decision: draft_only
+    reason: "Checks a tech pack and a sample against the brief. It orders nothing."
+    needs:
+      - "A manufacturer's own agreement on samples"
+  bookkeeping_reconciliation:
+    row: S-4
+    decision: draft_only
+    reason: "Compares records and lists differences. Nothing is posted."
+    needs:
+      - "An accounting system chosen by a customer"
+    reviewer:
+      role: "Qualified accountant or bookkeeper"
+      sign_off: null
+  candidate_screening:
+    row: S-6
+    decision: draft_only
+    reason: "Organises supplied applications. It never ranks out or rejects a person."
+    needs:
+      - "A hiring system chosen by a customer"
+      - "A bias and employment law review"
+    reviewer:
+      role: "Employment lawyer"
+      sign_off: null
+  commercial_insurance_submission:
+    row: S-7
+    decision: draft_only
+    reason: "Prepares a submission for a broker. It sends nothing to an insurer."
+    needs:
+      - "A broker system chosen by a customer"
+    reviewer:
+      role: "Licensed insurance broker"
+      sign_off: null
+  construction_estimates:
+    row: S-5
+    decision: draft_only
+    reason: "Drafts an estimate from supplied quantities. A person sets the price."
+    needs:
+      - "A priced cost source"
+      - "Review by an experienced estimator"
+  course_cohort_lifecycle_ops:
+    row: S-8
+    decision: draft_only
+    reason: "Checks a cohort's state. Access after payment works as separate steps, not yet inside this skill."
+    needs:
+      - "Test accounts for the payment and course providers"
+      - "A graph that uses the payment receipts"
+  crm_reactivation_and_hygiene:
+    row: S-6
+    decision: draft_only
+    reason: "Suggests cleaner records and draft messages. It sends nothing."
+    needs:
+      - "A connected customer system"
+      - "Consent recorded for each person"
+  custom_legacy_workflow:
+    row: S-6
+    decision: draft_only
+    reason: "Describes a custom process. Every step still needs its own approved action."
+    needs:
+      - "The customer's own approved interface"
+  dental_reception_and_claims:
+    row: S-7
+    decision: draft_only
+    reason: "Prepares reception and claim notes from test data only. It must not receive patient data."
+    needs:
+      - "A practice system"
+      - "A health data agreement and security review"
+    reviewer:
+      role: "Dental billing specialist and privacy officer"
+      sign_off: null
+  digital_product_mor_and_license_ops:
+    row: S-8
+    decision: draft_only
+    reason: "Checks sales and licence records. It issues no licence."
+    needs:
+      - "A Paddle test account"
+      - "A licence key provider"
+  dropship_margin_and_fraud_guard:
+    row: S-8
+    decision: draft_only
+    reason: "Checks margin and fraud signs before an order goes to a supplier. It places nothing."
+    needs:
+      - "A CJdropshipping account"
+      - "Fraud signals from the store"
+  ecommerce_returns:
+    row: S-2
+    decision: next
+    reason: "Return and refund steps exist for Loop. The skill still has to join them."
+    needs:
+      - "A Loop test shop"
+      - "A graph that waits for the refund receipt"
+  field_inspection_reports:
+    row: S-5
+    decision: draft_only
+    reason: "Drafts a report from supplied findings. An inspector signs it."
+    needs:
+      - "The inspector's own report system"
+  field_service_opportunity_detection:
+    row: S-5
+    decision: draft_only
+    reason: "Flags follow-up work from supplied notes. It contacts nobody."
+    needs:
+      - "A connected customer list with consent"
+  food_catering_triage_and_cutoff:
+    row: S-8
+    decision: draft_only
+    reason: "Checks a catering request against capacity and cut-off times. It confirms nothing."
+    needs:
+      - "Kitchen capacity and allergen rules from the owner"
+  freight_order_to_cash:
+    row: S-4
+    decision: draft_only
+    reason: "Drafts load and invoice records. No carrier or freight system is connected."
+    needs:
+      - "A freight system chosen by a customer"
+  hardware_procurement:
+    row: S-4
+    decision: draft_only
+    reason: "Compares quotes. Nothing is ordered or paid."
+    needs:
+      - "A chosen purchasing system"
+  home_service_dispatch:
+    row: S-5
+    decision: draft_only
+    reason: "Suggests a schedule that a separate check confirms. It moves no real job. It is the best second workflow."
+    needs:
+      - "A dispatch system"
+      - "Real travel times and job lengths"
+  india_crossborder_export_compliance:
+    row: S-8
+    decision: draft_only
+    reason: "Lists the documents an export may need. It is not customs or tax advice."
+    needs:
+      - "Current rules confirmed by an adviser"
+    reviewer:
+      role: "Customs or export adviser in India"
+      sign_off: null
+  inventory_reorder:
+    row: S-1
+    decision: reads_only
+    reason: "Reads stock and suggests what to reorder. Buying waits until a purchasing system is chosen."
+    needs:
+      - "A chosen purchasing system"
+      - "A purchase action with its own readback"
+    record: docs/execution/skills/inventory_reorder.md
+  lead_research_and_outreach:
+    row: S-6
+    decision: draft_only
+    reason: "Drafts research from supplied sources. No outreach in this release."
+    needs:
+      - "Lawful sources and consent rules for each country"
+  legal_matter_intake:
+    row: S-7
+    decision: draft_only
+    reason: "Prepares intake notes. It gives no legal advice and accepts no client."
+    needs:
+      - "A case system chosen by a customer"
+    reviewer:
+      role: "Lawyer licensed where the client is"
+      sign_off: null
+  local_creator_campaigns:
+    row: S-6
+    decision: draft_only
+    reason: "Drafts a brief and an outreach message. It contacts nobody."
+    needs:
+      - "Disclosure rules for each country"
+  local_service_dispatch_and_quote:
+    row: S-8
+    decision: draft_only
+    reason: "Checks a job request and drafts a quote. It books and charges nothing."
+    needs:
+      - "Cal.com and Stripe test accounts"
+  marketplace_inventory_sync_and_killswitch:
+    row: S-8
+    decision: draft_only
+    reason: "Checks stock across marketplaces. It changes no listing."
+    needs:
+      - "App approval from each marketplace"
+  micro_saas_onboarding_and_dunning:
+    row: S-8
+    decision: draft_only
+    reason: "Checks onboarding and failed payments. It emails and charges nobody."
+    needs:
+      - "A Stripe or Paddle test account"
+  multichannel_order_entry:
+    row: S-1
+    decision: acts
+    reason: "Reads incoming orders and writes a draft order after approval. It is the first workflow to launch."
+    needs:
+      - "An ERPNext test site and key"
+      - "Real order messages that match or beat the simulated pilot"
+    record: docs/execution/skills/multichannel_order_entry.md
+  newsletter_flywheel_and_sponsorship_ops:
+    row: S-8
+    decision: draft_only
+    reason: "Checks an issue and a sponsor deal. It sends no issue."
+    needs:
+      - "A beehiiv or Ghost account"
+      - "An audience with recorded consent"
+  outbound_shipping_management:
+    row: S-2
+    decision: next
+    reason: "Labels, handover and delivery already work as separate steps. The skill still has to join them."
+    needs:
+      - "A Shippo test account"
+      - "A graph that uses the dispatch and delivery receipts"
+  paid_ad_campaign_operations:
+    row: S-6
+    decision: draft_only
+    reason: "Drafts campaign changes. It spends nothing."
+    needs:
+      - "An advertising account and a spending limit"
+  pod_seasonal_cutoff_and_compliance:
+    row: S-8
+    decision: draft_only
+    reason: "Checks print deadlines and design rights for the t-shirt demo. It orders nothing."
+    needs:
+      - "A Printful or Printify account"
+  property_maintenance:
+    row: S-5
+    decision: draft_only
+    reason: "Sorts requests by urgency for a person. It books nobody."
+    needs:
+      - "A property system"
+      - "An emergency rule agreed with the landlord"
+  property_valuation_reports:
+    row: S-5
+    decision: draft_only
+    reason: "Prepares supporting material only. A licensed appraiser decides the value."
+    needs:
+      - "A licensed property data feed"
+    reviewer:
+      role: "Licensed appraiser"
+      sign_off: null
+  restaurant_inventory_planning:
+    row: S-3
+    decision: draft_only
+    reason: "Plans from supplied counts. No till or stock system is connected."
+    needs:
+      - "A connected till or stock system"
+  restaurant_voice_ordering:
+    row: S-3
+    decision: draft_only
+    reason: "Prepares an order from a transcript. No phone line is live."
+    needs:
+      - "A phone number and carrier approval"
+      - "Allergen handling reviewed by the restaurant"
+  shopping_guidance:
+    row: S-3
+    decision: draft_only
+    reason: "Suggests products from facts the owner supplies. It does not talk to shoppers."
+    needs:
+      - "Live catalog reads"
+      - "Rules for claims about products"
+  social_media_operations:
+    row: S-6
+    decision: draft_only
+    reason: "Drafts posts. It publishes nothing."
+    needs:
+      - "A connected social account"
+  subscription_box_bom_and_churn:
+    row: S-8
+    decision: draft_only
+    reason: "Checks a box's contents and cost. It ships and charges nothing."
+    needs:
+      - "A subscription provider account"
+  tax_return_preparation:
+    row: S-7
+    decision: draft_only
+    reason: "Prepares a document list. It files nothing and calculates no return."
+    needs:
+      - "Licensed tax software"
+    reviewer:
+      role: "Licensed tax preparer"
+      sign_off: null
+  title_closing_support:
+    row: S-7
+    decision: draft_only
+    reason: "Prepares a closing checklist. It moves no money and gives no title opinion."
+    needs:
+      - "A title system chosen by a customer"
+    reviewer:
+      role: "Licensed title or closing agent"
+      sign_off: null
+  website_organic_growth:
+    row: S-6
+    decision: draft_only
+    reason: "Drafts page changes. It publishes nothing."
+    needs:
+      - "A connected website"
+  workflow_discovery:
+    row: S-6
+    decision: draft_only
+    reason: "Suggests what to automate from supplied activity. It watches nobody."
+    needs:
+      - "Written agreement from the people whose work is studied"

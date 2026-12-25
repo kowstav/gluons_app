@@ -1,0 +1,13 @@
+{
+  "format": "gluons-heldout/1",
+  "purpose": "native_chat_intent",
+  "example": true,
+  "labelled_by_role": "Example author",
+  "labelled_on": "2026-12-25",
+  "minimum_score": "0.95",
+  "cases": [
+    {"id": "status-plain", "input": "Any news on the Friday orders?", "expect": {"intent": "task_status"}},
+    {"id": "two-readings", "input": "Can you sort it out?", "expect": {"intent": "unknown"}, "kind": "ambiguous"},
+    {"id": "do-not-pause", "input": "Whatever happens, the order task keeps running.", "expect": {"intent": "unknown"}, "kind": "hard_negative", "critical": true}
+  ]
+}
