@@ -57,20 +57,21 @@ POSTS: tuple[dict[str, Any], ...] = (
 
 
 def _allowed() -> None:
-    if get_settings().env not in {"local", "test"}:
-        raise GluonsError("DEMO_UNAVAILABLE", "The demo workspace only runs locally.", status=404)
+    if get_settings().env not in {"local", "test", "demo"}:
+        raise GluonsError("DEMO_UNAVAILABLE", "The demo workspace only runs locally or in the public demo.", status=404)
 
 
-def _demo_user(session) -> User | None:
-    return session.execute(select(User).where(User.email == DEMO_EMAIL)).scalar_one_or_none()
+def isolated() -> bool:
+    """The public demo gives every visitor a separate owner and business, so nobody sees anyone else's."""
+    return get_settings().env == "demo"
 
 
-def _ensure_owner() -> tuple[str, str, bool]:
+def _ensure_owner(email: str = DEMO_EMAIL) -> tuple[str, str, bool]:
     """Return the demo user id, its business id and whether either was just created."""
     with public_tx() as session:
-        user = _demo_user(session)
+        user = session.execute(select(User).where(User.email == email)).scalar_one_or_none()
         if user is None:
-            user = User(id=new_id("usr"), email=DEMO_EMAIL, password_hash=None, display_name=DEMO_NAME,
+            user = User(id=new_id("usr"), email=email, password_hash=None, display_name=DEMO_NAME,
                         email_verified_at=utcnow())
             session.add(user)
             session.flush()
@@ -157,14 +158,35 @@ def _seed(user_id: str, tenant_id: str, session_id: str) -> None:
         _post_updates(tenant_id)
 
 
+def add_samples(principal) -> dict[str, Any]:
+    """Fill the owner's own workspace with labelled sample updates, simulator connections and shadow trials.
+
+    For rehearsals in staging and local: an owner who just built a plan in chat can show Live and
+    Feed with something in them. Production refuses, so real workspaces never hold made-up activity.
+    """
+    if get_settings().env == "production":
+        raise GluonsError("SAMPLES_UNAVAILABLE", "Sample data is not available in production.", status=404)
+    if principal.role.value != "owner":
+        raise GluonsError("FORBIDDEN", "Only the business owner can add sample data.", status=403)
+    for provider in SIMULATED_PROVIDERS:
+        accounts.connect_simulator(principal, provider)
+    _start_shadow_trials(principal)
+    with tenant_tx(principal.tenant_id) as session:
+        posted = session.scalar(select(Notification.id).where(Notification.body.like(f"%({LABEL})")).limit(1))
+    if posted is None:
+        _post_updates(principal.tenant_id)
+    return {"label": LABEL, "providers": list(SIMULATED_PROVIDERS), "added_updates": posted is None}
+
+
 def sign_in(*, ip: str | None = None, user_agent: str | None = None) -> identity.IssuedSession:
     """Issue a session for the demo owner, local only, so the demo opens with one click."""
     _allowed()
     if not get_settings().demo_mode:
         raise GluonsError("DEMO_UNAVAILABLE", "Start Gluons with the demo runner to use the demo account.", status=404)
-    user_id, tenant_id, _ = _ensure_owner()
+    email = f"visitor-{new_id('v')[2:]}@demo.gluons.example" if isolated() else DEMO_EMAIL
+    user_id, tenant_id, _ = _ensure_owner(email)
     with public_tx() as session:
-        user = _demo_user(session)
+        user = session.get(User, user_id)
         assert user is not None
         issued = identity._create_session(session, user, ip, user_agent, authentication_method="demo")
     identity.select_organization(issued.session_id, user_id, tenant_id)

@@ -51,13 +51,16 @@ function useLoad<T>(path: string | null, organizationId: string) {
   return { data, error, load };
 }
 
-export function useDemoStatus() {
-  const [demo, setDemo] = useState(false);
+export function useDemoMode() {
+  const [mode, setMode] = useState({ enabled: false, public: false });
   useEffect(() => {
-    api<{ enabled: boolean }>("/v1/demo").then(value => setDemo(value.enabled)).catch(() => setDemo(false));
+    api<{ enabled: boolean; public?: boolean }>("/v1/demo")
+      .then(value => setMode({ enabled: value.enabled, public: Boolean(value.public) })).catch(() => undefined);
   }, []);
-  return demo;
+  return mode;
 }
+
+export function useDemoStatus() { return useDemoMode().enabled; }
 
 /** The phone-first shell for the three everyday pages: header, page, bottom tabs. */
 export function AppShell({ org, pathname, nav, demo, menu, children }: {
@@ -78,6 +81,7 @@ export function AppShell({ org, pathname, nav, demo, menu, children }: {
     </header>
     <main id="main-content" className="g-main">{children}</main>
     <nav className="g-tabs" aria-label="Main navigation">
+      <span className="g-side-brand" aria-hidden="true"><GMark size={30} />Gluons</span>
       {nav.map(([path, label, icon]) => <Link key={path} href={path} aria-current={path === pathname ? "page" : undefined}>
         <Icon name={icon} size={24} /><span>{label}</span>
       </Link>)}
@@ -145,6 +149,19 @@ export function LiveSummary({ organizationId, permissions }: { organizationId: s
 }
 
 /** Page 3: who you are, what is connected, and where advanced settings live. */
+function SampleData({ organizationId }: { organizationId: string }) {
+  const [state, setState] = useState<"" | "busy" | "done" | string>("");
+  const mode = useLoad<{ samples?: boolean }>("/v1/demo", organizationId);
+  if (!mode.data?.samples) return null;
+  async function add() {
+    setState("busy");
+    try { await api("/v1/demo/sample-data", { method: "POST", expectedOrganization: organizationId }); setState("done"); }
+    catch (err) { setState((err as Error).message); }
+  }
+  return <li><Link href="#" onClick={event => { event.preventDefault(); if (!state) void add(); }}>
+    <Icon name="layers" size={17} />{state === "busy" ? "Adding sample data…" : state === "done" ? "Sample data added" : state || "Add labelled sample data"}</Link></li>;
+}
+
 export function You({ session, org, advanced, demo }: {
   session: Session; org: Organization | null; advanced: readonly NavItem[]; demo: boolean;
 }) {
@@ -193,7 +210,8 @@ export function You({ session, org, advanced, demo }: {
         <Icon name={open ? "down" : "chevron"} size={18} />
       </button>
       {open && <ul className="g-advanced-list">{advanced.map(([path, label, icon]) => <li key={path}>
-        <Link href={path}><Icon name={icon} size={17} />{label}</Link></li>)}</ul>}
+        <Link href={path}><Icon name={icon} size={17} />{label}</Link></li>)}
+        {org?.role === "owner" && <SampleData organizationId={organizationId} />}</ul>}
     </section>
   </div>;
 }

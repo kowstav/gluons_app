@@ -1,0 +1,11 @@
+# Builds the two public-demo images. Called by infra/demo/deploy.sh; nothing is deployed here.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "infra/demo/api.Dockerfile", "-t", "${_REPO}/api:${_TAG}", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "apps/web/Dockerfile", "--build-arg", "NEXT_PUBLIC_API_URL=${_API_URL}",
+           "--build-arg", "NEXT_PUBLIC_SAME_ORIGIN_API=true", "-t", "${_REPO}/web:${_TAG}", "."]
+images: ["${_REPO}/api:${_TAG}", "${_REPO}/web:${_TAG}"]
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1800s
