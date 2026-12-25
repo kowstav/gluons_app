@@ -225,7 +225,7 @@ class _Player:
                 session.execute(update(Job).where(Job.dedupe_key == f"run.advance:{run_id}", Job.status.in_(("queued", "leased")))
                                 .values(status="dead", last_error="Stopped by the simulation: it never ended."))
             self.week.endless.append(message.id)
-            self.week.owner.note(self.week.clock.now(), "enter_an_order_by_hand", message.id, "the run never ended")
+            self.week.owner.by_hand(self.week.clock.now(), message.id, "the run never ended")
 
     def _work_until(self, when: datetime) -> None:
         """Runs retries at the moments their backoff asks for, not at the next poll."""

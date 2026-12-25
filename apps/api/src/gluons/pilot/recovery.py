@@ -16,8 +16,10 @@ if TYPE_CHECKING:
 
 
 def handle(owner: Owner, incident: Incident, message: Message | None, run_status: str | None, now: Callable[[], datetime]) -> None:
-    if incident.kind == "run_failed" and message is not None and owner.first_time(f"hand:{incident.run_id}"):
-        owner.note(now(), "enter_an_order_by_hand", message.id, incident.diagnosis.get("error", "")[:200])
+    """A run that ended without a record leaves its order to the owner, whatever the product called the ending."""
+    if message is not None and incident.run_id is not None and message.expected.lines and message.expected.owner != "reject":
+        diagnosis = incident.diagnosis
+        owner.by_hand(now(), message.id, str(diagnosis.get("error") or diagnosis.get("reasons") or incident.kind)[:200])
 
 
 def replace_erp_key(owner: Owner, connection_id: str, credentials: dict[str, str], now: Callable[[], datetime]) -> str:

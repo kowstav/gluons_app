@@ -57,7 +57,7 @@ class Owner:
     scenario: Scenario
     message_for: Callable[[str], Message | None]
     deeds: list[Deed] = field(default_factory=list)
-    _seen: set[str] = field(default_factory=set)
+    _entered: set[str] = field(default_factory=set)
 
     @property
     def tenant_id(self) -> str:
@@ -105,7 +105,7 @@ class Owner:
         self._decide(approval.id, "deny", reason="Simulated owner: not an order to enter")
         self.note(now(), "dismiss_an_exception", message.id)
         if expected.lines and expected.owner != "reject":
-            self.note(now(), "enter_an_order_by_hand", message.id, "a review could not be corrected in Gluons")
+            self.by_hand(now(), message.id, "a review could not be corrected in Gluons")
 
     def _decide(self, approval_id: str, decision: str, *, reason: str, resolution: dict | None = None) -> None:
         with tenant_tx(self.tenant_id, self.principal.user_id) as session:
@@ -131,8 +131,8 @@ class Owner:
             message = self.message_for(source_event_id) if source_event_id else None
             recovery.handle(self, incident, message, run_status, now)
 
-    def first_time(self, key: str) -> bool:
-        if key in self._seen:
-            return False
-        self._seen.add(key)
-        return True
+    def by_hand(self, at: datetime, message_id: str, why: str) -> None:
+        """Once for each order, however many incidents it left behind."""
+        if message_id not in self._entered:
+            self._entered.add(message_id)
+            self.note(at, "enter_an_order_by_hand", message_id, why)
