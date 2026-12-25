@@ -72,7 +72,7 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
   await expect(post).toContainText("×3");
   await page.getByRole("button", { name: "Next notification" }).click();
   await expect(page.getByText("Third order details", { exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Feed", "Live", "Insights"]);
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Live", "Feed", "You"]);
   await expect(page.locator("details.advanced-menu")).toBeHidden();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("feed.png"), fullPage: true });
@@ -88,7 +88,8 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
   });
   await navigate(page, "Live");
   await page.getByRole("button", { name: "Stop new work for Order intake" }).click();
-  await expect(page.getByRole("status")).toContainText("Order intake paused.");
+  // Live reloads after the pause, so its own "Checking active work" status can briefly show too.
+  await expect(page.getByRole("status").filter({ hasText: "Order intake paused." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No work running" })).toBeVisible();
 
   await page.route("**/v1/reports/operational?*", route => route.fulfill({ json: {

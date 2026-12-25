@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gluons</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#0E1512,#F2F4F1);--ink2:light-dark(#4A554F,#B9C2BC);--ink3:light-dark(#8A948E,#8A948E);--line:light-dark(#E7EAE6,#2A302C);--card:light-dark(#fff,#151A17);--soft:light-dark(#F5F6F3,#1D231F);--action:light-dark(#1D7A50,#5ACB92);--actionSoft:light-dark(#E3F2EA,#173326);--amber:light-dark(#8B5E12,#E8B867);--amberSoft:light-dark(#FFF6E5,#2E2514);--brand:#0F2A1F;--mint:#9BE7BF}
+*{box-sizing:border-box}html,body{margin:0;background:transparent;color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 16px 18px}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:12px}.mark{width:22px;height:22px;border-radius:28%;background:var(--brand);color:var(--mint);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.head b{font-size:14px}.tag{font-size:11.5px;color:var(--ink3);border:1px solid var(--line);border-radius:7px;padding:0 6px}
+h2{font-size:17px;line-height:1.3;margin:0 0 12px;letter-spacing:-.3px}.help{font-size:13.5px;color:var(--ink3);margin:-6px 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{min-height:42px;padding:9px 15px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 15px Inter,system-ui,sans-serif;cursor:pointer}
+.chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}.chip.dim{opacity:.35}.chip:disabled{cursor:default}
+.field+.field{margin-top:14px}.label{display:block;font-size:13px;color:var(--ink3);margin-bottom:8px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}.col{border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.3}
+.you{background:var(--amberSoft);color:var(--amber)}.glu{background:var(--actionSoft)}.col strong{font-size:14.5px}.glu strong{color:var(--action)}
+ul.ticks{list-style:none;padding:0;margin:0 0 4px;display:flex;flex-direction:column;gap:8px}ul.ticks li{display:flex;gap:9px;font-size:15px}
+.tick{width:20px;height:20px;border-radius:50%;background:var(--actionSoft);color:var(--action);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-size:12px;font-weight:700;margin-top:1px}
+.primary{width:100%;min-height:48px;border:0;border-radius:12px;background:var(--ink);color:var(--card);font:600 16px Inter,system-ui,sans-serif;cursor:pointer;margin-top:4px}.primary.done{background:var(--actionSoft);color:var(--action)}
+.muted{font-size:14px;color:var(--ink2);margin:0 0 12px}.warn{border-color:light-dark(#EFD9A6,#5A4520)}
+input{width:100%;font:16px Inter,system-ui,sans-serif;border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--card);color:var(--ink)}
+.row{display:flex;gap:8px}.row button{width:auto;padding:0 16px;margin:0}
+.err{font-size:13.5px;color:light-dark(#A14A3F,#F0A296);margin-top:10px}
+</style>
+</head>
+<body>
+<div id="root"><div class="card"><div class="head"><span class="mark">g</span><b>Gluons</b><span class="tag">plugin</span></div><p class="muted">Loading…</p></div></div>
+<script>
+(() => {
+  "use strict";
+  const root = document.getElementById("root");
+  let nextId = 0; const pending = new Map();
+  const host = window.openai;
+  const post = message => window.parent.postMessage(message, "*");
+  const rpc = (method, params) => new Promise((resolve, reject) => {
+    const id = ++nextId; pending.set(id, { resolve, reject }); post({ jsonrpc: "2.0", id, method, params });
+    setTimeout(() => { if (pending.delete(id)) reject(new Error("The assistant didn't answer in time.")); }, 30000);
+  });
+  const notify = (method, params) => post({ jsonrpc: "2.0", method, params });
+
+  async function callTool(name, args) {
+    if (host && typeof host.callTool === "function") { const result = await host.callTool(name, args); return result && (result.structuredContent || result); }
+    const result = await rpc("tools/call", { name, arguments: args });
+    if (result && result.isError) throw new Error(((result.content || [])[0] || {}).text || "Gluons refused that step.");
+    return result && result.structuredContent;
+  }
+  async function say(text) {
+    if (host && typeof host.sendFollowUpMessage === "function") return host.sendFollowUpMessage({ prompt: text });
+    return rpc("ui/message", { role: "user", content: { type: "text", text } });
+  }
+  async function open(url) {
+    if (host && typeof host.openExternal === "function") return host.openExternal({ href: url });
+    return rpc("ui/open-link", { url });
+  }
+
+  const el = (tag, attrs = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (key === "class") node.className = value; else if (key.startsWith("on")) node.addEventListener(key.slice(2), value); else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
+    }
+    for (const child of children.flat()) if (child != null && child !== false) node.append(child.nodeType ? child : document.createTextNode(String(child)));
+    return node;
+  };
+  const head = () => el("div", { class: "head" }, el("span", { class: "mark" }, "g"), el("b", {}, "Gluons"), el("span", { class: "tag" }, "plugin"));
+  const show = (...nodes) => { root.replaceChildren(el("div", { class: "card" }, head(), ...nodes)); };
+  const fail = (card, error) => card.append(el("p", { class: "err", role: "alert" }, error.message || String(error)));
+
+  function chips(choices, onPick) {
+    const row = el("div", { class: "chips" });
+    const buttons = choices.map(choice => el("button", { class: "chip", type: "button", title: choice.description || false, onclick: () => {
+      buttons.forEach(button => { button.disabled = true; button.classList.add(button === buttons[choices.indexOf(choice)] ? "on" : "dim"); });
+      onPick(choice.id, () => buttons.forEach(button => { button.disabled = false; button.classList.remove("on", "dim"); }));
+    } }, choice.label));
+    row.append(...buttons); return row;
+  }
+
+  function question(data) {
+    const q = data.question;
+    const choices = q.input_type === "boolean" ? [{ id: "true", label: "Yes" }, { id: "false", label: "No" }] : (q.choices || []);
+    const send = async (raw, reset) => {
+      const answer = q.input_type === "boolean" ? raw === "true" : q.input_type === "number" ? Number(raw) : raw;
+      try { render(await callTool("answer_business_discovery", { discovery_session_id: data.discovery_session_id, question_id: q.id, answer, expected_version: data.version })); }
+      catch (error) { reset(); fail(root.firstChild, error); }
+    };
+    if (choices.length) return show(el("h2", {}, q.prompt), q.help ? el("p", { class: "help" }, q.help) : null, chips(choices, send));
+    const input = el("input", { "aria-label": q.prompt, value: q.suggested_value || "" });
+    const button = el("button", { class: "primary", type: "submit" }, "Answer");
+    show(el("h2", {}, q.prompt), el("form", { class: "row", onsubmit: event => { event.preventDefault(); if (input.value.trim()) { button.disabled = true; send(input.value.trim(), () => { button.disabled = false; }); } } }, input, button));
+  }
+
+  function acknowledgement(data) {
+    const pendingIds = new Set(data.pending_acknowledgement || []);
+    const notes = (data.callouts || []).filter(item => pendingIds.has(item.id));
+    show(...notes.map(item => el("div", {}, el("h2", {}, item.title), el("p", { class: "muted" }, item.message))),
+      el("p", { class: "muted" }, "Tell your assistant whether you accept this, or pick a different answer."));
+    root.firstChild.classList.add("warn");
+  }
+
+  function ready(data) {
+    show(el("h2", {}, "Your answers are saved"), el("p", { class: "muted" }, "Next, a few questions about you, so Gluons knows which decisions to take on."),
+      el("button", { class: "primary", onclick: async event => { event.target.disabled = true;
+        try { render(await callTool("get_owner_fit_questions", { archetype_id: data.archetype_id })); } catch (error) { fail(root.firstChild, error); } } }, "Continue"));
+  }
+
+  function fitQuestions(data) {
+    const answers = {}; const card = [];
+    const button = el("button", { class: "primary", disabled: true, onclick: async () => {
+      button.disabled = true;
+      try { render(await callTool("assess_owner_fit", { archetype_id: data.archetype_id, ...answers })); } catch (error) { button.disabled = false; fail(root.firstChild, error); }
+    } }, "See how we split the work");
+    for (const q of data.questions) card.push(el("div", { class: "field" }, el("span", { class: "label" }, q.prompt), chips(q.choices, id => {
+      answers[q.id] = id; button.disabled = Object.keys(answers).length < data.questions.length;
+    })));
+    show(el("h2", {}, "A bit about you"), ...card, el("div", { class: "field" }, button));
+  }
+
+  function split(data) {
+    const you = [...data.split.you_decide, ...data.split.you_do];
+    const agree = el("button", { class: "primary", onclick: async () => { agree.disabled = true; agree.textContent = "✓ Agreed"; agree.classList.add("done");
+      try { await say("Sounds good. Build it."); } catch (error) { fail(root.firstChild, error); } } }, "Sounds good");
+    show(el("ul", { class: "ticks" }, [data.summary, ...(data.guardrails || []).slice(0, 1)].map(line => el("li", {}, el("span", { class: "tick" }, "✓"), line))),
+      el("h2", { style: "margin-top:14px" }, "Here’s how we split the work"),
+      el("div", { class: "split" },
+        el("div", { class: "col you" }, el("strong", {}, "You decide"), you.map(item => el("span", { title: item.why }, item.title))),
+        el("div", { class: "col glu" }, el("strong", {}, "Gluons handles"), data.split.gluons.map(item => el("span", { title: item.why }, item.title)))),
+      agree);
+  }
+
+  function built(data) {
+    const links = data.owner_web_setup_urls || {};
+    show(el("h2", {}, "Your business is set up"),
+      el("ul", { class: "ticks" }, [`Launch plan with ${(data.checklist || []).length} steps over 30 days`,
+        `${(data.automations || []).length} automations, paused until you approve`, "Shadow trial ready: zero external writes"].map(line => el("li", {}, el("span", { class: "tick" }, "✓"), line))),
+      links.blueprint ? el("button", { class: "primary", onclick: () => open(new URL("/live", links.blueprint).href).catch(() => {}) }, "Open Gluons") : null);
+  }
+
+  function matched(data) {
+    if (!data.match) return show(el("h2", {}, "Which kind of business?"), el("p", { class: "muted" }, "Ask your assistant to list the business types Gluons can plan."));
+    show(el("h2", {}, `Planning a ${data.match.display_name.toLowerCase()}`), el("p", { class: "muted" }, data.match.tagline),
+      el("button", { class: "primary", onclick: async event => { event.target.disabled = true;
+        try { render(await callTool("start_business_discovery", { archetype_id: data.match.archetype_id, idempotency_key: "widget-" + crypto.randomUUID() })); } catch (error) { fail(root.firstChild, error); } } }, "Start"));
+  }
+
+  function render(data) {
+    if (!data || typeof data !== "object") return;
+    if (data.discovery && typeof data.discovery === "object") data = data.discovery;
+    if (data.split && data.split.gluons) return split(data);
+    if (Array.isArray(data.questions) && data.archetype_id) return fitQuestions(data);
+    if (data.launch_plan_id && Array.isArray(data.automations)) return built(data);
+    if ("match" in data && "alternatives" in data) return matched(data);
+    if (data.status === "acknowledgement_required") return acknowledgement(data);
+    if (data.status === "in_progress" && data.question) return question(data);
+    if (data.status === "ready_to_materialize") return ready(data);
+    if (data.status === "materialized") return show(el("h2", {}, "This plan is already built"), el("p", { class: "muted" }, "Open it from Live in Gluons."));
+  }
+
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+    if (message.id != null && pending.has(message.id)) {
+      const waiter = pending.get(message.id); pending.delete(message.id);
+      return message.error ? waiter.reject(new Error(message.error.message || "Request failed")) : waiter.resolve(message.result);
+    }
+    if (message.method === "ui/notifications/tool-result") render(message.params && message.params.structuredContent);
+  });
+  window.addEventListener("openai:set_globals", () => { if (host && host.toolOutput) render(host.toolOutput); });
+  new ResizeObserver(() => notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight })).observe(document.body);
+
+  if (host && host.toolOutput) render(host.toolOutput);
+  else rpc("ui/initialize", { protocolVersion: "2025-06-18", appInfo: { name: "Gluons", version: "1.0.0" }, appCapabilities: {} })
+    .then(() => notify("ui/notifications/initialized", {})).catch(() => {});
+})();
+</script>
+</body>
+</html>

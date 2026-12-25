@@ -1278,3 +1278,24 @@ def test_mutating_tools_replay_idempotently(mcp_url, world):
     args = {"monthly_budget_usd": 7, "idempotency_key": "budget-replay-key"}
     _, [first, second] = session(mcp_url, world, ("set_budget", args), ("set_budget", args))
     assert payload(first) == payload(second)
+
+
+
+def test_plan_tools_render_the_gluons_card_in_mcp_app_hosts(mcp_url, world):
+    listed, _ = session(mcp_url, world)
+    tools = {tool.name: tool for tool in listed.tools}
+    for name in ("match_business_goal", "start_business_discovery", "answer_business_discovery",
+                 "get_owner_fit_questions", "assess_owner_fit", "materialize_business_blueprint"):
+        meta = tools[name].meta or {}
+        assert meta["ui"]["resourceUri"] == "ui://gluons/card-v1.html" == meta["openai/outputTemplate"]
+    assert "ui" not in (tools["get_assistant_guide"].meta or {})
+    _, _, pair = issue(world, scopes=ALL_SCOPES)
+
+    async def read():
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {pair['access_token']}"}, timeout=30) as http:
+            async with Client(streamable_http_client(mcp_url, http_client=http)) as client:
+                return await client.read_resource("ui://gluons/card-v1.html")
+
+    card = anyio.run(read).contents[0]
+    assert card.mime_type == "text/html;profile=mcp-app"
+    assert "ui/notifications/tool-result" in card.text and "answer_business_discovery" in card.text

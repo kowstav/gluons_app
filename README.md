@@ -1,62 +1,114 @@
 # Gluons
 
-Owner-controlled business automation with a real PostgreSQL control plane, FastAPI,
-durable workers, authenticated MCP and a responsive Next.js owner application.
-The authoritative product specification is in [gluons_blueprint](gluons_blueprint/README.md).
+**Run a business from the chat assistant you already use.**
 
-The [November 8 execution package](docs/execution/README.md) reconciles current
-implementation progress with the updated product plan and provides dependency-ordered
-work packages, verification gates and briefs for future agents. Start there before
-continuing implementation; the private founder master context is not published.
+Type `@gluons build me an online tshirt store` in ChatGPT, Claude or Gemini. Gluons asks a few expert
+questions, works out with you which decisions are yours and which it can take on, connects your services
+once and sets the business up. After that you watch it from three simple pages, and you change anything
+advanced by asking in chat.
 
-## Run locally (Windows PowerShell)
+## The problem
 
-```powershell
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install -c requirements.lock -e "apps/api[dev,dev-postgres,mcp,optimization,documents]"
-npm ci --prefix apps/web
-.venv/Scripts/python.exe scripts/dev.py
+Starting and running a small online business means stitching together a storefront, a print partner,
+payments, shipping, returns and marketing. Each tool has its own dashboard, menus and settings. First-time
+founders don't know which decisions matter, and experienced ones lose hours a week to busywork. AI
+assistants can explain all of this, but they can't safely do it: they don't hold the accounts, the rules
+or the audit trail.
+
+## The product
+
+| In the chat | In the Gluons app |
+|---|---|
+| `@gluons` plus a goal, in any assistant | **Live**: what's running, this week's work, latest activity |
+| A few expert questions with quick choices | **Feed**: updates written like social posts, and the rare "needs you" decision inline |
+| A clear split: what you decide, what you do, what Gluons handles | **You**: profile, connected services and assistants |
+| One sheet to connect every service | Advanced settings stay one row away. Most of the time you just ask in chat |
+
+The mobile design and screens are in the [design notes](docs/DESIGN.md).
+
+## How it works
+
+```
+ Chat assistant (ChatGPT, Claude, Gemini)
+        │  MCP tools: match_business_goal → start_business_discovery → answer_business_discovery
+        │             → get_owner_fit_questions → assess_owner_fit → materialize_business_blueprint
+        ▼
+ Gluons control plane (FastAPI, PostgreSQL with forced row-level security)
+   • Expert knowledge: 14 business types, server-ordered question chains, 45 skill contracts
+   • Owner fit: a deterministic split of the 30-day plan into Gluons / you decide / you do
+   • Policy gateway: every external action needs a signed owner policy, a budget and a readback
+   • Durable worker: shadow trials first, then supervised runs with independent verification
+        ▼
+ Providers: Printful, Printify, Shopify, Etsy, Stripe, Shippo, Klaviyo, Loop Returns and more
 ```
 
-Open http://localhost:3000 and register. Local verification and recovery emails are
-written to `.gluons-data/mail`; open the link in the latest message. No real email
-is sent by local authentication. API documentation: http://localhost:8000/docs.
-The runner starts PostgreSQL, migrations, all 31 skill contracts, the worker, and
-the explicitly labelled ERP simulator. Ctrl+C stops application services.
+Three rules make it safe to let an assistant run a business:
 
-Alternatively, `docker compose up --build` starts the local containers. Compose
-configuration is validated. All three images built in first GitHub CI, but security
-scans failed; container runtime remains unverified. See the
-[verification ledger](docs/execution/06_VERIFICATION_AND_RELEASE.md).
+1. **The assistant never holds authority.** It relays Gluons' questions and cards. Permissions, money and
+   success are decided by server-side policy, never by a model.
+2. **Connecting an account grants nothing.** Acting needs a signed owner policy with a spending limit, and
+   every automation starts in shadow mode, where it shows what it would do with zero external writes.
+3. **Only a matching readback counts as done.** A provider's "success" response isn't proof. Gluons reads
+   the result back independently before it marks an action verified.
+
+## See it in one command
+
+```bash
+python -m venv .venv && .venv/bin/python -m pip install -c requirements.lock -e "apps/api[dev,dev-postgres,mcp,optimization,documents]"
+npm ci --prefix apps/web
+.venv/bin/python scripts/demo.py
+```
+
+Open http://localhost:3000/login in a phone-sized window, tap **Open the Northline Tees demo**, and send
+`@gluons build me an online tshirt store`. Then try `@gluons build me an ecom brand`.
+
+The demo is a fictional t-shirt brand built through the real code paths: real discovery questions, the real
+owner-fit split, offline provider simulators and shadow trials. The chat around the Gluons cards is a
+scripted stand-in for a host assistant, and the page says so. Nothing real is contacted. Every connection is
+labelled as a simulator. On Windows, use `.venv/Scripts/python.exe`.
+
+## What's real today
+
+| Area | Status |
+|---|---|
+| Control plane, auth, tenant isolation, audit, budgets, approvals | Built and tested against real PostgreSQL as the restricted role |
+| MCP server for assistants | Built; tool contracts tested; staging connected to ChatGPT in a supervised window |
+| Business discovery, goal matching, owner-fit split, blueprints | Built and tested |
+| Provider connectors (about 20) | Built with offline simulators; each needs its own sandbox proof before live use |
+| ERPNext order flow | Verified against a disposable upstream ERPNext sandbox with independent readback |
+| Gmail intake | OAuth flow built; live mailbox consent still to be completed |
+| Hosting | Terraform for Google Cloud; staging runs scanned images in short approved windows |
+
+Provider-double and simulator tests are labelled as such. See the [verification ledger](docs/execution/06_VERIFICATION_AND_RELEASE.md),
+[implementation status](docs/IMPLEMENTATION_STATUS.md) and [deployment status](docs/DEPLOYMENT_STATUS.md).
+
+## Repository
+
+| Path | What it holds |
+|---|---|
+| `apps/api/` | FastAPI modular monolith, durable worker and MCP server |
+| `apps/web/` | Next.js app: Live, Feed, You, the chat demo at `/try`, and advanced pages |
+| `apps/sandbox_erp/` | Labelled ERP simulator with a Frappe-compatible REST subset |
+| `packages/business_archetypes/`, `packages/question_chains/` | Expert knowledge for each business type |
+| `packages/skills/` | Executable skill contracts and evaluations |
+| `packages/assistant_guides/` | Instructions assistants read through MCP |
+| `infra/terraform/` | Google Cloud environments |
+| `gluons_blueprint/` | The original product specification (read-only) |
 
 ## Verify
 
-```powershell
-.venv/Scripts/python.exe -m pytest apps/api/tests
-.venv/Scripts/python.exe -m ruff check apps/api
-.venv/Scripts/python.exe scripts/check_traceability.py
+```bash
+cd apps/api && PYTHONPATH=tests ../../.venv/bin/python -m pytest
+.venv/bin/python -m ruff check apps/api
+.venv/bin/python scripts/check_traceability.py
 npm run build --prefix apps/web
-cd apps/web
-npm run test:e2e
+cd apps/web && npx playwright test
 ```
 
-Browser tests launch an isolated real API/PostgreSQL instance. They cover desktop
-and mobile owner flows without performing external provider actions.
+Browser tests start an isolated API and PostgreSQL. The `iphone` project walks the full investor tour and
+saves screenshots to `apps/web/mvp-screens/`; GitHub keeps them as the `mvp-screens` artifact of each CI run.
+GitHub also builds and scans all three container images on every release.
 
-## Capability boundaries
-
-All 31 skills are discoverable. Order processing has a tested simulator write and
-independent readback; the other 30 have executable draft preparation, validation
-and selected domain calculations. They cannot activate provider actions merely
-because their contract parses. Real ERPNext and other providers need their own
-sandbox tests. See [skill capabilities](docs/SKILL_CAPABILITIES.md).
-
-Gmail OAuth and verified-send code require your own Google OAuth configuration.
-Model providers require configured credentials plus reviewed descriptors and
-passing model-specific evaluations. No provider integration is live-verified by
-this repository's provider-double tests. Never paste credentials into chat.
-
-Read [implementation status](docs/IMPLEMENTATION_STATUS.md),
-[external dependencies](docs/EXTERNAL_DEPENDENCIES.md),
-[assistant setup](docs/ASSISTANT_SETUP.md), [account connections](docs/ACCOUNT_CONNECTIONS.md) and
-[deployment status](docs/DEPLOYMENT_STATUS.md) before enabling external actions.
+Read [assistant setup](docs/ASSISTANT_SETUP.md), [account connections](docs/ACCOUNT_CONNECTIONS.md) and
+[external dependencies](docs/EXTERNAL_DEPENDENCIES.md) before enabling real provider actions. Gmail and
+model providers need your own credentials. Never paste credentials into chat.

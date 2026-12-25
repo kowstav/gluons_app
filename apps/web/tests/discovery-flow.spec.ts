@@ -53,7 +53,7 @@ async function answer(page: Page, prompt: string, choice: string | string[] | { 
 
 test("an owner goes from discovery to a blueprint, connects a simulator and dry-runs a skill", async ({ page }, testInfo) => {
   await signInAsNewOwner(page, "Fictional Thread Studio");
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Feed", "Live", "Insights"]);
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Live", "Feed", "You"]);
   await openAdvanced(page, "Plan a business");
   await expect(page).toHaveURL(/\/discover$/);
   await page.getByRole("button", { name: "Start discovery" }).click();

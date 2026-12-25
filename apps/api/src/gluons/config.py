@@ -23,7 +23,7 @@ DEV_SIGNING_KEY_B64 = "ZGV2LW9ubHktZ2x1b25zLXNpZ25pbmcta2V5LTMyYnk="
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GLUONS_", env_file=".env", extra="ignore")
 
-    env: Literal["local", "test", "staging", "production"] = "local"
+    env: Literal["local", "test", "demo", "staging", "production"] = "local"
 
     database_url: str = "postgresql+psycopg://gluons_app:gluons_app_dev@127.0.0.1:5433/gluons"
     system_database_url: str = "postgresql+psycopg://gluons_system:gluons_system_dev@127.0.0.1:5433/gluons"
@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # Proxies in front of the API that append to X-Forwarded-For. Zero trusts no header.
     trusted_proxy_hops: int = 0
     rate_limits_enabled: bool = True
+    # One-click sign-in to a labelled fictional business. Local and test, or the public demo
+    # environment (GLUONS_ENV=demo), where each visitor gets a separate business.
+    demo_mode: bool = False
     # Days between an owner's deletion request and the purge, so a mistaken request can still be exported.
     deletion_grace_days: int = 30
     public_web_url: str = "http://localhost:3000"
@@ -121,7 +124,7 @@ class Settings(BaseSettings):
 
     @property
     def hosted(self) -> bool:
-        return self.env in ("staging", "production")
+        return self.env in ("demo", "staging", "production")
 
     @property
     def web_origins(self) -> list[str]:
@@ -139,13 +142,15 @@ def validate_for_environment(s: Settings) -> None:
     if not s.hosted:
         return
     problems: list[str] = []
+    if s.demo_mode and s.env != "demo":
+        problems.append("GLUONS_DEMO_MODE is restricted to local, test and the public demo environment")
     if s.gmail_proof_enabled:
         problems.append("GLUONS_GMAIL_PROOF_ENABLED is restricted to isolated local/test environments")
     if s.vault_kek_b64 == DEV_VAULT_KEK_B64 and not s.kms_key_name:
         problems.append("GLUONS_KMS_KEY_NAME (or a non-default GLUONS_VAULT_KEK_B64) is required")
     if s.signing_key_b64 == DEV_SIGNING_KEY_B64:
         problems.append("GLUONS_SIGNING_KEY_B64 must not be the development key")
-    if s.mail_transport != "smtp":
+    if s.mail_transport != "smtp" and s.env != "demo":
         # File mail stays inside the container, so sign-in codes and alerts would never arrive.
         problems.append("GLUONS_MAIL_TRANSPORT must be smtp; file mail is never delivered")
     for name, url in (("GLUONS_PUBLIC_API_URL", s.public_api_url), ("GLUONS_PUBLIC_WEB_URL", s.public_web_url)):
