@@ -1,0 +1,51 @@
+# SIMULATED. An invented business for rehearsing the pilot. No real company, person, order or price.
+# Every address uses the reserved .example domain, so nothing here can reach anyone.
+label: simulated
+name: Larkfen Provisions (simulated)
+industry: wholesale food
+country: US
+timezone: America/Los_Angeles
+currency: USD
+mailbox: orders@larkfen.example
+order_label: Label_orders
+owner: {name: Dana Okafor (simulated), email: dana@larkfen.example}
+operator: {name: Sam Reyes (simulated), email: sam@larkfen.example}
+
+catalog:  # price in cents, stock is a fixed figure Gluons compares each order with
+  - {sku: SALM-FIL, name: Atlantic Salmon Fillet, unit: case, price: 8900, stock: 120, aliases: [salmon, salmon fillet, salmon fillets]}
+  - {sku: COD-LOIN, name: Cod Loin, unit: case, price: 7450, stock: 90, aliases: [cod, cod loins]}
+  - {sku: SHRIMP-L, name: Large Shrimp, unit: case, price: 9600, stock: 80, aliases: [shrimp]}
+  - {sku: CHIX-THI, name: Chicken Thighs, unit: case, price: 4250, stock: 150, aliases: [chicken thigh, thighs]}
+  - {sku: CHIX-BRE, name: Chicken Breast, unit: case, price: 4900, stock: 150, aliases: [chicken breasts]}
+  - {sku: EGG-LG, name: Large Eggs, unit: case, price: 3800, stock: 200, aliases: [eggs]}
+  - {sku: BUTTER-U, name: Unsalted Butter, unit: case, price: 6200, stock: 100, aliases: [butter]}
+  - {sku: MILK-WH, name: Whole Milk, unit: case, price: 2100, stock: 300, aliases: [milk]}
+  - {sku: CREAM-H, name: Heavy Cream, unit: case, price: 3950, stock: 90, aliases: [cream]}
+  - {sku: RICE-JAS, name: Jasmine Rice 20kg, unit: bag, price: 3100, stock: 200, aliases: [jasmine rice, rice]}
+  - {sku: RICE-ARB, name: Arborio Rice 5kg, unit: bag, price: 1850, stock: 60, aliases: [arborio rice, arborio, rice]}
+  - {sku: FLOUR-AP, name: All Purpose Flour 25kg, unit: bag, price: 2650, stock: 250, aliases: [flour, all purpose flour, ap flour]}
+  - {sku: SUGAR-G, name: Granulated Sugar 10kg, unit: bag, price: 1400, stock: 120, aliases: [sugar, granulated sugar]}
+  - {sku: OIL-OLV, name: Olive Oil Tin, unit: each, price: 3400, stock: 80, aliases: [olive oil, oil]}
+  - {sku: OIL-SUN, name: Sunflower Oil Tin, unit: each, price: 2200, stock: 80, aliases: [sunflower oil, oil]}
+  - {sku: TOM-CAN, name: Crushed Tomatoes, unit: case, price: 2900, stock: 140, aliases: [canned tomatoes]}
+  - {sku: LEMON-B, name: Lemons, unit: box, price: 2750, stock: 70, aliases: [lemon]}
+  - {sku: AVO-B, name: Avocados, unit: box, price: 4400, stock: 60, aliases: [avocado]}
+  - {sku: POT-YUK, name: Yukon Gold Potatoes, unit: bag, price: 1950, stock: 110, aliases: [potatoes]}
+  - {sku: ONION-Y, name: Yellow Onions, unit: bag, price: 1500, stock: 110, aliases: [onions]}
+  - {sku: GARLIC-T, name: Peeled Garlic Tub, unit: each, price: 1250, stock: 60, aliases: [garlic, peeled garlic]}
+  - {sku: SALT-K, name: Kosher Salt, unit: box, price: 900, stock: 90, aliases: [salt]}
+  - {sku: TRUF-BUT, name: Black Truffle Butter, unit: each, price: 5200, stock: 3, aliases: [truffle butter]}
+
+customers:
+  copperleaf: {name: Copperleaf Cafe (simulated), email: orders@copperleaf.example, aliases: {the usual fish: SALM-FIL}}
+  harrow: {name: Harrow and Finch (simulated), email: kitchen@harrowfinch.example}
+  tidewell: {name: Tidewell Bistro (simulated), email: chef@tidewell.example}
+  juniper: {name: Juniper Row Bakery (simulated), email: theo@juniperrow.example, aliases: {our flour: FLOUR-AP}}
+  saltmarsh: {name: Saltmarsh Oyster Bar (simulated), email: orders@saltmarsh.example}
+  oakember: {name: Oak and Ember Grill (simulated), email: purchasing@oakember.example}
+  quince: {name: Little Quince (simulated), email: hello@littlequince.example}
+  marigold: {name: Marigold School Kitchen (simulated), email: kitchen@marigoldschool.example}
+  pinehollow: {name: Pinehollow Inn (simulated), email: inn@pinehollow.example}
+  bluebell: {name: Bluebell Catering (simulated), email: events@bluebell.example}
+  stonebridge: {name: Stonebridge Deli (simulated), email: deli@stonebridge.example}
+  nightheron: {name: Night Heron Noodles (simulated), email: orders@nightheron.example}
