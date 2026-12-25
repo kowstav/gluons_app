@@ -546,7 +546,7 @@ def _mark_connection_needs_reauth(request: ActionRequest, detail: str) -> None:
                 kind="connection_needs_reauth",
                 title=f"Reconnect {connection.account_display}",
                 body="Gluons paused work that depends on this account until you reconnect it.",
-                severity="warning",
+                severity="action",
                 link="/connections",
                 resource_type="connection",
                 resource_id=connection.id,

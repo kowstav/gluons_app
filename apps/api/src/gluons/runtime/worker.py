@@ -153,6 +153,9 @@ def _reconcile_sweep(job: Job, worker_id: str) -> None:
                             diagnosis=item,
                         )
                     )
+                    events.notify(session, tenant_id, kind="stale_action", severity="action", title="A write never got a clear answer",
+                                  body="Check whether the record exists before anything is sent again.", link="/incidents",
+                                  resource_type="action_receipt", resource_id=item["receipt_id"])
         recovery.sweep(tenant_id)
 
 

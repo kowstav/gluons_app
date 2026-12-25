@@ -45,6 +45,7 @@ from gluons.db.models import (
     ChannelMessage,
     ChannelThread,
     Connection,
+    Notification,
     Organization,
     ProviderEventSubscription,
     WebhookInbox,
@@ -58,6 +59,7 @@ BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 MAX_MESSAGE_BYTES = 12 * 1024 * 1024
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 MAX_ATTACHMENTS = 10
+GRANT_WARNING = timedelta(days=7)
 MAX_BODY_CHARACTERS = 100_000
 MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,180}")
 SUBSCRIPTION = re.compile(r"projects/([^/]+)/subscriptions/[A-Za-z][A-Za-z0-9._~+%-]{2,254}")
@@ -107,6 +109,52 @@ def _grants(session, connection: Connection, *, watch_only: bool = False) -> lis
             continue
         result.append(automation)
     return result
+
+
+def _signed_grants(session, connection: Connection) -> list[tuple[Automation, dict]]:
+    """Every intake grant the owner signed for this mailbox, whether or not it has run out."""
+    rows = session.execute(select(Automation).where(Automation.status.in_(("active", "trial_shadow")))).scalars()
+    records = [(row, row.config.get("gmail_ingestion") or {}) for row in rows]
+    return [(row, record["grant"]) for row, record in records
+            if isinstance(record.get("grant"), dict) and isinstance(record.get("signature"), str)
+            and constant_time_equals(record["signature"], _sign(record["grant"])) and record["grant"].get("connection_id") == connection.id]
+
+
+def _warn_once(session, connection: Connection, kind: str, key: str, title: str, body: str) -> None:
+    """The same warning repeats weekly at most."""
+    seen = session.scalar(select(Notification.id).where(Notification.kind == kind, Notification.resource_id == key,
+                                                        Notification.created_at > utcnow() - timedelta(days=7)).limit(1))
+    if seen is None:
+        events.notify(session, connection.tenant_id, kind=kind, severity="action", title=title, body=body, link="/connections",
+                      resource_type="mailbox_permission", resource_id=key)
+
+
+def _warn_before_grants_end(session, connection: Connection) -> None:
+    now = utcnow()
+    for automation, grant in _signed_grants(session, connection):
+        ends = datetime.fromisoformat(grant["expires_at"])
+        if ends > now + GRANT_WARNING:
+            continue
+        over = ends <= now
+        _warn_once(session, connection, "gmail_permission_ended" if over else "gmail_permission_ending", f"{automation.id}:{ends:%Y%m%d}",
+                   f"{automation.name} has stopped reading new mail" if over else f"{automation.name} stops reading mail on {ends:%d %b %Y}",
+                   f"Your permission to read {connection.account_display} lasts 90 days"
+                   + (" and has ended. New orders wait in the mailbox until you renew it." if over else ". Renew it so no order is missed."))
+
+
+def _warn_about_missing_labels(tenant_id: str, connection_id: str, labels: list[str], *, transport: Any = None) -> None:
+    """A label removed in Gmail makes intake go quiet without an error, so look for it once a day."""
+    with tenant_tx(tenant_id) as session:
+        checked = session.get(Connection, connection_id).metadata_json.get("labels_checked_at")
+    if checked and datetime.fromisoformat(checked) > utcnow() - timedelta(days=1):
+        return
+    present = {str(item.get("id")) for item in _request(tenant_id, connection_id, "/labels", transport=transport).get("labels", []) if isinstance(item, dict)}
+    with tenant_tx(tenant_id) as session:
+        connection = session.get(Connection, connection_id, with_for_update=True)
+        connection.metadata_json = {**connection.metadata_json, "labels_checked_at": utcnow().isoformat()}
+        if present and not set(labels) <= present:
+            _warn_once(session, connection, "gmail_label_missing", connection_id, f"A label Gluons reads is gone from {connection.account_display}",
+                       "Mail that used to carry it no longer reaches your automation. Put the label back, or choose another one.")
 
 
 def _request(tenant_id: str, connection_id: str, path: str, *, method: str = "GET", params: dict | None = None,
@@ -731,6 +779,7 @@ def maintain(*, transport: Any = None) -> dict:
                 connection = session.get(Connection, connection_id)
                 if connection is None or connection.provider != "gmail" or connection.status != "connected" or connection.disconnected_at:
                     continue
+                _warn_before_grants_end(session, connection)
                 automations = _grants(session, connection)
                 if not automations:
                     continue
@@ -742,6 +791,7 @@ def maintain(*, transport: Any = None) -> dict:
                 labels = json.loads(row.cursor or "{}").get("labels", [])
                 queue.enqueue(session, "gmail.sync", {"connection_id": connection_id}, tenant_id=tenant_id, dedupe_key=f"gmail.sync:{connection_id}")
                 scheduled += 1
+            _warn_about_missing_labels(tenant_id, connection_id, labels, transport=transport)
             if renew and watchers:
                 result = _request(tenant_id, connection_id, "/watch", method="POST", permit=True,
                                   body={"topicName": get_settings().gmail_pubsub_topic, "labelIds": labels, "labelFilterBehavior": "INCLUDE"}, transport=transport)
