@@ -23,7 +23,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import func, select
 
-from gluons import billing, chat, model_gateway
+from gluons import billing, chat, model_gateway, order_model
 from gluons.config import REPO_ROOT
 from gluons.core import GluonsError, fingerprint, new_id, not_found, utcnow, validation_failed
 from gluons.db.models import ModelDescriptor, ModelEvalResult, Organization
@@ -45,7 +45,9 @@ class Task:
 # what the product sends, so a changed prompt cannot keep an old pass.
 TASKS = {chat.MODEL_PURPOSE: Task(
     chat.IntentChoice,
-    "Pick the one intent that matches the owner's request, or unknown. You decide no permissions and take no action.")}
+    "Pick the one intent that matches the owner's request, or unknown. You decide no permissions and take no action."),
+    # Each case's input is order_model.user_message(email text, subject): exactly what the product sends.
+    order_model.MODEL_PURPOSE: Task(order_model.ModelReading, order_model.MODEL_SYSTEM)}
 
 
 class Case(BaseModel):

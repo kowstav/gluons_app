@@ -58,6 +58,11 @@ locals {
     var.enable_business_engine_infra ? {
       GLUONS_MEDIA_STAGING_BUCKET = module.storage.media_staging_bucket
     } : {},
+    # Gemini on Vertex AI through the workload's own identity. Models still need a registered price and a
+    # passing held-out evaluation before any skill uses them.
+    var.enable_vertex_ai ? {
+      GLUONS_GOOGLE_GENAI_PROJECT = var.project_id
+    } : {},
   )
 }
 
