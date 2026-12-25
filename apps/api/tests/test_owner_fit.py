@@ -73,3 +73,25 @@ def test_mcp_owner_fit_tools(mcp_url, world):  # noqa: F811
     assert {"get_owner_fit_questions", "assess_owner_fit"} <= {tool.name for tool in tools.tools}
     assert len(payload(asked)["questions"]) == 4
     assert payload(split)["next_step"]["tool"] == "materialize_business_blueprint"
+
+
+@pytest.mark.parametrize(("goal", "expected"), [
+    ("build me an online tshirt store", "print_on_demand_merch"),
+    ("@gluons build me an ecom brand", "ecommerce_d2c_brand"),
+    ("start a paid newsletter", "paid_newsletter_media"),
+])
+def test_plain_goals_match_a_business_type(database, goal, expected):
+    from gluons.archetypes import service
+    assert service.match_goal(Reader(), goal)["match"]["archetype_id"] == expected
+
+
+def test_unmatched_goal_points_to_the_catalog(world):
+    client = TestClient(create_app())
+    headers = signed_in_org(client, world)
+    result = client.post("/v1/discovery/match", headers=headers, json={"goal": "something quite unusual"}).json()
+    assert result["match"] is None and result["next_step"]["tool"] == "list_business_archetypes"
+
+
+def test_mcp_matches_a_goal(mcp_url, world):  # noqa: F811
+    _, (matched,) = session(mcp_url, world, ("match_business_goal", {"goal": "build me an online tshirt store"}))
+    assert payload(matched)["match"]["archetype_id"] == "print_on_demand_merch"

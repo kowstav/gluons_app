@@ -44,6 +44,16 @@ def get_archetype(archetype_id: str, principal: PrincipalDep) -> dict:
     return service.get_archetype(principal, archetype_id)
 
 
+class Goal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    goal: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/discovery/match")
+def match_goal(body: Goal, principal: PrincipalDep) -> dict:
+    return service.match_goal(principal, body.goal)
+
+
 class OwnerFitAnswers(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answers: dict[str, str] = Field(max_length=8)

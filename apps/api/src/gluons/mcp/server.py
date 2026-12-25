@@ -194,6 +194,14 @@ def create_server() -> MCPServer:
         return _call(lambda p: {"discovery": discovery_sessions.latest_open(p)})
 
     @server.tool(annotations={"readOnlyHint": True})
+    def match_business_goal(goal: Annotated[str, Field(min_length=3, max_length=300)]) -> dict[str, Any]:
+        """Turn the owner's words, such as "build me an online tshirt store", into the most likely business type.
+
+        Use it first when the owner names a goal, then start_business_discovery with the matched archetype_id.
+        """
+        return _call(lambda p: archetype_service.match_goal(p, goal))
+
+    @server.tool(annotations={"readOnlyHint": True})
     def get_owner_fit_questions(archetype_id: Id) -> dict[str, Any]:
         """Four short questions about the owner's experience, designs, time and how hands-on they want to be.
 
