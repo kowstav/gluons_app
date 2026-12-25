@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Proxies in front of the API that append to X-Forwarded-For. Zero trusts no header.
     trusted_proxy_hops: int = 0
     rate_limits_enabled: bool = True
+    # Local demo runner only: one-click sign-in to a labelled fictional business. Refused when hosted.
+    demo_mode: bool = False
     # Days between an owner's deletion request and the purge, so a mistaken request can still be exported.
     deletion_grace_days: int = 30
     public_web_url: str = "http://localhost:3000"
@@ -139,6 +141,8 @@ def validate_for_environment(s: Settings) -> None:
     if not s.hosted:
         return
     problems: list[str] = []
+    if s.demo_mode:
+        problems.append("GLUONS_DEMO_MODE is restricted to local and test environments")
     if s.gmail_proof_enabled:
         problems.append("GLUONS_GMAIL_PROOF_ENABLED is restricted to isolated local/test environments")
     if s.vault_kek_b64 == DEV_VAULT_KEK_B64 and not s.kms_key_name:
