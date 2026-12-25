@@ -113,7 +113,9 @@ def _card_resource() -> dict[str, Any]:
 def create_server() -> MCPServer:
     server = MCPServer(
         "Gluons", version="0.1.0", token_verifier=TokenVerifier(),
-        instructions="For a first-time, broad or unusual request, read get_assistant_guide with first_request. "
+        instructions="When the owner opens Gluons or says what they want, call start_here with their words and follow its next_step. "
+                     "Name the returned business once, so the owner knows which one this is. "
+                     "For a broad or unusual request, also read get_assistant_guide with first_request. "
                      "For advanced settings or configuration changes, use the change_settings guide and make the change through a supported tool. "
                      "Find the user's business outcome and ask only the question that changes the next step. "
                      "Use inspect_automation to check the skill, then take the supported step the user requested, such as saving a draft or running a shadow trial. "
@@ -139,6 +141,16 @@ def create_server() -> MCPServer:
                      meta=_card_resource())
     def gluons_card() -> str:
         return (Path(__file__).parent / "widgets" / "card.html").read_text(encoding="utf-8")
+
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
+    def start_here(request: Annotated[str, Field(min_length=2, max_length=1000)]) -> dict[str, Any]:
+        """Call this first when the owner opens Gluons or says what they want, with their own words.
+
+        It names the business this chat works for, finds setup they already started and returns the one next step.
+        Then call next_step.tool with next_step.arguments. When question is set, ask it instead.
+        """
+        from gluons import entry
+        return _call(lambda p: entry.begin(p, request))
 
     @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
     def get_assistant_guide(guide_id: assistant_guides.GuideId) -> dict[str, str]:
@@ -223,6 +235,14 @@ def create_server() -> MCPServer:
         """
         return _call(lambda p: discovery_sessions.answer(p, discovery_session_id, question_id=question_id, value=answer,
                                                          expected_version=expected_version, acknowledge=acknowledge))
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False})
+    def drop_business_discovery(discovery_session_id: Id, expected_version: Version) -> dict[str, Any]:
+        """Remove a business plan the owner never finished, with its answers. Use only when the owner asks to start over or drop it.
+
+        A plan that was already created can't be dropped here.
+        """
+        return _call(lambda p: discovery_sessions.drop(p, discovery_session_id, expected_version=expected_version))
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}, meta=_app_callable())
     def revise_business_discovery_answer(discovery_session_id: Id, question_id: Id, expected_version: Version) -> dict[str, Any]:
@@ -381,10 +401,11 @@ def create_server() -> MCPServer:
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False})
     def configure_trial_handoff(automation_id: Id, target_automation_id: Id | None,
                                 expected_version: Version) -> dict[str, Any]:
-        """Link inventory reorder to hardware procurement or order intake to outbound shipping trial review.
+        """Link inventory reorder to hardware procurement, or order intake to outbound shipping review.
 
-        Confirm both automations with the owner. Both trials must be in the same mode to run the
-        handoff. The destination stays draft-only. Pass null to unlink it.
+        Confirm both automations with the owner. Two trials must be in the same mode. A working order automation
+        hands on only orders that were read back from the ERP, and the shipping draft must be in a shadow trial.
+        The destination stays draft-only and gets no authority. Pass null to unlink it.
         """
         return _call(lambda p: handoffs.configure(p, automation_id, target_automation_id, expected_version))
 

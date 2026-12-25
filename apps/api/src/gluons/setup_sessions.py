@@ -258,6 +258,7 @@ def _render(session, item: dict[str, Any], principal: Principal, *,
             result["gmail_intake"] = _gmail_intake_view(session, item)
             if principal.kind == "assistant" and "owner_url" in result["gmail_intake"]:
                 result["gmail_intake"]["owner_url"] = origin + result["gmail_intake"]["owner_url"]
+        result["business"] = {"id": current_org.id, "name": current_org.name}
         result["guidance"] = setup_guidance.view(
             current_org, item, result, confirmed_connections=connections, linked_state=_linked_state(session, item),
         )
