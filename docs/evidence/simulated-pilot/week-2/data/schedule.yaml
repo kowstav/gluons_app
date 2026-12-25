@@ -1,0 +1,41 @@
+# SIMULATED. Outages, the owner's day and the time limits of the fresh week. Fixed before any run.
+week: {starts: 2027-04-05 00:00, ends: 2027-04-12 08:00}
+poll_minutes: {day: 5, night: 15}   # day is 06:00 to 21:00
+owner_checks:
+  weekday: ["06:00", "08:00", "10:30", "13:00", "15:30", "17:30", "20:30"]
+  weekend: ["06:15", "12:30", "17:30"]
+events:
+  - {at: 2027-04-06 11:20, do: lose_next_erp_reply, what: The ERP saves the next order and its reply never arrives.}
+  - {at: 2027-04-07 12:40, do: erp_down, what: The ERP stops answering for 35 minutes.}
+  - {at: 2027-04-07 13:15, do: erp_up, what: The ERP is back.}
+  - {at: 2027-04-08 09:30, do: revoke_erp_key, what: The ERP administrator changes the key as planned.}
+  - {at: 2027-04-08 09:45, do: replace_erp_key, what: The owner gives Gluons the new key.}
+  - {at: 2027-04-08 14:05, do: replace_worker, what: An update replaces the worker process while it holds work.}
+  - {at: 2027-04-09 10:10, do: mail_down, what: The mail provider answers 503 for 10 minutes.}
+  - {at: 2027-04-09 10:20, do: mail_up, what: Mail can be read again.}
+  - {at: 2027-04-09 15:00, do: pause, what: The owner pauses the automation for half an hour.}
+  - {at: 2027-04-09 15:30, do: resume, what: The owner resumes it.}
+  - {at: 2027-04-10 22:00, do: erp_down, what: The ERP is updated overnight and is away for 15 minutes.}
+  - {at: 2027-04-10 22:15, do: erp_up, what: The ERP is back.}
+outages:                      # an email counts as inside one if it arrives in it, or up to `reach_minutes` before it starts
+  reach_minutes: 120
+  windows:
+    - {from: 2027-04-07 12:40, to: 2027-04-07 13:15, what: ERP down}
+    - {from: 2027-04-08 09:30, to: 2027-04-08 09:45, what: ERP key being changed}
+    - {from: 2027-04-09 10:10, to: 2027-04-09 10:20, what: Mail unreadable}
+    - {from: 2027-04-09 15:00, to: 2027-04-09 15:30, what: Paused by the owner}
+    - {from: 2027-04-10 22:00, to: 2027-04-10 22:15, what: ERP update}
+limits:                       # every email also carries its own `by`, worked out from these
+  pick_lists: ["06:30", "18:00"]   # an order must be in the ERP before the first list printed two hours or more after it arrives
+  notice_minutes: 120
+  person_minutes: 60               # a question must reach a person this soon, from 06:00 to 20:00. Otherwise by 07:00
+assumed_minutes:              # assumptions for arithmetic. Nobody timed a person.
+  approve_an_order: 0.5
+  correct_an_exception: 4
+  dismiss_an_exception: 2
+  read_a_held_attachment: 5
+  enter_an_order_by_hand: 6
+  close_an_uncertain_write: 4
+  retry_a_stopped_job: 2
+  replace_a_key: 5
+  pause_or_resume: 1

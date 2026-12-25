@@ -1,0 +1,33 @@
+id: gluons.micro_saas_onboarding_and_dunning
+version: 1.0.0
+title: Micro-SaaS Onboarding and Dunning
+industry: Micro-SaaS subscriptions
+domain: saas
+description: Measure activation against the time-to-value target, keep access matched to billing after the grace period, confirm
+  restrictions by readback and catch billing webhook drift.
+trigger: A signup, billing event or access change arrives, or webhook subscriptions are checked.
+owner_outcome: Access that matches billing, reminders inside the grace period and restrictions proposed after it.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Check activation, apply the dunning grace period and keep access matched to billing.
+- step: 3
+  instruction: Find missing, disabled or quiet billing subscriptions.
+- step: 4
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Paying customer without access
+- Grace period over
+- Billing webhook missing
+metrics:
+- accounts_activated_on_target
+- paid_accounts_without_access
+- restrictions_confirmed
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

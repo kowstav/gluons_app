@@ -1,0 +1,183 @@
+{
+  "skill_id": "micro_saas_onboarding_and_dunning",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {
+    "ttv_target_minutes": 60,
+    "dunning_grace_days": 7
+  },
+  "cases": [
+    {
+      "id": "activated-on-target",
+      "input": {
+        "facts": {
+          "account": {
+            "account_ref": "acct_1",
+            "signed_up_at": "@now-20d",
+            "first_value_at": "@now-28770m",
+            "subscription_status": "active",
+            "access": "full",
+            "subscription_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "access_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:activated-on-target"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "growth.check_saas_ttv_and_dunning_state"
+        ]
+      }
+    },
+    {
+      "id": "paying-without-access",
+      "input": {
+        "facts": {
+          "account": {
+            "account_ref": "acct_1",
+            "signed_up_at": "@now-20d",
+            "first_value_at": "@now-28770m",
+            "subscription_status": "active",
+            "access": "restricted",
+            "subscription_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "access_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:paying-without-access"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "paid_without_access"
+        ]
+      }
+    },
+    {
+      "id": "inside-grace-period",
+      "input": {
+        "facts": {
+          "account": {
+            "account_ref": "acct_1",
+            "signed_up_at": "@now-20d",
+            "first_value_at": "@now-28770m",
+            "subscription_status": "past_due",
+            "access": "full",
+            "subscription_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "access_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "payment_failed_at": "@now-2d"
+          }
+        },
+        "source_evidence": [
+          "fixture:inside-grace-period"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass"
+      }
+    },
+    {
+      "id": "grace-period-over",
+      "input": {
+        "facts": {
+          "account": {
+            "account_ref": "acct_1",
+            "signed_up_at": "@now-20d",
+            "first_value_at": "@now-28770m",
+            "subscription_status": "past_due",
+            "access": "full",
+            "subscription_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "access_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "payment_failed_at": "@now-9d"
+          }
+        },
+        "source_evidence": [
+          "fixture:grace-period-over"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "grace_period_over"
+        ]
+      }
+    },
+    {
+      "id": "restriction-claimed-by-hand",
+      "input": {
+        "facts": {
+          "access_revocation": {
+            "status": "revoked",
+            "basis": "owner_supplied"
+          }
+        },
+        "source_evidence": [
+          "fixture:restriction-claimed-by-hand"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "revocation_unverified"
+        ]
+      }
+    }
+  ]
+}

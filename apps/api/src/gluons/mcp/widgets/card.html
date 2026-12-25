@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gluons</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#0E1512,#F2F4F1);--ink2:light-dark(#4A554F,#B9C2BC);--ink3:light-dark(#8A948E,#8A948E);--line:light-dark(#E7EAE6,#2A302C);--card:light-dark(#fff,#151A17);--soft:light-dark(#F5F6F3,#1D231F);--action:light-dark(#1D7A50,#5ACB92);--actionSoft:light-dark(#E3F2EA,#173326);--amber:light-dark(#8B5E12,#E8B867);--amberSoft:light-dark(#FFF6E5,#2E2514);--brand:#0F2A1F;--mint:#9BE7BF}
+*{box-sizing:border-box}html,body{margin:0;background:transparent;color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 16px 18px}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:12px}.mark{width:22px;height:22px;border-radius:28%;background:var(--brand);color:var(--mint);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.head b{font-size:14px}.tag{font-size:11.5px;color:var(--ink3);border:1px solid var(--line);border-radius:7px;padding:0 6px}
+h2{font-size:17px;line-height:1.3;margin:0 0 12px;letter-spacing:-.3px}.help{font-size:13.5px;color:var(--ink3);margin:-6px 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{min-height:42px;padding:9px 15px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 15px Inter,system-ui,sans-serif;cursor:pointer}
+.chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}.chip.dim{opacity:.35}.chip:disabled{cursor:default}
+.field+.field{margin-top:14px}.label{display:block;font-size:13px;color:var(--ink3);margin-bottom:8px}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:14px}.col{border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.3}
+.you{background:var(--amberSoft);color:var(--amber)}.glu{background:var(--actionSoft)}.do{grid-column:1/-1;background:var(--soft);color:var(--ink2)}.col strong{font-size:14.5px}.glu strong{color:var(--action)}
+ul.ticks{list-style:none;padding:0;margin:0 0 4px;display:flex;flex-direction:column;gap:8px}ul.ticks li{display:flex;gap:9px;font-size:15px}
+.tick{width:20px;height:20px;border-radius:50%;background:var(--actionSoft);color:var(--action);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-size:12px;font-weight:700;margin-top:1px}
+.primary{width:100%;min-height:48px;border:0;border-radius:12px;background:var(--ink);color:var(--card);font:600 16px Inter,system-ui,sans-serif;cursor:pointer;margin-top:4px}.primary.done{background:var(--actionSoft);color:var(--action)}
+.muted{font-size:14px;color:var(--ink2);margin:0 0 12px}.warn{border-color:light-dark(#EFD9A6,#5A4520)}
+input{width:100%;font:16px Inter,system-ui,sans-serif;border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--card);color:var(--ink)}
+.row{display:flex;gap:8px}.row button{width:auto;padding:0 16px;margin:0}
+.opts{display:flex;flex-direction:column;gap:8px}.opt{display:flex;flex-direction:column;gap:2px;text-align:left;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:15px/1.35 Inter,system-ui,sans-serif;cursor:pointer}
+.opt b{font-weight:600}.opt span{font-size:13.5px;color:var(--ink3)}.opt.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}.opt.dim{opacity:.4}.opt:disabled{cursor:default}
+.second,.quiet{width:100%;min-height:44px;border-radius:12px;font:500 15px Inter,system-ui,sans-serif;cursor:pointer;margin-top:8px;color:var(--ink);background:transparent;border:1px solid var(--line)}
+.quiet{width:auto;border:0;padding:0;margin-top:10px;color:var(--ink3);font-size:13.5px;text-decoration:underline;text-underline-offset:3px}button:disabled{cursor:default}.primary:disabled:not(.done),.second:disabled,.quiet:disabled{opacity:.5}
+.step{font-size:12.5px;color:var(--ink3);margin:0 0 6px}.note{font-size:13.5px;line-height:1.4;color:var(--amber);background:var(--amberSoft);border-radius:12px;padding:10px 12px;margin:0 0 14px}.help.after{margin:8px 0 0}.gap{margin-top:14px}
+h2:focus{outline:none}button:focus-visible,input:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+@media(max-width:340px){.split{grid-template-columns:1fr}}
+.err{font-size:13.5px;color:light-dark(#A14A3F,#F0A296);margin-top:10px}
+</style>
+</head>
+<body>
+<div id="root"><div class="card"><div class="head"><span class="mark">g</span><b>Gluons</b><span class="tag">plugin</span></div><p class="muted">Loading…</p></div></div>
+<script>
+(() => {
+  "use strict";
+  const root = document.getElementById("root");
+  const host = window.openai;
+  const can = name => !!host && typeof host[name] === "function";
+  let nextId = 0; const pending = new Map();
+  let epoch = 0;          // Grows with every owner action, so a slow background read never replaces a newer screen.
+  let seen = "";          // The last result drawn from the host. ChatGPT repeats it on every theme or size change.
+  let saved = null;       // Where the owner is in this card. ChatGPT keeps it with the message.
+
+  /* ---- Host bridge: MCP Apps messages, or window.openai where it exists ---- */
+  const post = message => window.parent.postMessage(message, "*");
+  const rpc = (method, params) => new Promise((resolve, reject) => {
+    const id = ++nextId; pending.set(id, { resolve, reject }); post({ jsonrpc: "2.0", id, method, params });
+    setTimeout(() => { if (pending.delete(id)) reject(new Error("The assistant didn't answer in time. Try again.")); }, 30000);
+  });
+  const notify = (method, params) => post({ jsonrpc: "2.0", method, params });
+
+  /* Tool errors arrive as text around Gluons' own error object. Show its message, never the raw object. */
+  function toolError(result) {
+    const text = String((((result && result.content) || []).find(item => item && item.type === "text") || {}).text || "");
+    let body = {};
+    try { body = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch { /* Not Gluons' error format. */ }
+    const error = new Error(body.message || "Gluons couldn't do that step. Try again.");
+    error.code = body.code || ""; return error;
+  }
+  async function callTool(name, args) {
+    const result = can("callTool") ? await host.callTool(name, args) : await rpc("tools/call", { name, arguments: args });
+    if (result && result.isError) throw toolError(result);
+    if (!result || !result.structuredContent) throw new Error("Gluons sent an empty answer. Try again.");
+    return result.structuredContent;
+  }
+  async function say(text) {
+    if (can("sendFollowUpMessage")) return host.sendFollowUpMessage({ prompt: text });
+    const result = await rpc("ui/message", { role: "user", content: { type: "text", text } });
+    if (result && result.isError) throw new Error("Your assistant didn't take the message. Type it in the chat instead.");
+  }
+  async function open(url) {
+    if (can("openExternal")) return host.openExternal({ href: url });
+    const result = await rpc("ui/open-link", { url });
+    if (result && result.isError) throw new Error("Your assistant didn't open the link.");
+  }
+  /* Keep the owner's place in the card, and tell the assistant about it so it doesn't ask again. */
+  function remember(place, note) {
+    saved = { v: 1, ...place };
+    try {
+      if (can("setWidgetState")) Promise.resolve(host.setWidgetState({ modelContent: note, privateContent: saved })).catch(() => {});
+      else rpc("ui/update-model-context", { content: [{ type: "text", text: note }] }).catch(() => {});
+    } catch { /* The host keeps no state. The card still reads the saved plan. */ }
+  }
+  function place(state) {
+    const at = state && (state.privateContent || state);
+    return at && at.v === 1 ? at : null;
+  }
+  const where = data => `The owner is answering inside the Gluons card. Discovery ${data.discovery_session_id} is at version ${data.version}, status ${data.status}` +
+    (data.question ? `, waiting on ${data.question.id}` : "") + ". Read get_business_discovery_state before asking or building anything.";
+
+  /* ---- Drawing ---- */
+  const el = (tag, attrs = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (key === "class") node.className = value; else if (key.startsWith("on")) node.addEventListener(key.slice(2), value); else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
+    }
+    for (const child of children.flat()) if (child != null && child !== false) node.append(child.nodeType ? child : document.createTextNode(String(child)));
+    return node;
+  };
+  const show = (...nodes) => {
+    root.replaceChildren(el("div", { class: "card" }, el("div", { class: "head" }, el("span", { class: "mark" }, "g"), el("b", {}, "Gluons"), el("span", { class: "tag" }, "plugin")), ...nodes));
+    if (epoch) { const title = root.querySelector("h2"); if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); } }
+  };
+  const fail = error => {
+    root.querySelectorAll(".err").forEach(node => node.remove());
+    root.firstChild.append(el("p", { class: "err", role: "alert" }, error.message || String(error)));
+  };
+  const note = text => root.firstChild.querySelector(".head").after(el("p", { class: "note", role: "status" }, text));
+  const ticks = lines => el("ul", { class: "ticks" }, lines.map(line => el("li", {}, el("span", { class: "tick", "aria-hidden": "true" }, "✓"), el("span", {}, line))));
+
+  /* One owner action at a time. A plan that moved on elsewhere is read again instead of showing an error. */
+  async function act(work, { undo, discovery } = {}) {
+    const mine = ++epoch;
+    try { const next = await work(); if (mine === epoch && next) render(next); }
+    catch (error) {
+      if (mine !== epoch) return;
+      if (discovery && ["CONFLICT_VERSION", "QUESTION_OUT_OF_ORDER", "CONFLICT"].includes(error.code)) {
+        try { render(await callTool("get_business_discovery_state", { discovery_session_id: discovery })); note("Your plan had already moved on. This is the latest step."); return; } catch { /* Show the first error. */ }
+      }
+      if (undo) undo(); fail(error);
+    }
+  }
+
+  function options(choices, { picked = [], locked = false, onPick } = {}) {
+    const rows = choices.some(choice => choice.description);
+    const box = el("div", { class: rows ? "opts" : "chips", role: "group" });
+    const buttons = choices.map(choice => el("button", { class: rows ? "opt" : "chip", type: "button", onclick: () => onPick && onPick(choice.id) },
+      rows ? [el("b", {}, choice.label), choice.description && el("span", {}, choice.description)] : choice.label));
+    const mark = (ids, lock) => buttons.forEach((button, index) => {
+      const on = ids.includes(choices[index].id);
+      button.classList.toggle("on", on); button.classList.toggle("dim", lock && !on);
+      button.setAttribute("aria-pressed", String(on)); button.disabled = lock;
+    });
+    box.append(...buttons); mark(picked, locked);
+    return { box, mark };
+  }
+  const listed = q => q.input_type === "boolean" ? [{ id: "true", label: "Yes" }, { id: "false", label: "No" }] : (q.choices || []);
+  const infos = data => (data.callouts || []).map(item => el("p", { class: "note" }, el("b", {}, item.title), " ", item.message));
+  const progress = data => {
+    const at = data.progress; if (!at || !at.remaining_estimate) return null;
+    const done = at.stage_answered_count || 0;
+    return el("p", { class: "step" }, `Question ${done + 1} of about ${done + at.remaining_estimate}`);
+  };
+  /* The last answer the owner gave, which they can change. Answers that came with the business type can't be. */
+  const previous = data => { const last = (data.answers || []).at(-1); return last && !last.prefilled ? last : null; };
+  const back = data => previous(data) && el("button", { class: "quiet", type: "button", onclick: event => { event.target.disabled = true;
+    act(() => callTool("revise_business_discovery_answer", { discovery_session_id: data.discovery_session_id, question_id: previous(data).question_id, expected_version: data.version }),
+      { undo: () => { event.target.disabled = false; }, discovery: data.discovery_session_id }); } }, "Change my last answer");
+
+  const submit = (data, answer, extra, undo) => act(() => callTool("answer_business_discovery", {
+    discovery_session_id: data.discovery_session_id, question_id: data.question.id, answer, expected_version: data.version, ...extra }),
+    { undo, discovery: data.discovery_session_id });
+
+  function question(data) {
+    const q = data.question; const choices = listed(q);
+    const top = [...infos(data), progress(data), el("h2", {}, q.prompt), q.help && el("p", { class: "help" }, q.help)];
+    if (q.input_type === "multi_choice") {
+      const min = q.min_selected || 1; const max = q.max_selected || choices.length; let picked = [];
+      const button = el("button", { class: "primary", type: "button", disabled: true, onclick: () => { button.disabled = true; list.mark(picked, true); submit(data, picked, {}, sync); } }, "Continue");
+      const sync = () => { list.mark(picked, false); button.disabled = picked.length < min; };
+      const list = options(choices, { onPick: id => {
+        if (picked.includes(id)) picked = picked.filter(item => item !== id); else if (picked.length < max) picked = [...picked, id];
+        sync(); } });
+      return show(...top, list.box, el("div", { class: "field" }, button), back(data));
+    }
+    if (choices.length) {
+      const list = options(choices, { onPick: id => { list.mark([id], true); submit(data, q.input_type === "boolean" ? id === "true" : id, {}, () => list.mark([], false)); } });
+      return show(...top, list.box, back(data));
+    }
+    const number = q.input_type === "number";
+    const input = el("input", { "aria-label": q.prompt, value: q.suggested_value || "", type: number ? "number" : "text", inputmode: number ? (q.integer === false ? "decimal" : "numeric") : false,
+      min: q.min, max: q.max, step: number ? (q.integer === false ? "any" : "1") : false, maxlength: q.max_length, autocapitalize: q.format === "country_code" ? "characters" : false });
+    const button = el("button", { class: "primary", type: "submit" }, "Answer");
+    show(...top, el("form", { class: "row", novalidate: true, onsubmit: event => { event.preventDefault(); const text = input.value.trim(); if (!text) return;
+      button.disabled = true; submit(data, number ? Number(text) : text, {}, () => { button.disabled = false; }); } }, input, button),
+    number && q.unit && el("p", { class: "help after" }, `In ${q.unit}.`), back(data));
+  }
+
+  function acknowledgement(data) {
+    const ids = data.pending_acknowledgement || [];
+    const accept = el("button", { class: "primary", type: "button", onclick: () => { lock(true); submit(data, data.pending_answer, { acknowledge: ids }, () => lock(false)); } }, "I understand, keep my answer");
+    const change = el("button", { class: "second", type: "button", onclick: () => { epoch += 1; question({ ...data, callouts: [] }); } }, "Pick a different answer");
+    const lock = on => { accept.disabled = change.disabled = on; };
+    show(...(data.callouts || []).filter(item => ids.includes(item.id)).map(item => el("div", {}, el("h2", {}, item.title), el("p", { class: "muted" }, item.message))), accept, change);
+    root.firstChild.classList.add("warn");
+  }
+
+  /* A question that was answered somewhere else: show the answer, and offer the current step. */
+  function answered(first, now) {
+    const q = first.question; const given = (now.answers || []).find(item => item.question_id === q.id);
+    if (!given) return render(now);
+    const ids = [].concat(given.value).map(String); const choices = listed(q);
+    show(el("h2", {}, q.prompt), choices.length ? options(choices, { picked: ids, locked: true }).box : el("p", { class: "muted" }, ids.join(", ")),
+      ["in_progress", "ready_to_materialize"].includes(now.status) && el("button", { class: "second", type: "button", onclick: () => { epoch += 1; render(now); } }, "Continue your plan"));
+  }
+
+  function ready(data) {
+    const button = el("button", { class: "primary", type: "button", onclick: () => { button.disabled = true;
+      act(() => callTool("get_owner_fit_questions", { archetype_id: data.archetype_id }), { undo: () => { button.disabled = false; } }); } }, "Continue");
+    show(...infos(data), el("h2", {}, "Your answers are saved"), el("p", { class: "muted" }, "Next, four quick questions about you, so Gluons knows which decisions to take on."), button, back(data));
+  }
+
+  function fitQuestions(data) {
+    const answers = { ...((saved && saved.archetype_id === data.archetype_id && saved.fit) || {}) };
+    const keep = () => remember({ ...saved, archetype_id: data.archetype_id, fit: answers }, `The owner is answering the owner-fit questions for ${data.archetype_id} inside the Gluons card.`);
+    const button = el("button", { class: "primary", type: "button", onclick: () => { button.disabled = true;
+      act(() => callTool("assess_owner_fit", { archetype_id: data.archetype_id, ...answers }), { undo: sync }); } }, "See how we split the work");
+    const sync = () => { button.disabled = data.questions.some(q => !answers[q.id]); };
+    show(el("h2", {}, "A bit about you"), ...data.questions.map(q => {
+      const list = options(q.choices, { picked: answers[q.id] ? [answers[q.id]] : [], onPick: id => { epoch += 1; answers[q.id] = id; list.mark([id], false); sync(); keep(); } });
+      return el("div", { class: "field" }, el("span", { class: "label" }, q.prompt), list.box);
+    }), el("div", { class: "field" }, button));
+    sync();
+  }
+
+  function split(data) {
+    const agreed = !!(saved && saved.agreed);
+    remember({ ...saved, archetype_id: data.archetype_id, fit: data.answers, agreed },
+      `The owner sees the work split for ${data.archetype_id} in the Gluons card. ` + (agreed ? "They agreed to it." : "They have not agreed to it yet."));
+    const column = (kind, title, items) => items.length > 0 && el("div", { class: `col ${kind}` }, el("strong", {}, title), items.map(item => el("span", {}, item.title)));
+    const button = el("button", { class: agreed ? "primary done" : "primary", type: "button", disabled: agreed, onclick: async () => {
+      const mine = ++epoch; button.disabled = true;
+      try { await say("Sounds good. Build it."); button.textContent = "✓ Agreed"; button.classList.add("done");
+        remember({ ...saved, agreed: true }, `The owner agreed to the work split for ${data.archetype_id} in the Gluons card.`); }
+      catch (error) { if (mine === epoch) { button.disabled = false; fail(error); } } } }, agreed ? "✓ Agreed" : "Sounds good");
+    const change = el("button", { class: "quiet", type: "button", onclick: () => { change.disabled = true;
+      act(() => callTool("get_owner_fit_questions", { archetype_id: data.archetype_id }), { undo: () => { change.disabled = false; } }); } }, "Change my answers");
+    show(ticks([data.summary, ...(data.guardrails || []).slice(0, 1)]), el("h2", { class: "gap" }, "Here’s how we split the work"),
+      el("div", { class: "split" }, column("glu", "Gluons handles", data.split.gluons), column("you", "You decide", data.split.you_decide), column("do", "You do", data.split.you_do)),
+      button, !agreed && change);
+  }
+
+  function built(data) {
+    const links = data.owner_web_setup_urls || {}; const paused = (data.automations || []).length;
+    const button = links.blueprint && el("button", { class: "primary", type: "button", onclick: () => open(new URL("/live", links.blueprint).href).catch(fail) }, "Open Gluons");
+    show(el("h2", {}, "Your plan is set up"), ticks([`Launch plan with ${(data.checklist || []).length} steps over 30 days`,
+      `${paused} ${paused === 1 ? "automation" : "automations"}, paused until you approve`, "Practice run ready. It changes nothing outside Gluons."]), button || null);
+  }
+
+  function expired(data) {
+    const button = el("button", { class: "primary", type: "button", onclick: () => { button.disabled = true;
+      act(() => callTool("start_business_discovery", { idempotency_key: `card-again-${data.discovery_session_id}`, ...(data.archetype_id ? { archetype_id: data.archetype_id } : {}) }), { undo: () => { button.disabled = false; } }); } }, "Start again");
+    show(el("h2", {}, "This plan expired"), el("p", { class: "muted" }, "Unfinished plans are kept for 30 days."), button);
+  }
+
+  function render(data) {
+    if (!data || typeof data !== "object") return;
+    if ("discovery" in data && !data.discovery_session_id) {
+      if (!data.discovery) return show(el("h2", {}, "No plan in progress"), el("p", { class: "muted" }, "Tell your assistant what you want to build."));
+      data = data.discovery;
+    }
+    if (data.split && data.split.gluons) return split(data);
+    if (Array.isArray(data.questions) && data.archetype_id) return fitQuestions(data);
+    if (data.launch_plan_id && Array.isArray(data.automations)) return built(data);
+    if (!data.discovery_session_id) return show(el("p", { class: "muted" }, "Gluons sent something this card can't show. Your assistant has the details."));
+    if (epoch) remember({ discovery_session_id: data.discovery_session_id, version: data.version }, where(data));
+    if (data.status === "acknowledgement_required") return acknowledgement(data);
+    if (data.status === "in_progress" && data.question) return question(data);
+    if (data.status === "ready_to_materialize") return ready(data);
+    if (data.status === "materialized") return show(el("h2", {}, "This plan is already built"), el("p", { class: "muted" }, "Open it from Live in Gluons."));
+    if (data.status === "expired") return expired(data);
+  }
+
+  /* A result from the host. Hosts draw a card again when a chat is reopened, so the saved plan decides what to show. */
+  async function receive(data, state) {
+    if (!data || typeof data !== "object") return;
+    const key = JSON.stringify(data); if (key === seen) return; seen = key;
+    saved = place(state) || saved;
+    render(data);
+    const mine = epoch; const first = data.discovery || data;
+    try {
+      if (saved && saved.fit && saved.archetype_id && first.discovery_session_id) {
+        const complete = Object.keys(saved.fit).length === 4;
+        const next = complete ? await callTool("assess_owner_fit", { archetype_id: saved.archetype_id, ...saved.fit }) : await callTool("get_owner_fit_questions", { archetype_id: saved.archetype_id });
+        const now = await callTool("get_business_discovery_state", { discovery_session_id: first.discovery_session_id });
+        if (mine === epoch) render(now.status === "ready_to_materialize" ? next : now);
+        return;
+      }
+      if (!first.discovery_session_id || !first.version) return;
+      const now = await callTool("get_business_discovery_state", { discovery_session_id: first.discovery_session_id });
+      if (mine !== epoch || (now.version === first.version && now.status !== "expired")) return;
+      if (saved && saved.discovery_session_id === first.discovery_session_id || !first.question) render(now); else answered(first, now);
+    } catch { /* The first result stays on screen, and the next tap reads the plan again. */ }
+  }
+
+  const theme = value => { if (value === "light" || value === "dark") document.documentElement.style.colorScheme = value; };
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+    if (message.id != null && !message.method && pending.has(message.id)) {
+      const waiter = pending.get(message.id); pending.delete(message.id);
+      return message.error ? waiter.reject(new Error(message.error.message || "Your assistant refused that step.")) : waiter.resolve(message.result);
+    }
+    const params = message.params || {};
+    if (message.method === "ui/notifications/tool-result") { if (params.isError) { show(); fail(toolError(params)); } else receive(params.structuredContent); }
+    if (message.method === "ui/notifications/host-context-changed") theme(params.theme);
+    if (message.method === "ui/resource-teardown" && message.id != null) post({ jsonrpc: "2.0", id: message.id, result: {} });
+  });
+  const globals = () => { if (!host) return; theme(host.theme); if (host.toolOutput) receive(host.toolOutput, host.widgetState); };
+  window.addEventListener("openai:set_globals", globals);
+
+  let height = 0;
+  new ResizeObserver(() => {
+    const now = Math.ceil(root.getBoundingClientRect().height); if (!now || now === height) return; height = now;
+    if (can("notifyIntrinsicHeight")) host.notifyIntrinsicHeight(now);
+    notify("ui/notifications/size-changed", { width: Math.ceil(root.getBoundingClientRect().width), height: now });
+  }).observe(root);
+
+  globals();
+  rpc("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "Gluons", version: "1.1.0" }, appCapabilities: {} })
+    .then(result => { theme(result && result.hostContext && result.hostContext.theme); notify("ui/notifications/initialized", {}); }).catch(() => {});
+})();
+</script>
+</body>
+</html>

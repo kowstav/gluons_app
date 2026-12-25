@@ -19,12 +19,15 @@ from gluons.db.session import public_tx, system_tx
 # name: (requests, window in seconds)
 LIMITS: dict[str, tuple[int, int]] = {
     "login": (20, 60),
+    "demo_sign_in": (30, 600),
     "email_code_request": (12, 900),
     "email_code_destination": (4, 900),
     "email_code_verify": (30, 60),
     "passkey_sign_in_options": (20, 60),
     "passkey_sign_in_verify": (30, 60),
     "mfa": (30, 60),
+    "google_sign_in_start": (20, 60),
+    "google_sign_in_callback": (30, 60),
     "register": (10, 3600),
     "password_reset": (10, 3600),
     "verify_email": (30, 3600),

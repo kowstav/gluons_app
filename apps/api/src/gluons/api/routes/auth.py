@@ -2,14 +2,27 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 
-from gluons import email_sign_in, identity, passkey_sign_in, passkeys
+from gluons import (
+    account,
+    email_sign_in,
+    external_identity_intents,
+    external_identity_links,
+    google_identity,
+    identity,
+    passkey_sign_in,
+    passkeys,
+    second_factor,
+)
 from gluons.api.deps import SessionDep, session_token
 from gluons.config import get_settings
-from gluons.core import GluonsError, new_secret_token
+from gluons.connections import google_return
+from gluons.core import GluonsError, new_secret_token, not_found
 from gluons.ratelimit import client_address, limited
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
@@ -32,6 +45,16 @@ class LoginBody(BaseModel):
 
 class MfaBody(BaseModel):
     code: str = Field(min_length=6, max_length=32)
+
+
+class ChangeMfaBody(BaseModel):
+    """A code from the current authenticator, or none right after signing in with a passkey."""
+
+    code: str | None = Field(default=None, min_length=6, max_length=32)
+
+
+class ReplaceMfaBody(MfaBody):
+    ticket: str = Field(min_length=20, max_length=4000)
 
 
 class EmailCodeRequestBody(BaseModel):
@@ -144,11 +167,15 @@ def verify_passkey_sign_in(body: passkeys.Proof, request: Request, response: Res
     return {"status": "mfa_required" if issued.mfa_required else "signed_in", "csrf_token": issued.csrf_token}
 
 
+def _forget_browser(response: Response) -> None:
+    response.delete_cookie(get_settings().session_cookie_name, path="/")
+    response.delete_cookie("gluons_csrf", path="/")
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response, view: SessionDep) -> dict[str, str]:
     identity.logout(session_token(request) or "")
-    response.delete_cookie(get_settings().session_cookie_name, path="/")
-    response.delete_cookie("gluons_csrf", path="/")
+    _forget_browser(response)
     return {"status": "signed_out"}
 
 
@@ -182,12 +209,64 @@ def password_reset_confirm(body: ResetConfirmBody, _: None = limited("password_r
 
 @router.post("/mfa/enroll")
 def mfa_enroll(view: SessionDep) -> dict[str, str]:
-    return identity.begin_mfa_enrollment(view.user_id)
+    return identity.begin_mfa_enrollment(view.user_id, session_id=view.session_id)
 
 
 @router.post("/mfa/confirm")
 def mfa_confirm(body: MfaBody, view: SessionDep) -> dict[str, list[str]]:
-    return {"recovery_codes": identity.confirm_mfa_enrollment(view.user_id, body.code, session_id=view.session_id)}
+    codes = identity.confirm_mfa_enrollment(view.user_id, body.code, session_id=view.session_id)
+    second_factor.tell_turned_on(view.email)
+    return {"recovery_codes": codes}
+
+
+@router.get("/mfa")
+def mfa_status(view: SessionDep, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    return second_factor.status(view)
+
+
+@router.post("/mfa/recovery-codes")
+def mfa_recovery_codes(body: MfaBody, view: SessionDep, _: None = limited("mfa")) -> dict[str, list[str]]:
+    return {"recovery_codes": second_factor.renew_recovery_codes(view, body.code)}
+
+
+@router.post("/mfa/turn-off")
+def mfa_turn_off(body: ChangeMfaBody, view: SessionDep, _: None = limited("mfa")) -> dict[str, bool]:
+    second_factor.turn_off(view, body.code)
+    return {"enabled": False}
+
+
+@router.post("/mfa/replace")
+def mfa_replace(body: ChangeMfaBody, view: SessionDep, response: Response, _: None = limited("mfa")) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
+    return second_factor.begin_replacement(view, body.code)
+
+
+@router.post("/mfa/replace/confirm")
+def mfa_replace_confirm(body: ReplaceMfaBody, view: SessionDep, _: None = limited("mfa")) -> dict[str, list[str]]:
+    return {"recovery_codes": second_factor.confirm_replacement(view, body.ticket, body.code)}
+
+
+@router.post("/mfa/recovery", status_code=202)
+def mfa_recovery(view: SessionDep, _: None = limited("mfa")) -> dict[str, Any]:
+    return second_factor.request_recovery(view)
+
+
+@router.post("/mfa/recovery/finish")
+def mfa_recovery_finish(view: SessionDep, _: None = limited("mfa")) -> dict[str, bool]:
+    second_factor.finish_recovery(view)
+    return {"enabled": False}
+
+
+@router.delete("/mfa/recovery")
+def mfa_recovery_stop_own(view: SessionDep) -> dict[str, str]:
+    second_factor.stop_own_recovery(view)
+    return {"status": "stopped"}
+
+
+@router.post("/mfa/recovery/stop")
+def mfa_recovery_stop(body: TokenBody, _: None = limited("verify_email")) -> dict[str, str]:
+    return {"status": "stopped" if second_factor.stop_recovery(body.token) else "already_closed"}
 
 
 @router.get("/sessions")
@@ -199,3 +278,149 @@ def sessions(view: SessionDep) -> dict[str, Any]:
 def revoke_session(session_id: str, view: SessionDep) -> dict[str, str]:
     identity.revoke_session(view.user_id, session_id)
     return {"status": "revoked"}
+
+
+# --- The person's own account (ADR-074) ------------------------------------------------------------
+
+class CloseAccountBody(BaseModel):
+    confirm_email: str = Field(min_length=3, max_length=320)
+
+
+@router.get("/account")
+def account_status(view: SessionDep) -> dict[str, Any]:
+    return account.status(view)
+
+
+@router.post("/account/export")
+def account_export(view: SessionDep) -> JSONResponse:
+    return JSONResponse(account.export(view), headers={"Cache-Control": "no-store",
+                                                       "Content-Disposition": 'attachment; filename="gluons-account.json"'})
+
+
+@router.post("/account/close")
+def account_close(body: CloseAccountBody, response: Response, view: SessionDep) -> dict[str, Any]:
+    result = account.close(view, confirm_email=body.confirm_email)
+    _forget_browser(response)
+    return result
+
+
+# --- Google sign-in: identity only, off by default (ADR-073) ---------------------------------------
+
+GOOGLE_COOKIE = "gluons_google_sign_in"
+GOOGLE_RETURN = b"gluons:google-sign-in-return:v1"
+
+
+def _google_client() -> google_identity.SignInClient:
+    client = google_identity.sign_in_client()
+    if client is None:
+        raise not_found("Google sign-in")
+    return client
+
+
+def _google_start(response: Response, purpose: str, session_cookie: str | None = None) -> dict[str, str]:
+    client = _google_client()
+    started = external_identity_intents.begin(purpose=purpose, client_id=client.client_id, redirect_uri=client.redirect_uri,
+                                              allow_loopback=client.allow_loopback, session_token=session_cookie)
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(GOOGLE_COOKIE, started.browser, max_age=int(external_identity_intents.INTENT_TTL.total_seconds()),
+                        httponly=True, samesite="lax", secure=get_settings().hosted, path="/")
+    return {"authorization_url": started.authorization_url}
+
+
+def _web(path: str, **query: str) -> RedirectResponse:
+    target = get_settings().public_web_url.rstrip("/") + path + "?" + urlencode(query)
+    return RedirectResponse(target, status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+@router.get("/google")
+def google_available() -> dict[str, bool]:
+    return {"available": google_identity.sign_in_client() is not None}
+
+
+@router.post("/google/start")
+def google_start(response: Response, _: None = limited("google_sign_in_start")) -> dict[str, str]:
+    return _google_start(response, "login")
+
+
+@router.get("/google/link")
+def google_link_status(view: SessionDep) -> dict[str, Any]:
+    return {"available": google_identity.sign_in_client() is not None, "link": external_identity_links.linked(view.user_id)}
+
+
+@router.post("/google/link")
+def google_link(request: Request, response: Response, view: SessionDep,
+                _: None = limited("google_sign_in_start")) -> dict[str, str]:
+    return _google_start(response, "link", session_token(request))
+
+
+@router.delete("/google/link")
+def google_unlink(request: Request, view: SessionDep) -> dict[str, None]:
+    # Works with the feature off, so nobody is left holding a link they cannot remove.
+    external_identity_links.unlink(session_token=session_token(request) or "")
+    second_factor.tell(view.email, "Google sign-in was removed from Gluons",
+                       "Your Google account can no longer sign in to your Gluons account. If this was not you, sign in "
+                       "with an email code and end your other sessions.")
+    return {"link": None}
+
+
+@router.get("/google/callback")
+def google_callback(request: Request, state: str = Query(min_length=20, max_length=300),
+                    code: str | None = Query(default=None, max_length=4096), error: str | None = Query(default=None, max_length=200),
+                    _: None = limited("google_sign_in_callback")) -> RedirectResponse:
+    if google_identity.sign_in_client() is not None and google_return.browser_proxy_enabled():
+        # The browser's cookies belong to the web address, so carry the answer there first.
+        try:
+            ticket = google_return.seal(state, code, error, purpose=GOOGLE_RETURN)
+        except GluonsError as exc:
+            return _web("/login", google_error=exc.code)
+        return _web("/api/v1/auth/google/browser-return", ticket=ticket)
+    return _google_finish(request, state, code, error)
+
+
+@router.get("/google/browser-return")
+def google_browser_return(request: Request, ticket: str = Query(min_length=1, max_length=12500),
+                          _: None = limited("google_sign_in_callback")) -> RedirectResponse:
+    if not google_return.browser_proxy_enabled():
+        raise not_found("Google sign-in return")
+    try:
+        state, code, error = google_return.unseal(ticket, purpose=GOOGLE_RETURN)
+    except GluonsError as exc:
+        return _web("/login", google_error=exc.code)
+    return _google_finish(request, state, code, error)
+
+
+def _signed_in(cookie: str | None) -> bool:
+    try:
+        return cookie is not None and not identity.resolve_session(cookie).mfa_pending
+    except GluonsError:
+        return False
+
+
+def _google_finish(request: Request, state: str, code: str | None, error: str | None) -> RedirectResponse:
+    cookie = session_token(request)
+    page = "/security" if _signed_in(cookie) else "/login"
+    try:
+        client = _google_client()
+        intent = external_identity_intents.consume(state=state, browser=request.cookies.get(GOOGLE_COOKIE, ""), session_token=cookie)
+        page = "/security" if intent.purpose == "link" else "/login"
+        if error or not code:
+            raise GluonsError("GOOGLE_DECLINED", "You stopped at Google. Nothing changed.", status=400)
+        token = google_identity.exchange_code(client_id=client.client_id, client_secret=client.client_secret, code=code,
+                                              redirect_uri=client.redirect_uri, verifier=intent.verifier,
+                                              allow_loopback=client.allow_loopback)
+        verified = google_identity.verify_id_token(token, client_id=client.client_id, nonce_hash=intent.nonce_hash)
+        if intent.purpose == "link":
+            external_identity_links.link(intent, verified, session_token=cookie or "")
+            view = identity.resolve_session(cookie or "")
+            second_factor.tell(view.email, "Google sign-in was added to Gluons",
+                               f"The Google account {verified.email} can now sign in to your Gluons account. If this was "
+                               "not you, sign in with an email code, remove it under Account security and end your other sessions.")
+            done = _web(page, google="linked")
+        else:
+            issued = external_identity_links.sign_in(verified, ip=client_address(request), user_agent=request.headers.get("user-agent"))
+            done = _web("/", google="signed_in")
+            _set_cookies(done, issued)
+    except GluonsError as exc:
+        done = _web(page, google_error=exc.code)
+    done.delete_cookie(GOOGLE_COOKIE, path="/", secure=get_settings().hosted, httponly=True)
+    return done

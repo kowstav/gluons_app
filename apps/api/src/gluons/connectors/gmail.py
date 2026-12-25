@@ -21,6 +21,7 @@ from gluons.actions import (
     register_action,
     register_connector,
 )
+from gluons.contact_rules import assert_may_contact
 from gluons.core import sha256_hex
 from gluons.net import GuardedClient
 
@@ -80,6 +81,7 @@ class GmailSendConnector:
         sender = ctx.metadata.get("account_email", "")
         if not sender:
             raise ProviderError("auth", "Reconnect and verify the Gmail sender identity.")
+        assert_may_contact(ctx.tenant_id, str(payload.to))
         raw = base64.urlsafe_b64encode(_content(payload, idempotency_key, sender)).decode()
         body = {"raw": raw}
         if payload.thread_id:
@@ -94,7 +96,8 @@ class GmailSendConnector:
         result = self._request(ctx, "GET", BASE, params={"q": f"in:sent rfc822msgid:{_message_id(idempotency_key)}", "maxResults": 2})
         matches = result.get("messages", [])
         if len(matches) != 1:
-            raise ProviderError("ambiguous", "Sent-mail lookup is inconclusive. A person must reconcile before any resend.")
+            raise ProviderError("ambiguous", "Sent-mail lookup is inconclusive. A person must reconcile before any resend.",
+                                looked_and_absent=not matches)
         return ProviderResult(matches[0]["id"], receipt={"recovered_by_lookup": True, "message_id": _message_id(idempotency_key)})
 
     def verify(self, ctx: ConnectorContext, payload: SendEmail, result: ProviderResult) -> Readback:

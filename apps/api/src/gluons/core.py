@@ -90,8 +90,8 @@ def auth_required(message: str = "Sign in to Gluons to continue.") -> GluonsErro
     return GluonsError("AUTH_REQUIRED", message, status=401)
 
 
-def forbidden(message: str = "You do not have permission to do that.") -> GluonsError:
-    return GluonsError("FORBIDDEN", message, status=403)
+def forbidden(message: str = "You do not have permission to do that.", *, details: dict[str, Any] | None = None) -> GluonsError:
+    return GluonsError("FORBIDDEN", message, status=403, details=details)
 
 
 def not_found(what: str = "Resource") -> GluonsError:

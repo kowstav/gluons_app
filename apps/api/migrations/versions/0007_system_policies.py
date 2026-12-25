@@ -10,7 +10,7 @@ Revises: 0006_models
 from alembic import op
 from sqlalchemy import text
 
-from gluons.db.models import TENANT_TABLES
+from gluons.db.models import INITIAL_TENANT_TABLES as TENANT_TABLES
 
 revision = "0007_system_policies"
 down_revision = "0006_models"

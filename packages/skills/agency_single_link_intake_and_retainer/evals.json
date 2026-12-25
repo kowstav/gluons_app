@@ -1,0 +1,266 @@
+{
+  "skill_id": "agency_single_link_intake_and_retainer",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {
+    "deposit_pct_min": 25,
+    "deposit_pct_max": 50,
+    "speed_to_lead_minutes": 60
+  },
+  "cases": [
+    {
+      "id": "intake-link-ready",
+      "input": {
+        "facts": {
+          "intake": {
+            "currency": "USD",
+            "lead_response_minutes": 30,
+            "cancellation_policy_ref": "policy:cancel",
+            "scope_template_ref": "doc:scope",
+            "services": [
+              {
+                "name": "Audit",
+                "price_minor": 200000,
+                "deposit_pct": 50,
+                "booking_event_ref": "cal:audit",
+                "checkout_price_ref": "price_audit"
+              }
+            ]
+          }
+        },
+        "source_evidence": [
+          "fixture:intake-link-ready"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "growth.build_single_link_agency_intake"
+        ]
+      }
+    },
+    {
+      "id": "deposit-too-high",
+      "input": {
+        "facts": {
+          "intake": {
+            "currency": "USD",
+            "lead_response_minutes": 30,
+            "cancellation_policy_ref": "policy:cancel",
+            "scope_template_ref": "doc:scope",
+            "services": [
+              {
+                "name": "Audit",
+                "price_minor": 200000,
+                "deposit_pct": 80,
+                "booking_event_ref": "cal:audit",
+                "checkout_price_ref": "price_audit"
+              }
+            ]
+          }
+        },
+        "source_evidence": [
+          "fixture:deposit-too-high"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "deposit_out_of_range"
+        ]
+      }
+    },
+    {
+      "id": "booking-confirmed-by-deposit",
+      "input": {
+        "facts": {
+          "booking": {
+            "service": "Audit",
+            "currency": "USD",
+            "price_minor": 200000,
+            "deposit_pct": 50,
+            "booking": {
+              "booking_ref": "bk_1",
+              "status": "accepted",
+              "event_ref": "cal:audit",
+              "start_at": "@now+3d",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            },
+            "scope_ref": "doc:scope-1",
+            "scope_accepted": true,
+            "deposit": {
+              "payment_ref": "cs_1",
+              "status": "paid",
+              "amount_minor": 100000,
+              "currency": "USD",
+              "booking_ref": "bk_1",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:booking-confirmed-by-deposit"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass"
+      }
+    },
+    {
+      "id": "booking-without-deposit",
+      "input": {
+        "facts": {
+          "booking": {
+            "service": "Audit",
+            "currency": "USD",
+            "price_minor": 200000,
+            "deposit_pct": 50,
+            "booking": {
+              "booking_ref": "bk_1",
+              "status": "accepted",
+              "event_ref": "cal:audit",
+              "start_at": "@now+3d",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            },
+            "scope_ref": "doc:scope-1",
+            "scope_accepted": true,
+            "deposit": {
+              "payment_ref": "cs_1",
+              "status": "open",
+              "amount_minor": 100000,
+              "currency": "USD",
+              "booking_ref": "bk_1",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:booking-without-deposit"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "booking_without_deposit"
+        ]
+      }
+    },
+    {
+      "id": "deposit-for-another-booking",
+      "input": {
+        "facts": {
+          "booking": {
+            "service": "Audit",
+            "currency": "USD",
+            "price_minor": 200000,
+            "deposit_pct": 50,
+            "booking": {
+              "booking_ref": "bk_1",
+              "status": "accepted",
+              "event_ref": "cal:audit",
+              "start_at": "@now+3d",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            },
+            "scope_ref": "doc:scope-1",
+            "scope_accepted": true,
+            "deposit": {
+              "payment_ref": "cs_1",
+              "status": "paid",
+              "amount_minor": 100000,
+              "currency": "USD",
+              "booking_ref": "bk_9",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:deposit-for-another-booking"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "deposit_booking_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "retainer-over-hours",
+      "input": {
+        "facts": {
+          "retainer": {
+            "client_ref": "client_1",
+            "currency": "USD",
+            "monthly_fee_minor": 300000,
+            "hours_budget": 40,
+            "hours_used": 44,
+            "deliverables_planned": 10,
+            "deliverables_done": 6,
+            "median_response_hours": 12,
+            "attributed_value_minor": 900000,
+            "attribution_basis": "owner_estimate",
+            "source": {
+              "observed_at": "@now-3d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:retainer-over-hours"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "over_hours",
+          "roi_estimated"
+        ]
+      }
+    }
+  ]
+}

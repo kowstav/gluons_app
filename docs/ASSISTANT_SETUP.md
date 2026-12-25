@@ -11,19 +11,76 @@ Both must be HTTPS in staging/production. Keep development and production OAuth
 clients separate. Discovery is at `/.well-known/oauth-authorization-server` and
 `/.well-known/oauth-protected-resource/mcp` on the API origin.
 
-For Claude, open **Customize → Connectors**, add a custom connector and enter the
-HTTPS `/mcp` URL. Complete Gluons sign-in, choose the business and explicitly
-approve the requested scopes. Workspace administrators may restrict custom
-connectors. Follow [Claude's current setup instructions](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities).
+## Add Gluons to an assistant
 
-To test Gluons in a supported ChatGPT workspace, open **Plugins**, select **+ → Add
-custom MCP server**, and enter the HTTPS `/mcp` URL with OAuth authentication.
-Complete the Gluons consent screen, then select the plugin in a ChatGPT conversation.
-Workspace permissions determine who can add it and what actions need confirmation.
-See [ChatGPT's custom MCP setup guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+Every assistant connects to the same address: the API origin followed by `/mcp`, for
+example `https://<staging-api-host>/mcp`. Sign-in is OAuth with dynamic client
+registration, so no keys are pasted anywhere. Keep using the address and OAuth client you
+already connected; new tools appear after a refresh and nothing needs reinstalling.
 
-Start the workflow in the assistant conversation after connecting. For example,
-ask Gluons to help start an online business and save the answers as a draft. The
+**ChatGPT.** Open **Plugins**, select **+ → Add custom MCP server**, enter a name and the
+HTTPS `/mcp` address, choose OAuth, accept the risk notice and create the plugin. In a
+conversation, type `@` and pick Gluons. Business and Enterprise/Edu workspaces get full
+read and write tools; OpenAI documents Pro as read and fetch only. An installed plugin also
+shows up in ChatGPT on iPhone. After Gluons adds or renames tools, open the plugin from
+**Plugins** and refresh it, or remove it and add the same address again.
+[ChatGPT's custom MCP guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+
+**Claude.** Open **Customize → Connectors**, select **+ Add → Add custom connector**, enter
+the `/mcp` address, choose OAuth and select **Add**. All plans can add custom connectors
+(Free plans can add one). On Team and Enterprise an owner adds it under **Organization
+settings → Connectors** and members select **Connect**. A connector added on the web also
+works in Claude for iPhone. [Claude's connector guide](https://support.claude.com/en/articles/11175166)
+
+**Gemini.** On gemini.google.com, open **Settings → Connected Apps → Add a custom app**,
+enter the `/mcp` address and select **Next**. Gemini uses dynamic client registration, so
+the address is enough. Google currently limits custom apps to personal accounts of people
+18 or older in the US, in English. Once connected, the app is also available in the Gemini
+mobile app. [Gemini custom apps](https://support.google.com/gemini/answer/17209137)
+
+### Where it has been checked
+
+| Assistant | What was seen | When and where | Still to check |
+| --- | --- | --- | --- |
+| ChatGPT on the web | Connected, saved a setup draft, and continued it in a new chat | November 27, 2026, staging, by the owner | The in-chat card after its December changes |
+| ChatGPT on iPhone | Nothing yet | | Sign-in, the card, opening Gluons Web and coming back |
+| Claude | Nothing yet | | The same steps as ChatGPT |
+| Gemini | Nothing yet | | The same steps, for an account that Google allows custom apps on |
+| Official protocol client | Sign-in, reading open work, a refused write, and removal without touching the first assistant | December 25, 2026, on a local copy | The same against staging |
+
+Add a row only for something a person saw in that app, with the date and the app's version. The last row comes from
+`python scripts/second_assistant.py https://<staging-api-host>/mcp --label "staging, second client"`. It opens the owner's
+own consent page, asks for read access only, changes nothing, and prints a result without names or tokens.
+
+### In-chat cards
+
+The plan tools (`start_business_discovery`, `answer_business_discovery`,
+`get_business_discovery_state`, `get_owner_fit_questions`, `assess_owner_fit` and
+`materialize_business_blueprint`) render the Gluons card through the
+MCP Apps standard (`ui://gluons/card-v1.html`, `text/html;profile=mcp-app`). ChatGPT and
+Claude show it inline: question chips, the "you decide / Gluons handles" split and the
+finished plan with an **Open Gluons** button. Hosts without MCP Apps show the same results
+as text. The card loads nothing from other sites and runs every step through the same
+authorized tools. Its metadata lets it call those tools and open Gluons Web, and nothing
+else. When a chat is reopened, the card reads the saved plan again, so it shows the current
+step rather than the first one. After a change to the card or its metadata, refresh the
+plugin in ChatGPT, which keeps the old copy until then.
+
+The card is tested in a real browser against both host bridges with a recorded plan
+(`apps/web/tests/assistant-card.spec.ts`). That is local proof. Whether each assistant's own
+app behaves the same way is checked by hand on staging, with the app version and date.
+
+### Publishing in the ChatGPT app directory
+
+A custom plugin is private to the person or workspace that added it. A public listing in
+ChatGPT's app directory goes through OpenAI's app submission and review, which expects a
+production HTTPS endpoint rather than staging, published privacy terms, and tools and UI
+that meet OpenAI's app guidelines. Check the current requirements before submitting.
+[Apps SDK](https://developers.openai.com/apps-sdk)
+
+Start in the assistant conversation after connecting, in your own words, such as "build me an online t-shirt store" or
+"orders arrive in Gmail, put them in ERPNext". The assistant passes them to `start_here`, which names the business it
+works for, finds anything you left unfinished and returns the one next step. The
 assistant can ask the setup questions, save answers and continue the draft in chat.
 Gluons opens targeted owner pages for authorization and device verification when
 the flow requires them. The web workspace is available as an optional fallback.

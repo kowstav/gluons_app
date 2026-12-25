@@ -1,13 +1,15 @@
 """Approvals, audit, incidents, notifications and spending."""
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from gluons import approvals, audit, billing, tasks
+from gluons import approvals, audit, billing, recovery, tasks
+from gluons import orders as order_records
 from gluons.api.deps import PrincipalDep
 from gluons.core import not_found, utcnow
 from gluons.db.models import Approval, ApprovalDecision, AuditEvent, ChannelMessage, Incident, Order
@@ -16,15 +18,34 @@ from gluons.db.session import tenant_tx
 router = APIRouter(prefix="/v1", tags=["oversight"])
 
 
+class CorrectedLine(BaseModel):
+    item_text: str = Field(min_length=1, max_length=300)
+    quantity: int = Field(ge=1, le=1_000_000)
+    unit: str | None = Field(default=None, min_length=1, max_length=40)
+    raw: str | None = Field(default=None, max_length=1000)
+
+
+class ReviewAnswer(BaseModel):
+    """What a reviewer corrected. Skills may read other keys, so those pass through."""
+    model_config = ConfigDict(extra="allow")
+    lines: list[CorrectedLine] | None = Field(default=None, min_length=1, max_length=200)
+    delivery_date: date | None = None
+
+
 class Decide(BaseModel):
     decision: Literal["approve", "deny"]
     reason: str | None = Field(default=None, max_length=2000)
-    resolution: dict[str, Any] | None = None
+    resolution: ReviewAnswer | None = None
     expected_version: int | None = None
 
 
 class ResolveIncident(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
+
+
+class SettleAction(BaseModel):
+    """Why the person is sure. It goes into the audit trail."""
+    note: str = Field(min_length=3, max_length=1000)
 
 
 @router.get("/messages")
@@ -71,6 +92,14 @@ def get_approval(approval_id: str, principal: PrincipalDep) -> dict[str, Any]:
         return approvals.serialize(approval, include_decisions=list(decisions))
 
 
+@router.get("/approvals/{approval_id}/order")
+def order_under_review(approval_id: str, principal: PrincipalDep) -> dict[str, Any]:
+    """The customer's own words beside what was read, for the person who has to settle the difference."""
+    principal.require("approvals:decide")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        return order_records.under_review(session, approval_id)
+
+
 @router.post("/approvals/{approval_id}/decide")
 @router.post("/approvals/{approval_id}/decision")
 def decide(approval_id: str, body: Decide, principal: PrincipalDep) -> dict[str, Any]:
@@ -81,7 +110,7 @@ def decide(approval_id: str, body: Decide, principal: PrincipalDep) -> dict[str,
             approval_id,
             body.decision,
             reason=body.reason,
-            resolution=body.resolution,
+            resolution=body.resolution.model_dump(mode="json", exclude_none=True) if body.resolution else None,
             expected_version=body.expected_version,
         )
         return approvals.serialize(approval)
@@ -172,6 +201,31 @@ def resolve_incident(incident_id: str, body: ResolveIncident, principal: Princip
             data={"note": body.note},
         )
     return {"status": "resolved"}
+
+
+@router.post("/incidents/{incident_id}/retry")
+def retry_stopped_job(incident_id: str, principal: PrincipalDep) -> dict[str, Any]:
+    return recovery.retry_job(principal, incident_id)
+
+
+@router.get("/actions/unresolved")
+def unresolved_actions(principal: PrincipalDep) -> dict[str, Any]:
+    return {"actions": recovery.unresolved(principal)}
+
+
+@router.post("/actions/{receipt_id}/check")
+def check_action(receipt_id: str, principal: PrincipalDep) -> dict[str, Any]:
+    return recovery.check_action(principal, receipt_id)
+
+
+@router.post("/actions/{receipt_id}/send-again")
+def send_action_again(receipt_id: str, body: SettleAction, principal: PrincipalDep) -> dict[str, Any]:
+    return recovery.send_again(principal, receipt_id, note=body.note)
+
+
+@router.post("/actions/{receipt_id}/close")
+def close_action(receipt_id: str, body: SettleAction, principal: PrincipalDep) -> dict[str, Any]:
+    return recovery.close_action(principal, receipt_id, note=body.note)
 
 
 @router.get("/notifications")

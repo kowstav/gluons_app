@@ -6,3 +6,4 @@ test-results/
 .e2e-mail/
 *.tsbuildinfo
 .env*.local
+mvp-screens/

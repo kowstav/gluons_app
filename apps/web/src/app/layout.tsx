@@ -2,6 +2,10 @@ import type { Metadata, Viewport } from "next";
 import Console from "@/components/console";
 import "./globals.css";
 import "./workspace.css";
+import "./business.css";
+import "./gluons-app.css";
+import "./team.css";
+import "./readable.css";
 
 export const metadata: Metadata = {
   title: "Gluons — Your business, in motion",
@@ -9,7 +13,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   applicationName: "Gluons",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#10231c" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F5F6F3" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en"><body><Console />{children}</body></html>;

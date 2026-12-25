@@ -13,9 +13,11 @@ Every connection is started and finished by a signed-in owner or admin in Gluons
 
 | What | How |
 |---|---|
-| Account | Email and password, with the email address verified first |
-| Second step | Authenticator app, with single-use recovery codes |
-| Wrong passwords or codes | Lock the account for 15 minutes after 8 failures. With two-step on, signing in again does not reset the count. |
+| Account | An emailed code, a passkey, or a password with the email address verified first |
+| Google | Optional and off by default. The owner adds it to an existing account. It shares name and email only. |
+| Second step | A passkey, or an authenticator app with single-use recovery codes |
+| Lost authenticator | A recovery code, the owner's passkey, or a mailbox recovery that waits three days and can be stopped from the warning email |
+| Wrong passwords or codes | Slow both down for 15 minutes after 8 failures. An emailed code or a passkey still opens the sign-in. |
 | Floods from one network | Sign-in, registration, password reset and OAuth endpoints are limited per address |
 | Sessions | Server-side and revocable, with an HttpOnly cookie and a CSRF token on every change |
 | ChatGPT, Claude and other assistants | OAuth with PKCE. Each install can be revoked on its own, and some actions stay on Gluons Web only. |

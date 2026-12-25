@@ -63,7 +63,9 @@ test("Feed drops superseded out-of-order responses cleanly", async ({ page }) =>
   await nav.getByRole("link", { name: "Feed", exact: true }).click();
   await expect.poll(() => requestCount).toBeGreaterThanOrEqual(1);
 
+  // Wait for Live, or two quick clicks become one navigation and Feed never mounts a second time.
   await nav.getByRole("link", { name: "Live", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
   await nav.getByRole("link", { name: "Feed", exact: true }).click();
   await expect(page.getByRole("button", { name: /Fresh order after race/ })).toBeVisible();
 

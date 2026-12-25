@@ -459,7 +459,7 @@ def process_event(tenant_id: str, inbox_id: str) -> None:
         # submit_event owns its transaction; a restart safely resubmits the same ID.
         for automation_id in automations:
             lifecycle.submit_event(tenant_id, automation_id, source="whatsapp", source_event_id=f"whatsapp:{event['id']}",
-                payload={"text": text, "phone": sender, "channel": "whatsapp", "thread_id": thread.id,
+                payload={"text": text, "phone": sender, "channel": "whatsapp", "thread_id": thread.id, "sent_at": moment.isoformat(),
                          "attachments": attachments, "provider_message_id": event["id"]}, actor="whatsapp_webhook")
         with tenant_tx(tenant_id) as session:
             inbox = session.get(WebhookInbox, inbox_id, with_for_update=True)

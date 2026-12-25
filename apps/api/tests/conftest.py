@@ -46,16 +46,18 @@ def database():
 
 @pytest.fixture(autouse=True)
 def isolate_work_queue(database):
-    """Discard one test's unfinished jobs before another test starts draining."""
+    """Discard one test's unfinished jobs and unsent alerts before another test starts draining. Alerts are
+    sent a limited number at a time, so leftovers would push a later test's own alert out of its pass."""
     yield
     if database is not None:
         from sqlalchemy import delete
 
-        from gluons.db.models import Job
+        from gluons.db.models import Job, Notification
         from gluons.db.session import system_tx
 
         with system_tx() as session:
             session.execute(delete(Job).where(Job.status.in_(("queued", "leased"))))
+            session.execute(delete(Notification).where(Notification.delivered_at.is_(None)))
 
 
 def _free_port() -> int:
@@ -96,6 +98,9 @@ class Erp:
 
     def orders(self) -> list[dict]:
         return httpx.get(f"{self.base}/__sim/orders", timeout=5).json()["orders"]
+
+    def bins(self, *rows: dict) -> None:
+        httpx.post(f"{self.base}/__sim/bins", json=list(rows), timeout=5).raise_for_status()
 
     def reset(self) -> None:
         httpx.post(f"{self.base}/__sim/reset", timeout=15).raise_for_status()

@@ -68,6 +68,7 @@ def _touch(session: Session, principal: Principal, plan: LaunchPlan, event: str,
 
 
 def _serialize(session: Session, plan: LaunchPlan) -> dict[str, Any]:
+    view = readiness.project(session, plan)
     return {
         "id": plan.id, "goal": plan.goal, "country": plan.country, "product_category": plan.product_category,
         "budget_usd": str(plan.budget_usd) if plan.budget_usd is not None else None,
@@ -79,7 +80,7 @@ def _serialize(session: Session, plan: LaunchPlan) -> dict[str, Any]:
             "planning": "implemented", "external_commerce": "blocked_by_external_dependency",
             "blockers": ["Shopify provider connector and approved app access", "Supplier outreach permissions and connector", "Payment-provider verified status", "Test checkout and fulfillment provider receipts"],
         },
-        "payment_status": "unverified", "store_live": False, "readiness": readiness.project(session, plan),
+        "payment_status": "unverified", "store_live": view["store_live"], "readiness": view,
     }
 
 
@@ -135,6 +136,9 @@ def start(principal: Principal, plan_id: str, expected_version: int) -> dict[str
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         plan = _load(session, plan_id, lock=True)
         check_version(plan.version, expected_version)
+        if plan.archetype_id is not None:
+            # Blueprint plans move forward through their own setup session and automations.
+            raise conflict("This plan came from a business blueprint. Continue it from its setup and automations.")
         if plan.branch_status in {"PAUSED", "CANCELLED"}:
             raise conflict("This plan has been paused or cancelled.")
         if plan.state.get("started"):
@@ -291,8 +295,9 @@ def evidence(principal: Principal, plan_id: str) -> dict[str, Any]:
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         plan = _load(session, plan_id)
         rows = session.scalars(select(LaunchEvidence).where(LaunchEvidence.plan_id == plan_id).order_by(LaunchEvidence.recorded_at))
+        view = readiness.project(session, plan)
         return {"plan_id": plan_id, "items": [{
             "id": row.id, "stage": row.stage, "kind": row.kind, "is_test": row.is_test,
             "source": row.source, "detail": row.detail, "receipt_id": row.receipt_id, "recorded_at": row.recorded_at.astimezone(UTC).isoformat(),
-        } for row in rows], "payment_verified": False, "live_store_verified": False, "verified_fulfillments": 0,
-            "readiness": readiness.project(session, plan)}
+        } for row in rows], "payment_verified": False, "live_store_verified": view["store_live"], "verified_fulfillments": 0,
+            "readiness": view}

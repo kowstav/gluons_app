@@ -83,6 +83,15 @@ def _next_action(automation: Automation) -> str | None:
     }.get(automation.status)
 
 
+# Set only by the blueprint materializer, from the one-way merge of archetype and owner answers.
+SERVER_CONFIG_KEYS = frozenset({"guardrails"})
+
+
+def _refuse_server_keys(config: dict[str, Any] | None) -> None:
+    if config and SERVER_CONFIG_KEYS & set(config):
+        raise validation_failed("Guardrails come from the business blueprint and cannot be set on an automation directly.")
+
+
 def create(
     principal: Principal,
     *,
@@ -96,6 +105,7 @@ def create(
     principal.require("automations:write")
     from gluons.assist import require_active
     require_active(principal)
+    _refuse_server_keys(config)
     if trigger is not None:
         if not isinstance(trigger, dict):
             raise validation_failed("Automation trigger must be a JSON object.")
@@ -103,44 +113,71 @@ def create(
             seconds = trigger.get("seconds", 3600)
             if type(seconds) is not int or seconds < 1:
                 raise validation_failed("Interval trigger seconds must be a positive integer.")
-    skill = get_registry().get(skill_id)
+        if trigger.get("kind") == "provider_event":
+            # Same rule as archetype blueprints: the provider must send webhooks at all. Whether Gluons can
+            # verify them yet is shown per provider (`webhook_ingress`); until then the trigger stays quiet.
+            from gluons.providers import catalog as providers
+            events = trigger.get("event_types")
+            info = providers.get(str(trigger.get("provider")))
+            if info is None or not info.webhooks:
+                raise validation_failed("Provider event triggers need a provider that sends webhooks.")
+            if (not isinstance(events, list) or not 1 <= len(events) <= 50
+                    or not all(isinstance(e, str) and 1 <= len(e) <= 120 for e in events)):
+                raise validation_failed("Provider event triggers need a list of event types.")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        if plan_id is not None:
-            plan = session.get(Plan, plan_id)
-            if plan is None:
-                raise not_found("Plan")
-            if plan.skill_id != skill.slug:
-                raise validation_failed("That plan is for a different skill.")
-        automation = Automation(
-            id=new_id("aut"),
-            tenant_id=principal.tenant_id,
-            plan_id=plan_id,
-            skill_id=skill.slug,
-            skill_version=skill.version,
-            name=name or skill.title,
-            risk_tier=skill.risk_tier,
-            config=config or {},
-            trigger=trigger or {},
-            monthly_budget_usd=monthly_budget_usd,
-            mode="shadow",
-            status="draft",
-            created_by=principal.actor_id,
-            created_via=principal.via,
-        )
-        session.add(automation)
-        session.flush()
-        transition_automation(automation, "ready")
-        audit.record(
-            session,
-            tenant_id=principal.tenant_id,
-            category="automation",
-            event_type="automation.created",
-            actor=principal,
-            resource_type="automation",
-            resource_id=automation.id,
-            data={"skill_id": skill.slug, "skill_version": skill.version, "via": principal.via},
-        )
-        return serialize(automation)
+        return serialize(create_in_session(session, principal, skill_id=skill_id, name=name, plan_id=plan_id, config=config,
+                                           monthly_budget_usd=monthly_budget_usd, trigger=trigger))
+
+
+def create_in_session(
+    session: Session,
+    principal: Principal,
+    *,
+    skill_id: str,
+    name: str | None = None,
+    plan_id: str | None = None,
+    config: dict[str, Any] | None = None,
+    monthly_budget_usd: Decimal | float | None = None,
+    trigger: dict[str, Any] | None = None,
+) -> Automation:
+    """Creates a ready automation inside the caller's transaction, so a larger setup commits as one unit."""
+    skill = get_registry().get(skill_id)
+    if plan_id is not None:
+        plan = session.get(Plan, plan_id)
+        if plan is None:
+            raise not_found("Plan")
+        if plan.skill_id != skill.slug:
+            raise validation_failed("That plan is for a different skill.")
+    automation = Automation(
+        id=new_id("aut"),
+        tenant_id=principal.tenant_id,
+        plan_id=plan_id,
+        skill_id=skill.slug,
+        skill_version=skill.version,
+        name=name or skill.title,
+        risk_tier=skill.risk_tier,
+        config=config or {},
+        trigger=trigger or {},
+        monthly_budget_usd=monthly_budget_usd,
+        mode="shadow",
+        status="draft",
+        created_by=principal.actor_id,
+        created_via=principal.via,
+    )
+    session.add(automation)
+    session.flush()
+    transition_automation(automation, "ready")
+    audit.record(
+        session,
+        tenant_id=principal.tenant_id,
+        category="automation",
+        event_type="automation.created",
+        actor=principal,
+        resource_type="automation",
+        resource_id=automation.id,
+        data={"skill_id": skill.slug, "skill_version": skill.version, "via": principal.via},
+    )
+    return automation
 
 
 def get(principal: Principal, automation_id: str) -> dict[str, Any]:
@@ -161,6 +198,7 @@ def configure(principal: Principal, automation_id: str, config: dict[str, Any], 
     principal.require("automations:write")
     from gluons.assist import require_active
     require_active(principal)
+    _refuse_server_keys(config)
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         automation = _load(session, automation_id, lock=True)
         if required_skill is not None and automation.skill_id != required_skill:

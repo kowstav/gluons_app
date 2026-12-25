@@ -1,0 +1,242 @@
+# Expert package for paid_newsletter_media.
+# screen -> one rule node per case part -> decide -> stop, person or ready. Draft-only until
+# its planned provider operations are registered actions with sandbox evidence.
+id: gluons.newsletter_flywheel_and_sponsorship_ops
+slug: newsletter_flywheel_and_sponsorship_ops
+version: 1.0.0
+title: Newsletter Flywheel and Sponsorship Operations
+domain: media
+risk_tier: R2
+regulated: false
+activation_modes:
+- historical_replay
+- shadow
+execution_scope: draft_only
+baseline_minutes_per_task: 30
+inputs:
+  type: object
+  required:
+  - facts
+  - source_evidence
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 20000
+      description: Message or document text. Untrusted.
+    facts:
+      type: object
+      minProperties: 1
+      maxProperties: 40
+      additionalProperties: false
+      properties:
+        plan:
+          type: object
+          description: Subscribers, consent basis, engagement and sponsor rates.
+        issue:
+          type: object
+          description: The issue, its content approval, audience readback and sponsorship.
+        contacts:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+        suppression_list:
+          type: array
+          maxItems: 50000
+          items:
+            type: string
+            maxLength: 320
+        opt_in_status:
+          type: boolean
+          description: True when every recipient opted in.
+        reviews:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+        refund_minor:
+          type: integer
+          minimum: 0
+          description: A cash refund the case would issue.
+        refund_threshold_minor:
+          type: integer
+          minimum: 0
+          description: Refunds above this need the owner.
+        live_campaign_send:
+          type: boolean
+          description: The case would send a live campaign.
+        price_edit_count:
+          type: integer
+          minimum: 0
+          description: Prices the case would change at once.
+        live_order_total_minor:
+          type: integer
+          minimum: 0
+          description: A live order the case would place.
+        budget_cap_minor:
+          type: integer
+          minimum: 0
+          description: The owner's per-order budget cap.
+    source_evidence:
+      type: array
+      minItems: 1
+      maxItems: 50
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+outputs:
+  type: object
+  required:
+  - decision
+  properties:
+    decision:
+      type: object
+      required:
+      - status
+      - blocked_reasons
+      - review_reasons
+      - rules_run
+      - planned_operations
+      - external_actions_performed
+      - verified_external_outcome
+      properties:
+        status:
+          enum:
+          - pass
+          - needs_review
+          - blocked
+        blocked_reasons:
+          type: array
+        review_reasons:
+          type: array
+        rules_run:
+          type: array
+        planned_operations:
+          type: array
+        external_actions_performed:
+          const: 0
+        verified_external_outcome:
+          const: false
+connectors:
+- capability: newsletter
+  providers:
+  - beehiiv
+  - ghost
+  - klaviyo
+  purpose: Read audience counts and send status back from the newsletter platform.
+  required_for_live: true
+- capability: payments
+  providers:
+  - stripe
+  purpose: Read sponsor invoices back from the processor.
+  required_for_live: true
+actions: []
+default_policy:
+  mode: shadow
+  allowed_actions: []
+  guardrails: automation_config_from_blueprint
+  budget:
+    model_usd_per_run: 0
+    provider_spend_usd: 0
+    basis: Deterministic rules make no model or provider calls.
+graph:
+  entry: screen
+  nodes:
+    screen:
+      primitive: domain
+      params:
+        fn: expert.screen
+      blueprint_steps:
+      - 1
+      checkpoint: true
+      next: flywheel_plan
+    flywheel_plan:
+      primitive: domain
+      params:
+        fn: creator.build_newsletter_flywheel_plan
+        facts_from: plan
+        optional: true
+      blueprint_steps:
+      - 2
+      next: issue_release
+    issue_release:
+      primitive: domain
+      params:
+        fn: creator.check_sponsored_issue_release
+        facts_from: issue
+        optional: true
+      blueprint_steps:
+      - 3
+      next: decide
+    decide:
+      primitive: domain
+      params:
+        fn: expert.decide
+        planned_operations:
+        - operation: Schedule the issue send
+          provider: beehiiv
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+      blueprint_steps:
+      - 4
+      checkpoint: true
+      next: finish_ready
+      branches:
+        blocked: stop_blocked
+        needs_review: review
+    stop_blocked:
+      primitive: escalate
+      params:
+        summary: 'Newsletter Flywheel and Sponsorship Operations: a rule stopped this case. A person holds it.'
+        kind: policy_denied
+    review:
+      primitive: human_review
+      params:
+        title: 'Newsletter Flywheel and Sponsorship Operations: a person needs to check this case'
+        subject: decision
+        risk_tier: R2
+      checkpoint: true
+      next: finish_ready
+      branches:
+        shadow: finish_review
+        approved: finish_ready
+        denied: stop_denied
+    stop_denied:
+      primitive: escalate
+      params:
+        summary: A reviewer stopped this case.
+    finish_review:
+      primitive: complete
+      params:
+        outcome: shadow_would_request_review
+        report:
+        - decision
+    finish_ready:
+      primitive: complete
+      params:
+        outcome: ready_for_owner_approval
+        report:
+        - decision
+failure_handling:
+  Consent not proven: issue_release
+  Sponsorship not disclosed: issue_release
+  Sponsor unpaid or copy unapproved: issue_release
+  Growth plan without consent: flywheel_plan
+metrics:
+- issues_released
+- issues_held
+- sponsor_disclosure_rate
+declared_status: blocked_by_external_dependency
+blockers:
+- dependency: provider_actions_and_sandbox
+  needed: 'Registered, allowlisted provider actions with sandbox readback evidence for: Schedule the issue send.'
+  kind: provider_approval
+limitations:
+- Runs in replay and shadow only. Every planned provider operation is recorded as not_executed.
+- Decisions use owner-supplied facts or provider readbacks supplied with the case; Gluons reads nothing itself yet.
+- Guardrails come from the automation's blueprint configuration, never from the case.

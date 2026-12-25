@@ -17,7 +17,7 @@ from alembic import op
 from psycopg import sql
 from sqlalchemy import text
 
-from gluons.db.models import TENANT_TABLES
+from gluons.db.models import INITIAL_TENANT_TABLES as TENANT_TABLES
 
 revision = "0002_security"
 down_revision = "0001_schema"

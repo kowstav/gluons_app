@@ -1,0 +1,315 @@
+{
+  "skill_id": "subscription_box_bom_and_churn",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {},
+  "cases": [
+    {
+      "id": "cycle-allocates",
+      "input": {
+        "facts": {
+          "allocation": {
+            "cycle_ref": "2026-12",
+            "cutoff_at": "@now+2d",
+            "variants": [
+              {
+                "variant": "classic",
+                "components": {
+                  "BEAN-250": 1,
+                  "MUG-C": 1
+                }
+              },
+              {
+                "variant": "double",
+                "components": {
+                  "BEAN-250": 2
+                }
+              }
+            ],
+            "subscribers": [
+              {
+                "subscriber_ref": "s1",
+                "variant": "classic",
+                "state": "active"
+              },
+              {
+                "subscriber_ref": "s2",
+                "variant": "classic",
+                "state": "active",
+                "swap_to": "double"
+              },
+              {
+                "subscriber_ref": "s3",
+                "variant": "double",
+                "state": "skipped"
+              }
+            ],
+            "component_stock": {
+              "BEAN-250": 10,
+              "MUG-C": 5
+            },
+            "retail_skus": [
+              "MUG-RETAIL"
+            ],
+            "stock_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:cycle-allocates"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "growth.allocate_box_bom_stock"
+        ]
+      }
+    },
+    {
+      "id": "component-short",
+      "input": {
+        "facts": {
+          "allocation": {
+            "cycle_ref": "2026-12",
+            "cutoff_at": "@now+2d",
+            "variants": [
+              {
+                "variant": "classic",
+                "components": {
+                  "BEAN-250": 1,
+                  "MUG-C": 1
+                }
+              },
+              {
+                "variant": "double",
+                "components": {
+                  "BEAN-250": 2
+                }
+              }
+            ],
+            "subscribers": [
+              {
+                "subscriber_ref": "s1",
+                "variant": "classic",
+                "state": "active"
+              },
+              {
+                "subscriber_ref": "s2",
+                "variant": "classic",
+                "state": "active",
+                "swap_to": "double"
+              },
+              {
+                "subscriber_ref": "s3",
+                "variant": "double",
+                "state": "skipped"
+              }
+            ],
+            "component_stock": {
+              "BEAN-250": 3,
+              "MUG-C": 0
+            },
+            "retail_skus": [
+              "MUG-RETAIL"
+            ],
+            "stock_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:component-short"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "component_short"
+        ]
+      }
+    },
+    {
+      "id": "box-stock-mixed-with-retail",
+      "input": {
+        "facts": {
+          "allocation": {
+            "cycle_ref": "2026-12",
+            "cutoff_at": "@now+2d",
+            "variants": [
+              {
+                "variant": "classic",
+                "components": {
+                  "BEAN-250": 1,
+                  "MUG-C": 1
+                }
+              },
+              {
+                "variant": "double",
+                "components": {
+                  "BEAN-250": 2
+                }
+              }
+            ],
+            "subscribers": [
+              {
+                "subscriber_ref": "s1",
+                "variant": "classic",
+                "state": "active"
+              },
+              {
+                "subscriber_ref": "s2",
+                "variant": "classic",
+                "state": "active",
+                "swap_to": "double"
+              },
+              {
+                "subscriber_ref": "s3",
+                "variant": "double",
+                "state": "skipped"
+              }
+            ],
+            "component_stock": {
+              "BEAN-250": 10,
+              "MUG-C": 5
+            },
+            "retail_skus": [
+              "MUG-C"
+            ],
+            "stock_source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:box-stock-mixed-with-retail"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "bom_not_separated"
+        ]
+      }
+    },
+    {
+      "id": "shipped-unpaid",
+      "input": {
+        "facts": {
+          "cycle": {
+            "cycle_ref": "2026-12",
+            "ship_by": "@now+3d",
+            "subscribers": [
+              {
+                "subscriber_ref": "s1",
+                "state": "active",
+                "payment_status": "failed",
+                "fulfilment_status": "shipped",
+                "consecutive_skips": 0
+              },
+              {
+                "subscriber_ref": "s2",
+                "state": "active",
+                "payment_status": "paid",
+                "fulfilment_status": "unfulfilled",
+                "consecutive_skips": 0
+              }
+            ],
+            "payment_source": {
+              "observed_at": "@now-1h",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "fulfilment_source": {
+              "observed_at": "@now-1h",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:shipped-unpaid"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "shipped_unpaid"
+        ]
+      }
+    },
+    {
+      "id": "credits-and-churn-to-review",
+      "input": {
+        "facts": {
+          "cycle": {
+            "cycle_ref": "2026-12",
+            "ship_by": "@now+3d",
+            "subscribers": [
+              {
+                "subscriber_ref": "s1",
+                "state": "skipped",
+                "payment_status": "paid",
+                "fulfilment_status": "unfulfilled",
+                "consecutive_skips": 2
+              },
+              {
+                "subscriber_ref": "s2",
+                "state": "active",
+                "payment_status": "paid",
+                "fulfilment_status": "unfulfilled",
+                "consecutive_skips": 0
+              }
+            ],
+            "payment_source": {
+              "observed_at": "@now-1h",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "fulfilment_source": {
+              "observed_at": "@now-1h",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:credits-and-churn-to-review"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "credit_or_refund_due",
+          "churn_risk"
+        ]
+      }
+    }
+  ]
+}

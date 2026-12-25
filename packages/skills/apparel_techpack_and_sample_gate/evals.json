@@ -1,0 +1,285 @@
+{
+  "skill_id": "apparel_techpack_and_sample_gate",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {
+    "moq_sample_required": true,
+    "reserve_buffer_pct": 30,
+    "refund_approval_threshold_usd": 200
+  },
+  "cases": [
+    {
+      "id": "complete-tech-pack",
+      "input": {
+        "facts": {
+          "tech_pack": {
+            "style_code": "TEE-01",
+            "version": 3,
+            "garment_type": "T-shirt",
+            "sizes": [
+              "S",
+              "M",
+              "L"
+            ],
+            "composition": [
+              {
+                "fibre": "cotton",
+                "percent": 95
+              },
+              {
+                "fibre": "elastane",
+                "percent": 5
+              }
+            ],
+            "fabric_gsm": 220,
+            "colourways": [
+              "black"
+            ],
+            "measurements": [
+              {
+                "point": "chest",
+                "method": "circumference",
+                "tolerance_cm": 1,
+                "values_cm": {
+                  "S": 96,
+                  "M": 102,
+                  "L": 108
+                }
+              },
+              {
+                "point": "body length",
+                "method": "length",
+                "tolerance_cm": 1,
+                "values_cm": {
+                  "S": 68,
+                  "M": 70,
+                  "L": 72
+                }
+              }
+            ],
+            "care_label": {
+              "fibre_content_shown": true,
+              "care_instructions": "30C wash",
+              "country_of_origin": "PT"
+            },
+            "source": {
+              "observed_at": "@now-3d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:complete-tech-pack"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "apparel.generate_laid_flat_size_chart",
+          "apparel.validate_tech_pack"
+        ]
+      }
+    },
+    {
+      "id": "bulk-without-sample",
+      "input": {
+        "facts": {
+          "bulk_order": {
+            "style_code": "TEE-01",
+            "current_tech_pack_version": 3,
+            "order_quantity": 300,
+            "supplier_moq": 300,
+            "sample": {
+              "status": "none"
+            },
+            "source": {
+              "observed_at": "@now-1d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          },
+          "action": "purchase_order_submit",
+          "archetype": "clothing_streetwear_brand",
+          "sample_approved": false
+        },
+        "source_evidence": [
+          "fixture:bulk-without-sample"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "sample_not_approved",
+          "bulk_moq_without_sample"
+        ]
+      }
+    },
+    {
+      "id": "approved-sample-releases-bulk",
+      "input": {
+        "facts": {
+          "bulk_order": {
+            "style_code": "TEE-01",
+            "current_tech_pack_version": 3,
+            "order_quantity": 300,
+            "supplier_moq": 300,
+            "sample": {
+              "status": "approved",
+              "tech_pack_version": 3,
+              "approved_by_owner": true,
+              "approved_at": "@now-10d",
+              "evidence_refs": [
+                "photo:fit-1"
+              ]
+            },
+            "source": {
+              "observed_at": "@now-1d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          },
+          "action": "purchase_order_submit",
+          "archetype": "clothing_streetwear_brand",
+          "sample_approved": true
+        },
+        "source_evidence": [
+          "fixture:approved-sample-releases-bulk"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass"
+      }
+    },
+    {
+      "id": "sample-of-old-tech-pack",
+      "input": {
+        "facts": {
+          "bulk_order": {
+            "style_code": "TEE-01",
+            "current_tech_pack_version": 3,
+            "order_quantity": 300,
+            "supplier_moq": 300,
+            "sample": {
+              "status": "approved",
+              "tech_pack_version": 2,
+              "approved_by_owner": true,
+              "approved_at": "@now-10d",
+              "evidence_refs": [
+                "photo:fit-1"
+              ]
+            },
+            "source": {
+              "observed_at": "@now-1d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:sample-of-old-tech-pack"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "sample_for_old_tech_pack"
+        ]
+      }
+    },
+    {
+      "id": "preorder-reserve-shortfall",
+      "input": {
+        "facts": {
+          "preorder": {
+            "currency": "USD",
+            "preorders": 40,
+            "collected_minor": 200000,
+            "cash_reserved_minor": 50000,
+            "promised_ship_date": "@now+20d",
+            "production_start": "@now",
+            "production_days": 21,
+            "transit_days": 5,
+            "source": {
+              "observed_at": "@now-2h",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:preorder-reserve-shortfall"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "reserve_shortfall"
+        ],
+        "review_codes_include": [
+          "ship_date_at_risk"
+        ]
+      }
+    },
+    {
+      "id": "personalised-return-goes-to-a-person",
+      "input": {
+        "facts": {
+          "return_request": {
+            "order_ref": "ord_1",
+            "region": "EU",
+            "reason": "changed_mind",
+            "delivered_at": "@now-5d",
+            "requested_at": "@now",
+            "item_unworn_with_tags": false,
+            "exchange_size_in_stock": true,
+            "refund_minor": 4000,
+            "currency": "USD",
+            "personalised": true
+          }
+        },
+        "source_evidence": [
+          "fixture:personalised-return-goes-to-a-person"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "nothing-to-judge",
+      "input": {
+        "facts": {
+          "archetype": "clothing_streetwear_brand"
+        },
+        "source_evidence": [
+          "fixture:nothing-to-judge"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "no_case_facts"
+        ],
+        "rules_run": []
+      }
+    }
+  ]
+}

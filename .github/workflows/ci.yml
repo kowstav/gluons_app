@@ -77,6 +77,13 @@ jobs:
           python -m alembic check
           python -m alembic downgrade base
           python -m alembic upgrade head
+      - name: Upgrade from the deployed staging revision matches a fresh install
+        env:
+          # The main commit that staging runs. Update it after each staging rollout.
+          STAGING_BASELINE: 94141d4999748bbeb2e0029cd2d6ea9b6eb3fa2b
+        run: |
+          git fetch --no-tags --depth=1 origin "$STAGING_BASELINE"
+          python scripts/check_migration_upgrade.py --from "$STAGING_BASELINE"
 
   web:
     name: Web typecheck, build and Playwright
@@ -121,6 +128,13 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mvp-screens
+          path: apps/web/mvp-screens
+          if-no-files-found: ignore
+          retention-days: 30
 
   secrets:
     name: Secret scan

@@ -1,6 +1,8 @@
 # Start an online business
 
-Find an existing setup with `list_workflow_setups` when the user wants to resume. Otherwise start one with `start_workflow_setup` and `start_business`. Follow the returned question order. Ask one question at a time, confirm any inferred answer, and save the answer with `answer_workflow_setup` only after the user supplies or confirms it. Keep the setup ID and current version. Reload with `get_workflow_setup` after interruption, a provider handoff or a version conflict.
+When the owner has no launch plan yet, or asks which business to start, use `start_business_discovery` and the discover_business guide instead: Gluons asks fixed questions, ranks business types and creates the plan with `materialize_business_blueprint`. Relay its question and choices verbatim.
+
+For a free-form setup, find an existing one with `list_workflow_setups` when the user wants to resume. Otherwise start one with `start_workflow_setup` and `start_business`. Follow the returned question order. Ask one question at a time, confirm any inferred answer, and save the answer with `answer_workflow_setup` only after the user supplies or confirms it. Keep the setup ID and current version. Reload with `get_workflow_setup` after interruption, a provider handoff or a version conflict.
 
 Find out what the owner already knows about the offer, first market and supplier, where applicable. Ask which decisions they have already made, which they want to make themselves, which they want recommendations for, and which the assistant may handle within confirmed rules. Ask the returned follow-up when the owner chooses delegation within rules. For a digital offer or service, use the applicable questions in the returned setup. Confirm choices that affect an external commitment.
 

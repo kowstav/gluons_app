@@ -1,0 +1,136 @@
+chain_id: ecommerce_d2c_brand
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your direct-to-consumer brand
+summary: >-
+  Catalog breadth, order value, payments, shipping and retention decide the stack and the margin floor
+  that Gluons enforces when it drafts reorders and promotions.
+questions:
+  - id: q_catalog_breadth
+    field: catalog_breadth
+    prompt: How many products will you launch with?
+    input_type: single_choice
+    choices:
+      - id: hero_1_3
+        label: One to three hero products
+      - id: focused_4_20
+        label: Four to twenty products
+      - id: broad_21_plus
+        label: More than twenty products
+    sets_plan_fields:
+      preferences.catalog_breadth: $answer
+    risk_callouts:
+      - id: broad_catalog
+        when: {field: catalog_breadth, op: eq, value: broad_21_plus}
+        severity: warning
+        title: A broad catalog spreads cash and attention thin
+        message: Each product needs stock, photos and ads. Most new brands prove one or two hero products before widening the range.
+
+  - id: q_aov_band
+    field: aov_band
+    prompt: What do you expect a typical order to be worth?
+    input_type: single_choice
+    choices:
+      - id: under_30
+        label: Under $30
+      - id: "30_80"
+        label: $30 to $80
+      - id: over_80
+        label: More than $80
+    sets_plan_fields:
+      preferences.aov_band: $answer
+    risk_callouts:
+      - id: low_aov_shipping
+        when: {field: aov_band, op: eq, value: under_30}
+        severity: info
+        title: Shipping takes a large share of small orders
+        message: Bundles or a free-shipping threshold usually keep low-value orders profitable. The margin floor below applies after shipping.
+        requires_acknowledgement: false
+
+  - id: q_min_gross_margin
+    field: min_gross_margin
+    prompt: What is the lowest gross margin, in percent after product and shipping cost, you will accept on any order?
+    help: The launch plan never lowers the archetype's own margin floor; a higher answer tightens it.
+    input_type: number
+    min: 20
+    max: 90
+    unit: percent
+    sets_plan_fields:
+      guardrails.min_gross_margin_pct: $answer
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will take your customers' payments?
+    input_type: single_choice
+    choices:
+      - id: stripe
+        label: Stripe
+        sets_plan_fields:
+          providers.receive_payments: stripe
+      - id: razorpay
+        label: Razorpay (India)
+        sets_plan_fields:
+          providers.receive_payments: razorpay
+      - id: both
+        label: Both, Razorpay at home and Stripe abroad
+        sets_plan_fields:
+          providers.receive_payments: razorpay
+          preferences.secondary_payment_provider: stripe
+    sets_plan_fields:
+      preferences.payment_processor: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: in, value: [stripe, both]}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Plan on Razorpay unless Stripe has already approved you.
+
+  - id: q_shipping_hub
+    field: shipping_hub
+    prompt: Which shipping service will buy labels and track parcels?
+    input_type: single_choice
+    choices:
+      - id: shippo
+        label: Shippo
+        description: Multi-carrier labels for the US and international shipments.
+      - id: shiprocket
+        label: Shiprocket
+        description: Courier aggregation for shipments within India.
+    sets_plan_fields:
+      providers.shipping_and_fulfillment: $answer
+    risk_callouts:
+      - id: shiprocket_outside_india
+        when:
+          all:
+            - {field: shipping_hub, op: eq, value: shiprocket}
+            - {field: country, op: ne, value: IN}
+        severity: warning
+        title: Shiprocket serves merchants shipping from India
+        message: Shiprocket is for parcels that leave from India. Choose Shippo if you ship from another country.
+
+  - id: q_retention_stack
+    field: retention_stack
+    prompt: Where will you run abandoned-cart and win-back messages?
+    input_type: single_choice
+    choices:
+      - id: klaviyo
+        label: Email and SMS with Klaviyo
+      - id: whatsapp_business
+        label: WhatsApp Business
+    sets_plan_fields:
+      providers.email_and_messages: $answer
+
+  - id: q_returns_platform
+    field: returns_platform
+    prompt: How will customers start a return?
+    input_type: single_choice
+    choices:
+      - id: loop_returns
+        label: A self-service returns portal (Loop Returns)
+      - id: manual_returns
+        label: By emailing support
+    sets_plan_fields:
+      preferences.returns_platform: $answer

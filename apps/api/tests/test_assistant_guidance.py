@@ -16,7 +16,11 @@ def test_assistants_can_read_guides_with_existing_tools_and_no_business_mutation
     expected_tools = {
         "first_request": ("discover_automations", "inspect_automation", "create_automation", "start_trial", "get_task_evidence"),
         "change_settings": ("configure_automation", "configure_alert_setting", "set_budget", "set_task_policy", "set_skill_model"),
-        "start_business": ("start_workflow_setup", "answer_workflow_setup", "link_workflow_draft"),
+        "start_business": ("start_business_discovery", "start_workflow_setup", "answer_workflow_setup", "link_workflow_draft"),
+        "discover_business": ("get_business_discovery_state", "start_business_discovery", "answer_business_discovery",
+                              "revise_business_discovery_answer", "get_business_archetype", "get_owner_fit_questions",
+                              "assess_owner_fit", "materialize_business_blueprint",
+                              "start_trial"),
         "delegate_workflow": ("prepare_workflow_gmail", "prepare_workflow_gmail_intake", "inspect_automation", "submit_service_dispatch_trial_case"),
         "run_and_combine": ("start_trial", "configure_trial_handoff", "policy_request_activation"),
         "monitor_and_recover": ("get_task_run", "get_alerts", "acknowledge_alert", "pause_task", "resume_task", "cancel_task"),
@@ -85,3 +89,23 @@ def test_chat_links_one_clean_order_to_shipping_review_and_keeps_exceptions_at_s
     worker.drain()
     with tenant_tx(world.tenant_id) as db:
         assert db.get(Run, payload(blocked)["run_id"]).outcome["trial_handoff"]["reason"] == "target_trial_inactive_or_mode_mismatch"
+
+
+def test_a_missing_permission_comes_with_the_page_where_the_owner_can_act(world):
+    import pytest
+
+    from gluons.authz import Principal, Role
+    from gluons.core import GluonsError
+
+    assistant = Principal(kind="assistant", tenant_id=world.tenant_id, user_id=world.user_id, role=Role.OWNER, scopes=frozenset({"gluons.read"}))
+    with pytest.raises(GluonsError) as refused:
+        assistant.require("connections:manage")
+    details = refused.value.details
+    assert details["owner_url"].endswith("/connections") and details["missing_scope"] == "gluons.connections"
+    with pytest.raises(GluonsError) as refused:
+        assistant.require("policies:sign")
+    assert "missing_scope" not in refused.value.details, "no scope lets an assistant sign"
+    viewer = Principal(kind="assistant", tenant_id=world.tenant_id, user_id=world.user_id, role=Role.VIEWER, scopes=frozenset({"gluons.read"}))
+    with pytest.raises(GluonsError) as refused:
+        viewer.require("connections:manage")
+    assert refused.value.details == {}, "the person can't do it either, so there is no page to send them to"

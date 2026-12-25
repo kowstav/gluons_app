@@ -11,7 +11,9 @@ from gluons.api.deps import PrincipalDep, current_principal, current_session
 from gluons.authz import Principal
 from gluons.config import get_settings
 from gluons.connections import google_return, service
-from gluons.core import GluonsError, not_found
+from gluons.core import GluonsError, not_found, validation_failed
+
+ETSY_RETURN = google_return.ETSY_PURPOSE
 
 router = APIRouter(prefix="/v1", tags=["connections"])
 
@@ -26,6 +28,12 @@ class ErpnextCredentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     api_key: SecretStr = Field(min_length=8, max_length=128)
     api_secret: SecretStr = Field(min_length=8, max_length=128)
+
+
+class KeyCredentials(BaseModel):
+    """Values for a provider key connection; field names are checked against the provider's own list."""
+    model_config = ConfigDict(extra="forbid")
+    fields: dict[str, SecretStr] = Field(min_length=1, max_length=4)
 
 
 @router.post("/connections/sessions", status_code=201)
@@ -49,6 +57,14 @@ def authorize(session_id: str, principal: PrincipalDep) -> dict:
 def authorize_erpnext(session_id: str, body: ErpnextCredentials, principal: PrincipalDep) -> dict:
     return service.authorize_erpnext(principal, session_id, api_key=body.api_key.get_secret_value(),
                                      api_secret=body.api_secret.get_secret_value())
+
+
+@router.post("/connections/sessions/{session_id}/credentials")
+def authorize_keyed(session_id: str, body: KeyCredentials, principal: PrincipalDep) -> dict:
+    values = {name: value.get_secret_value() for name, value in body.fields.items()}
+    if any(len(name) > 40 or len(value) > 4096 for name, value in values.items()):
+        raise validation_failed("A credential field is too long.")
+    return service.authorize_keyed(principal, session_id, values)
 
 
 @router.get("/oauth/gmail/callback")
@@ -89,6 +105,44 @@ def _complete_gmail(principal: Principal, state: str, code: str | None, error: s
     except GluonsError as exc:
         return _gmail_error(exc)
     return _owner_redirect(f"/setup/{result['session_id']}")
+
+
+@router.get("/oauth/etsy/callback")
+def etsy_callback(request: Request, state: str = Query(min_length=20, max_length=300), code: str | None = Query(default=None, max_length=4096), error: str | None = Query(default=None, max_length=200)) -> RedirectResponse:
+    if not google_return.browser_proxy_enabled():
+        principal = current_principal(current_session(request), request.headers.get("x-expected-organization"))
+        return _complete_owner_oauth(principal, "etsy", state, code, error)
+    try:
+        query = urlencode({"ticket": google_return.seal(state, code, error, purpose=ETSY_RETURN)})
+        return _owner_redirect(f"/api/v1/oauth/etsy/browser-return?{query}")
+    except GluonsError as exc:
+        return _owner_oauth_error("etsy", exc)
+
+
+@router.get("/oauth/etsy/browser-return")
+def etsy_browser_return(principal: PrincipalDep, ticket: str = Query(min_length=1, max_length=12500)) -> RedirectResponse:
+    if not google_return.browser_proxy_enabled():
+        raise not_found("Etsy browser return")
+    try:
+        state, code, error = google_return.unseal(ticket, purpose=ETSY_RETURN)
+    except GluonsError as exc:
+        return _owner_oauth_error("etsy", exc)
+    return _complete_owner_oauth(principal, "etsy", state, code, error)
+
+
+def _owner_oauth_error(provider: str, exc: GluonsError) -> RedirectResponse:
+    session_id = (exc.details or {}).get("session_id")
+    if isinstance(session_id, str) and session_id.startswith("cns_"):
+        return _owner_redirect(f"/connect/{provider}/{session_id}")
+    return _owner_redirect(f"/providers/{provider}?" + urlencode({"connection_error": exc.code}))
+
+
+def _complete_owner_oauth(principal: Principal, provider: str, state: str, code: str | None, error: str | None) -> RedirectResponse:
+    try:
+        result = service.oauth_callback(principal, provider, state=state, code=code, error=error)
+    except GluonsError as exc:
+        return _owner_oauth_error(provider, exc)
+    return _owner_redirect(f"/connect/{provider}/{result['session_id']}")
 
 
 @router.post("/connections/sessions/{session_id}/cancel")

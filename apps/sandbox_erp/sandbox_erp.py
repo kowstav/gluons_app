@@ -6,7 +6,9 @@ response carries `X-Gluons-Simulator: true`, and connections to it are recorded 
 environment `simulator`, so nothing it does can be presented as a production result.
 
 `/__sim/*` injects the failures the runtime must survive: a 503, a dropped response
-after the write landed, and a silently altered write.
+after the write landed, and a silently altered write. It also seeds stock bins (Frappe's per
+item and warehouse stock record) and can move stock right after a read, so a second
+independent read sees a different position.
 """
 from __future__ import annotations
 
@@ -37,7 +39,14 @@ def _db() -> sqlite3.Connection:
     connection.execute(
         "create table if not exists sales_orders (name text primary key, po_no text, doc text not null, created integer)"
     )
+    connection.execute(
+        "create table if not exists bins (item_code text not null, warehouse text not null, actual_qty real, ordered_qty real,"
+        " reserved_qty real, projected_qty real, primary key (item_code, warehouse))"
+    )
     return connection
+
+
+BIN_FIELDS = ("item_code", "warehouse", "actual_qty", "ordered_qty", "reserved_qty", "projected_qty")
 
 
 @app.middleware("http")
@@ -128,6 +137,40 @@ def get_order(name: str) -> dict[str, Any]:
     return {"data": json.loads(row["doc"])}
 
 
+@app.get("/api/resource/Bin", dependencies=[Depends(require_token)])
+def list_bins(filters: str | None = None, fields: str | None = None, limit_page_length: int = 20) -> dict[str, Any]:
+    """The Frappe list subset Gluons uses: equality on warehouse and `in` on item_code."""
+    status = _take_fault("fail_read_next")
+    if status:
+        raise HTTPException(status_code=status, detail="injected failure")
+    wanted = [name for name in json.loads(fields or '["name"]') if name in BIN_FIELDS]
+    warehouse, items = None, None
+    for field, op, value in json.loads(filters or "[]"):
+        if field == "warehouse" and op == "=":
+            warehouse = value
+        elif field == "item_code" and op == "in":
+            items = list(value)
+        else:
+            raise HTTPException(status_code=417, detail="unsupported filter")
+    with _db() as connection:
+        rows = [dict(row) for row in connection.execute("select * from bins order by item_code")]
+    rows = [row for row in rows
+            if (warehouse is None or row["warehouse"] == warehouse) and (items is None or row["item_code"] in items)][:limit_page_length]
+    moved = _take_fault("move_stock_after_read")
+    if moved:
+        with _lock, _db() as connection:
+            connection.execute("update bins set actual_qty = actual_qty + ? where item_code = ?", (moved["delta"], moved["item_code"]))
+    return {"data": [{name: row[name] for name in wanted} for row in rows]}
+
+
+@app.post("/__sim/bins")
+def set_bins(bins: list[dict[str, Any]]) -> dict[str, Any]:
+    with _lock, _db() as connection:
+        for row in bins:
+            connection.execute("insert or replace into bins values (?, ?, ?, ?, ?, ?)", tuple(row.get(name, 0) for name in BIN_FIELDS))
+    return {"count": len(bins)}
+
+
 @app.post("/__sim/fault")
 def set_fault(fault: dict[str, Any]) -> dict[str, Any]:
     with _lock:
@@ -146,6 +189,7 @@ def all_orders() -> dict[str, Any]:
 def reset() -> dict[str, str]:
     with _lock, _db() as connection:
         connection.execute("delete from sales_orders")
+        connection.execute("delete from bins")
         _faults.clear()
     return {"status": "reset"}
 

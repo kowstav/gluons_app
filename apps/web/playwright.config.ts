@@ -12,8 +12,10 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   use: { baseURL: "http://localhost:3001", trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 1000 } } },
-    { name: "mobile", use: { ...devices["Pixel 7"] } },
+    { name: "desktop", testIgnore: /mvp-tour/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 1000 } } },
+    { name: "mobile", testIgnore: /mvp-tour/, use: { ...devices["Pixel 7"] } },
+    // The investor tour runs once, on an iPhone-sized screen, and saves its screenshots.
+    { name: "iphone", testMatch: /mvp-tour/, use: { ...devices["Desktop Chrome"], viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } },
   ],
   webServer: [
     { command: `"${python}" tests/start_api.py`, url: "http://localhost:8001/ready", timeout: 120_000, reuseExistingServer: false },

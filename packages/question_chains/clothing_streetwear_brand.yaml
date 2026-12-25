@@ -1,0 +1,174 @@
+chain_id: clothing_streetwear_brand
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your clothing or streetwear brand
+summary: >-
+  Capsule size, launch strategy, manufacturing route and the sample gate decide how much cash a first drop
+  ties up. These answers become the launch plan's guardrails.
+questions:
+  - id: q_capsule_sku_count
+    field: capsule_sku_count
+    prompt: How many designs (SKUs, not counting sizes) will your first drop have? Gluons recommends three to five.
+    input_type: number
+    min: 1
+    max: 12
+    unit: designs
+    sets_plan_fields:
+      preferences.capsule_sku_count: $answer
+      guardrails.max_launch_skus: $answer
+    risk_callouts:
+      - id: wide_first_drop
+        when: {field: capsule_sku_count, op: gte, value: 6}
+        severity: warning
+        title: A wide first drop ties up cash in stock
+        message: >-
+          More than five launch designs multiplies minimum order quantities and size runs before you know what sells.
+          The launch plan keeps its launch-design limit at five; add designs after the first drop sells through.
+
+  - id: q_launch_strategy
+    field: launch_strategy
+    prompt: Will you launch with stock already made, or take pre-orders and manufacture after?
+    input_type: single_choice
+    choices:
+      - id: in_stock_drop
+        label: In-stock drop
+        description: Pay for production first, ship as orders arrive.
+      - id: preorder_drop
+        label: Pre-order drop
+        description: Take payment first, manufacture after the drop closes.
+        sets_plan_fields:
+          guardrails.reserve_buffer_pct: 25
+    sets_plan_fields:
+      preferences.launch_strategy: $answer
+    risk_callouts:
+      - id: preorder_reserve
+        when: {field: launch_strategy, op: eq, value: preorder_drop}
+        severity: warning
+        title: Pre-orders can trigger payout reserves
+        message: >-
+          Payment processors such as Stripe and PayPal can hold back part of your payouts when you take money long before shipping.
+          Operators report holds of 25% or more. The plan keeps a 25% cash buffer so production is never paid from held funds.
+
+  - id: q_bridge_capital
+    field: bridge_capital_ready
+    prompt: If a quarter of your pre-order revenue were held back for several months, could you still pay the manufacturer in full?
+    input_type: boolean
+    when: {field: launch_strategy, op: eq, value: preorder_drop}
+    sets_plan_fields:
+      preferences.bridge_capital_ready: $answer
+    risk_callouts:
+      - id: no_bridge_capital
+        when: {field: bridge_capital_ready, op: eq, value: false}
+        severity: critical
+        title: Without a cash bridge, a reserve can stall production
+        message: >-
+          Switch to an in-stock drop, shrink the drop, or arrange the bridge before taking pre-orders.
+          The launch plan records this as an open risk until you resolve it.
+
+  - id: q_manufacturing_source
+    field: manufacturing_source
+    prompt: How will the garments be made?
+    input_type: single_choice
+    choices:
+      - id: cut_and_sew
+        label: Cut-and-sew with a manufacturer (CMT)
+        description: Custom patterns and fabrics; minimum order quantities apply.
+        sets_plan_fields:
+          plan.fulfillment_model: inventory
+      - id: pod_blanks
+        label: Print on blank garments through a print-on-demand partner
+        description: No minimums; lower margin and less control over fit.
+        sets_plan_fields:
+          plan.fulfillment_model: dropship
+          providers.shipping_and_fulfillment: printful
+    sets_plan_fields:
+      preferences.manufacturing_source: $answer
+
+  - id: q_tech_pack_ready
+    field: tech_pack_ready
+    prompt: Do you have a tech pack (measurements, materials and construction notes) for every design?
+    input_type: boolean
+    when: {field: manufacturing_source, op: eq, value: cut_and_sew}
+    sets_plan_fields:
+      preferences.tech_pack_ready: $answer
+    risk_callouts:
+      - id: no_tech_pack
+        when: {field: tech_pack_ready, op: eq, value: false}
+        severity: info
+        title: Quotes without a tech pack are not comparable
+        message: Manufacturers price and size differently without a tech pack. The roadmap puts tech pack completion before any quote request.
+        requires_acknowledgement: false
+
+  - id: q_sample_gate
+    field: sample_gate_confirmed
+    prompt: Will you approve a physical sample of each design before paying for any bulk order?
+    input_type: boolean
+    when: {field: manufacturing_source, op: eq, value: cut_and_sew}
+    sets_plan_fields:
+      preferences.sample_gate_confirmed: $answer
+      guardrails.moq_sample_required: true
+    risk_callouts:
+      - id: sample_gate_stays_on
+        when: {field: sample_gate_confirmed, op: eq, value: false}
+        severity: critical
+        title: The sample gate stays on
+        message: >-
+          Paying a minimum order before seeing a sample is the most common way a first clothing run is lost.
+          Gluons keeps the sample requirement in the plan, so bulk purchase steps stay locked until a sample is approved.
+
+  - id: q_returns_policy
+    field: returns_policy
+    prompt: How will you handle returns?
+    input_type: single_choice
+    choices:
+      - id: exchange_first
+        label: Offer an exchange first, refund second
+        description: Uses Loop Returns to keep revenue when the size is wrong.
+      - id: standard_returns
+        label: Standard returns and refunds
+    sets_plan_fields:
+      preferences.returns_policy: $answer
+
+  - id: q_storefront
+    field: storefront
+    prompt: Which storefront will you sell from?
+    input_type: single_choice
+    choices:
+      - id: shopify
+        label: Shopify
+        description: Gluons reads and drafts products and orders through the Shopify connector.
+    sets_plan_fields:
+      providers.web_and_storefront: $answer
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will take your customers' payments?
+    input_type: single_choice
+    choices:
+      - id: stripe
+        label: Stripe
+      - id: razorpay
+        label: Razorpay (India)
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose Razorpay unless Stripe has already approved you.
+
+  - id: q_retention_channel
+    field: retention_channel
+    prompt: Where will you send launch announcements and drop reminders?
+    input_type: single_choice
+    choices:
+      - id: klaviyo
+        label: Email and SMS with Klaviyo
+      - id: whatsapp_business
+        label: WhatsApp Business
+    sets_plan_fields:
+      providers.email_and_messages: $answer

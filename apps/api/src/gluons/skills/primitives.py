@@ -13,9 +13,9 @@ from typing import Any
 
 from sqlalchemy import select
 
-from gluons import approvals, audit
+from gluons import approvals, audit, events
 from gluons.core import fingerprint, new_id
-from gluons.db.models import ActionReceipt, Approval, Incident
+from gluons.db.models import ActionReceipt, Approval, ApprovalDecision, Incident
 from gluons.db.session import tenant_tx
 from gluons.policy import NON_LIVE_MODES
 from gluons.runtime.step import StepContext, StepOutcome, outcome_from_action
@@ -116,7 +116,9 @@ def human_review(ctx: StepContext, node: Node) -> StepOutcome:
             branch="shadow",
             state={"would_escalate": True},
         )
-    payload_hash = fingerprint({"run": ctx.run_id, "node": node.id, "subject": subject, "reasons": reasons})
+    used = ctx.state.get(f"{node.id}_used")
+    payload_hash = fingerprint({"run": ctx.run_id, "node": node.id, "subject": subject, "reasons": reasons,
+                                **({"after": used} if used else {})})
     with tenant_tx(ctx.tenant_id) as session:
         found = session.execute(
             select(Approval)
@@ -124,11 +126,13 @@ def human_review(ctx: StepContext, node: Node) -> StepOutcome:
             .order_by(Approval.created_at.desc())
             .limit(1)
         ).scalar_one_or_none()
+        if found is not None and found.id == used:
+            found = None  # That answer was already acted on. What still needs a person gets its own review.
         if found is not None and found.status == "approved":
             return StepOutcome(
                 output={"review": "approved", "approval_id": found.id},
                 branch="approved",
-                state={f"{node.id}_resolution": found.resolution or {}},
+                state={f"{node.id}_resolution": found.resolution or {}, f"{node.id}_used": found.id},
             )
         if found is not None and found.status in ("denied", "expired", "cancelled"):
             return StepOutcome(output={"review": found.status, "approval_id": found.id}, branch="denied")
@@ -181,10 +185,24 @@ def run_action(ctx: StepContext, node: Node) -> StepOutcome:
                 "verified": result.verified,
             }
         }
+    if params.get("keep_read") and result.status in ("success", "preview") and _is_read(name):
+        # Only a read's data is kept. A write's preview describes what would happen, never a result.
+        outcome.state = {params.get("store_as", node.id): {
+            "data": result.receipt if result.status == "success" else result.preview,
+            "verified": result.status == "success" and result.verified,
+            "receipt_id": result.receipt_id,
+        }}
     if outcome.branch == "denied" and "denied" not in node.branches:
         # An unhandled denial must stop the run, never fall through to the next step.
         return StepOutcome(kind="fail", output=outcome.output, error=f"POLICY_DENIED: {','.join(result.reasons)}")
     return outcome
+
+
+def _is_read(name: str) -> bool:
+    from gluons.actions import get_action
+
+    spec = get_action(name)
+    return spec is not None and not spec.is_write
 
 
 @primitive("complete")
@@ -230,6 +248,13 @@ def escalate(ctx: StepContext, node: Node) -> StepOutcome:
                     diagnosis={"reasons": reasons},
                 )
             )
+            # Someone who just refused or settled this already knows. Everyone else has to be told.
+            decided = session.scalar(select(ApprovalDecision.id).join(Approval, Approval.id == ApprovalDecision.approval_id)
+                                     .where(Approval.run_id == ctx.run_id).limit(1))
+            if decided is None:
+                events.notify(session, ctx.tenant_id, kind="human_escalation", severity="action", title="A case needs a person",
+                              body=node.params.get("summary", "This case needs a person."), link=f"/tasks/{ctx.automation_id}/runs/{ctx.run_id}",
+                              resource_type="run", resource_id=ctx.run_id)
             audit.record(
                 session,
                 tenant_id=ctx.tenant_id,

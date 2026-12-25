@@ -1,6 +1,6 @@
 """The shared order transaction engine. Email, WhatsApp and voice all converge here.
 
-Matching is deterministic. Anything unclear becomes a review reason; nothing is guessed,
+Reading a message is in `order_reader`. Matching is deterministic. Anything unclear becomes a review reason; nothing is guessed,
 and arithmetic stays in integer minor units. A model may help read messy text, but its
 output goes through these same checks and can never mark a line as resolved by itself.
 """
@@ -8,44 +8,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from gluons.core import fingerprint, utcnow
-from gluons.db.models import CatalogItem, Customer
-
-_UNIT_ALIASES = {
-    "kg": "kg", "kgs": "kg", "kilo": "kg", "kilos": "kg",
-    "lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb",
-    "case": "case", "cases": "case", "cs": "case",
-    "box": "box", "boxes": "box",
-    "bag": "bag", "bags": "bag",
-    "each": "each", "ea": "each", "unit": "each", "units": "each", "pc": "each", "pcs": "each",
-}
-_NUMBER_WORDS = {
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
-    "ten": 10, "twelve": 12, "a": 1, "an": 1,
-}
-_LINE = re.compile(
-    r"^\s*(?:[-*•]\s*)?(?P<qty>\d+(?:\.\d+)?|" + "|".join(_NUMBER_WORDS) + r")\s*(?:x\s*)?"
-    r"(?:(?P<unit>" + "|".join(sorted(_UNIT_ALIASES, key=len, reverse=True)) + r")\b\.?\s*)?"
-    r"(?:of\s+)?(?P<item>[A-Za-z0-9][\w\s\-/&']*?)\s*[.!]?\s*$",
-    re.I,
-)
-_DELIVERY = re.compile(r"\b(?:deliver(?:y)?|ship|needed?|by)\b.{0,30}?\b(today|tomorrow|\d{4}-\d{2}-\d{2})\b", re.I)
-_SEPARATORS = re.compile(r"[\n;]|,(?=\s*(?:\d|one|two|three|four|five|six|seven|eight|nine|ten)\b)", re.I)
-_NOISE = re.compile(r"^(?:hi|hello|hey|dear|thanks|thank you|regards|best|cheers|please|order|po\b|purchase order|sent from|from:|to:|subject:)", re.I)
-
-
-@dataclass
-class RequestedLine:
-    raw: str
-    quantity: float
-    unit: str | None
-    item_text: str
+from gluons.core import fingerprint, not_found
+from gluons.db.models import Approval, CatalogItem, Customer, Run
+from gluons.order_reader import RequestedLine
 
 
 @dataclass
@@ -61,44 +31,6 @@ class ResolvedLine:
     match: str = "unresolved"  # sku | customer_alias | catalog_alias | name | unresolved
     candidates: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
-
-
-def parse_lines(text: str) -> tuple[list[RequestedLine], list[str]]:
-    """Returns parsed lines and any text that looked like an order line but did not parse."""
-    lines: list[RequestedLine] = []
-    unparsed: list[str] = []
-    for chunk in _SEPARATORS.split(text):
-        candidate = chunk.strip()
-        if not candidate:
-            continue
-        match = _LINE.match(candidate)
-        if match is None:
-            if re.search(r"\d", candidate) and not _NOISE.match(candidate) and not _DELIVERY.search(candidate):
-                unparsed.append(candidate)
-            continue
-        if _DELIVERY.search(candidate) and not match.group("unit"):
-            continue
-        raw_qty = match.group("qty").lower()
-        quantity = float(_NUMBER_WORDS.get(raw_qty, raw_qty))
-        unit = _UNIT_ALIASES.get((match.group("unit") or "").lower())
-        lines.append(RequestedLine(candidate, quantity, unit, match.group("item").strip()))
-    return lines, unparsed
-
-
-def parse_delivery_date(text: str, today: date | None = None) -> str | None:
-    match = _DELIVERY.search(text)
-    if match is None:
-        return None
-    value = match.group(1).lower()
-    base = today or utcnow().date()
-    if value == "today":
-        return base.isoformat()
-    if value == "tomorrow":
-        return (base + timedelta(days=1)).isoformat()
-    try:
-        return date.fromisoformat(value).isoformat()
-    except ValueError:
-        return None
 
 
 def normalize(text: str) -> str:
@@ -135,6 +67,10 @@ def resolve_lines(
         result = ResolvedLine(line.raw, line.quantity, line.unit, line.item_text)
         key = normalize(line.item_text)
         item: CatalogItem | None = None
+        named = by_alias.get(normalize(line.whole or ""), [])
+        if len(named) == 1:  # "2 roll cakes" is a product here, not a cake sold by the roll.
+            line = RequestedLine(line.raw, line.quantity, None, line.whole or "")
+            result.unit, result.item_text, key = None, line.item_text, normalize(line.item_text)
         if line.item_text.lower() in by_sku:
             item, result.match = by_sku[line.item_text.lower()], "sku"
         elif key in customer_aliases and customer_aliases[key].lower() in by_sku:
@@ -166,8 +102,15 @@ def resolve_lines(
                 reasons.append(f"{item.sku} has {item.in_stock} available, and {line.quantity:g} were requested.")
             if not result.problems:
                 result.line_total_minor = int(line.quantity) * item.unit_price_minor
+        if result.sku is not None and any(earlier.sku == result.sku for earlier in resolved):
+            result.problems.append("repeated_item")
+            reasons.append(f"{result.sku} is on more than one line. Check whether the customer wants both.")
         resolved.append(result)
     return resolved, reasons
+
+
+def units_sold(session: Session) -> list[str]:
+    return list(session.scalars(select(CatalogItem.unit).distinct()))
 
 
 def order_business_key(customer_id: str | None, lines: list[ResolvedLine], delivery: str | None) -> str:
@@ -196,4 +139,21 @@ def erp_payload(
             {"sku": line.sku, "quantity": int(line.quantity), "unit_price_minor": line.unit_price_minor}
             for line in lines
         ],
+    }
+
+
+def under_review(session: Session, approval_id: str) -> dict[str, Any]:
+    approval = session.get(Approval, approval_id)
+    run = session.get(Run, approval.run_id) if approval is not None and approval.kind == "review" and approval.run_id else None
+    if run is None or not isinstance(run.state.get("lines"), list):
+        raise not_found("Order under review")
+    items = session.execute(select(CatalogItem.sku, CatalogItem.name, CatalogItem.unit).order_by(CatalogItem.name).limit(2000)).all()
+    return {
+        "approval_id": approval.id, "trust": "untrusted_customer_input", "message": str(run.input.get("text") or "")[:20_000],
+        "subject": run.input.get("subject"), "customer": (run.state.get("customer") or {}).get("name"),
+        "delivery_date": run.state.get("delivery_date"), "reasons": run.state.get("review_reasons", []),
+        "duplicate": bool(run.state.get("duplicate_of")),
+        "lines": [{key: line.get(key) for key in ("raw", "quantity", "unit", "item_text", "sku", "name", "problems", "candidates")}
+                  for line in run.state["lines"]],
+        "items": [{"sku": sku, "name": name, "unit": unit} for sku, name, unit in items],
     }

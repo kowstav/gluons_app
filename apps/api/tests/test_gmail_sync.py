@@ -147,13 +147,44 @@ def test_duplicate_message_creates_one_channel_record_and_one_shared_order_run(i
     second = gmail.ingest_message(world.tenant_id, connection_id, "message-1", transport=transport)
     assert first["runs"][0]["run_id"] == second["runs"][0]["run_id"]
     assert second["runs"][0]["duplicate"] is True
-    assert len(provider.requests) == 1
+    assert [r.url.params["format"] for r in provider.requests] == ["minimal", "full"], "one download, after the label check"
     with tenant_tx(world.tenant_id) as session:
         assert session.execute(select(func.count()).select_from(ChannelMessage)).scalar_one() == 1
         assert session.execute(select(func.count()).select_from(Run)).scalar_one() == 1
         assert session.execute(select(func.count()).select_from(ActionReceipt)).scalar_one() == 0
         run = session.execute(select(Run)).scalar_one()
         assert run.input["thread_id"] == "thread-1" and run.mode == "shadow"
+
+
+def test_mail_outside_the_chosen_label_is_never_downloaded(intake):
+    world, owner, connection_id, automation_id, provider, transport = intake
+    setup_intake(intake)
+    provider.requests.clear()
+    provider.document["labelIds"] = ["PERSONAL"]
+    assert gmail.ingest_message(world.tenant_id, connection_id, "message-1", transport=transport)["status"] == "outside_owner_label_scope"
+    assert [r.url.params["format"] for r in provider.requests] == ["minimal"]
+
+
+def test_an_unreadable_email_goes_to_a_person_once_and_is_not_retried(intake):
+    world, owner, connection_id, automation_id, provider, transport = intake
+    setup_intake(intake)
+    provider.document["payload"]["parts"][0]["body"]["data"] = "%%% not base64 %%%"
+    for _ in range(2):
+        held = gmail.ingest_or_hold(world.tenant_id, connection_id, "message-1", transport=transport)
+        assert held["status"] == "needs_review" and held["runs"] == []
+    with tenant_tx(world.tenant_id) as session:
+        message = session.execute(select(ChannelMessage)).scalar_one()
+        notice = session.execute(select(Notification).where(Notification.kind == "gmail_message_unreadable")).scalar_one()
+        assert session.execute(select(func.count()).select_from(Run)).scalar_one() == 0
+    assert message.status == "needs_review" and "could not read" in message.body and notice.resource_id == message.id
+
+
+def test_an_outage_is_still_retried(intake):
+    world, owner, connection_id, automation_id, provider, transport = intake
+    setup_intake(intake)
+    with pytest.raises(GluonsError) as down:
+        gmail.ingest_or_hold(world.tenant_id, connection_id, "message-1", transport=httpx.MockTransport(lambda request: httpx.Response(503)))
+    assert down.value.code == "GMAIL_UNAVAILABLE"
 
 
 def test_attachments_are_encrypted_and_extracted_as_untrusted_input(intake):
@@ -281,7 +312,7 @@ def test_disable_invalidates_read_grant_and_maintenance_is_readonly_for_shadow(i
     assert status["subscriptions"][0]["mode"] == "read_only_polling"
     assert "access_token" not in str(status)
     assert gmail.maintain(transport=transport)["scheduled"] >= 1
-    assert provider.requests == []
+    assert {(r.method, r.url.path.rsplit("/", 1)[-1]) for r in provider.requests} == {("GET", "labels")}
     gmail.disable(owner, connection_id, automation_id)
     assert gmail.sync_connection(world.tenant_id, connection_id, transport=transport)["status"] == "no_active_owner_grant"
     narrowed = gmail.configure(owner, connection_id, automation_id, labels=["Label_Orders"], transport=transport)
@@ -317,3 +348,76 @@ def test_provider_response_budget_is_enforced_before_buffering_message(intake, m
     with tenant_tx(world.tenant_id) as session:
         assert session.execute(select(func.count()).select_from(ChannelMessage)).scalar_one() == 0
         assert session.execute(select(func.count()).select_from(Run)).scalar_one() == 0
+
+
+def intake_alerts(world) -> list[str]:
+    with tenant_tx(world.tenant_id) as session:
+        return list(session.scalars(select(Notification.kind).where(Notification.kind.like("gmail_%")).order_by(Notification.created_at)))
+
+
+def move_grant_end(world, automation_id, days):
+    with tenant_tx(world.tenant_id) as session:
+        automation = session.get(Automation, automation_id)
+        grant = {**automation.config["gmail_ingestion"]["grant"], "expires_at": (utcnow() + timedelta(days=days)).isoformat()}
+        automation.config = {**automation.config, "gmail_ingestion": {"grant": grant, "signature": gmail._sign(grant)}}
+
+
+def test_the_owner_hears_before_mailbox_permission_ends_and_when_it_has(intake):
+    world, _, _, automation_id, provider, transport = intake
+    setup_intake(intake)
+    provider.document = {"labels": [{"id": "INBOX"}]}
+    gmail.maintain(transport=transport)
+    assert intake_alerts(world) == []
+    move_grant_end(world, automation_id, 6)
+    gmail.maintain(transport=transport)
+    gmail.maintain(transport=transport)
+    assert intake_alerts(world) == ["gmail_permission_ending"]
+    move_grant_end(world, automation_id, -1)
+    gmail.maintain(transport=transport)
+    gmail.maintain(transport=transport)
+    assert intake_alerts(world) == ["gmail_permission_ending", "gmail_permission_ended"]
+
+
+def test_a_label_removed_in_gmail_is_reported_and_looked_for_once_a_day(intake):
+    world, _, _, _, provider, transport = intake
+    setup_intake(intake)
+    provider.document = {"labels": [{"id": "SENT"}, {"id": "Label_7"}]}
+    gmail.maintain(transport=transport)
+    assert any(r.url.path.endswith("/labels") for r in provider.requests)
+    provider.requests.clear()
+    gmail.maintain(transport=transport)
+    assert intake_alerts(world) == ["gmail_label_missing"] and provider.requests == []
+
+
+def test_a_worker_that_dies_between_pages_loses_no_message_and_repeats_no_order(intake, monkeypatch):
+    world, _, connection_id, _, provider, transport = intake
+    configured = setup_intake(intake)
+    provider.next_page = "page-two"
+    saved = gmail.queue.enqueue
+
+    def die(session, kind, *args, **kwargs):
+        saved(session, kind, *args, **kwargs)
+        raise RuntimeError("worker stopped")
+
+    monkeypatch.setattr(gmail.queue, "enqueue", die)
+    with pytest.raises(RuntimeError):
+        gmail.sync_connection(world.tenant_id, connection_id, transport=transport)
+    monkeypatch.undo()
+    with tenant_tx(world.tenant_id) as session:
+        assert "page" not in json.loads(session.get(ProviderEventSubscription, configured["subscription_id"]).cursor), "the page is read again"
+        assert session.scalar(select(func.count()).select_from(Job).where(Job.kind == "gmail.ingest")) == 0
+    gmail.sync_connection(world.tenant_id, connection_id, transport=transport)
+    provider.next_page, provider.messages = None, [{"id": "message-1"}, {"id": "message-2"}]
+    gmail.sync_connection(world.tenant_id, connection_id, transport=transport)
+    with tenant_tx(world.tenant_id) as session:
+        assert session.scalar(select(func.count()).select_from(Job).where(Job.kind == "gmail.ingest")) == 2
+
+
+def test_a_message_that_lost_its_label_before_it_was_read_starts_no_order(intake):
+    world, _, connection_id, _, provider, transport = intake
+    setup_intake(intake)
+    provider.document["labelIds"] = ["Label_archive"]
+    result = gmail.ingest_message(world.tenant_id, connection_id, "message-1", transport=transport)
+    with tenant_tx(world.tenant_id) as session:
+        assert session.scalar(select(func.count()).select_from(Run)) == 0 and session.scalar(select(func.count()).select_from(ChannelMessage)) == 0
+    assert not result.get("runs")

@@ -1,0 +1,237 @@
+# Expert package for subscription_box_curated.
+# screen -> one rule node per case part -> decide -> stop, person or ready. Draft-only until
+# its planned provider operations are registered actions with sandbox evidence.
+id: gluons.subscription_box_bom_and_churn
+slug: subscription_box_bom_and_churn
+version: 1.0.0
+title: Subscription Box BOM and Churn
+domain: subscriptions
+risk_tier: R2
+regulated: false
+activation_modes:
+- historical_replay
+- shadow
+execution_scope: draft_only
+baseline_minutes_per_task: 30
+inputs:
+  type: object
+  required:
+  - facts
+  - source_evidence
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 20000
+      description: Message or document text. Untrusted.
+    facts:
+      type: object
+      minProperties: 1
+      maxProperties: 40
+      additionalProperties: false
+      properties:
+        allocation:
+          type: object
+          description: Variants, subscribers with skips and swaps, component stock and retail SKUs.
+        cycle:
+          type: object
+          description: Each subscriber's state, payment and fulfilment readbacks for the cycle.
+        inventory_updates:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+          description: Rows of sku, channel, quantity, available and buffer.
+        refund_minor:
+          type: integer
+          minimum: 0
+          description: A cash refund the case would issue.
+        refund_threshold_minor:
+          type: integer
+          minimum: 0
+          description: Refunds above this need the owner.
+        live_campaign_send:
+          type: boolean
+          description: The case would send a live campaign.
+        price_edit_count:
+          type: integer
+          minimum: 0
+          description: Prices the case would change at once.
+        live_order_total_minor:
+          type: integer
+          minimum: 0
+          description: A live order the case would place.
+        budget_cap_minor:
+          type: integer
+          minimum: 0
+          description: The owner's per-order budget cap.
+    source_evidence:
+      type: array
+      minItems: 1
+      maxItems: 50
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+outputs:
+  type: object
+  required:
+  - decision
+  properties:
+    decision:
+      type: object
+      required:
+      - status
+      - blocked_reasons
+      - review_reasons
+      - rules_run
+      - planned_operations
+      - external_actions_performed
+      - verified_external_outcome
+      properties:
+        status:
+          enum:
+          - pass
+          - needs_review
+          - blocked
+        blocked_reasons:
+          type: array
+        review_reasons:
+          type: array
+        rules_run:
+          type: array
+        planned_operations:
+          type: array
+        external_actions_performed:
+          const: 0
+        verified_external_outcome:
+          const: false
+connectors:
+- capability: subscriptions
+  providers:
+  - recharge
+  - stripe
+  purpose: Read subscriber states and charges back from billing.
+  required_for_live: true
+- capability: fulfilment
+  providers:
+  - shiprocket
+  - shippo
+  purpose: Read shipments back from fulfilment.
+  required_for_live: true
+actions: []
+default_policy:
+  mode: shadow
+  allowed_actions: []
+  guardrails: automation_config_from_blueprint
+  budget:
+    model_usd_per_run: 0
+    provider_spend_usd: 0
+    basis: Deterministic rules make no model or provider calls.
+graph:
+  entry: screen
+  nodes:
+    screen:
+      primitive: domain
+      params:
+        fn: expert.screen
+      blueprint_steps:
+      - 1
+      checkpoint: true
+      next: bom_allocation
+    bom_allocation:
+      primitive: domain
+      params:
+        fn: growth.allocate_box_bom_stock
+        facts_from: allocation
+        optional: true
+      blueprint_steps:
+      - 2
+      next: cycle_reconciliation
+    cycle_reconciliation:
+      primitive: domain
+      params:
+        fn: growth.reconcile_box_cycle
+        facts_from: cycle
+        optional: true
+      blueprint_steps:
+      - 3
+      next: decide
+    decide:
+      primitive: domain
+      params:
+        fn: expert.decide
+        planned_operations:
+        - operation: Release the cycle's fulfilment batch
+          provider: shippo
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+        - operation: Issue credits for charged skips
+          provider: recharge
+          action_registered: false
+          requires:
+          - signed owner policy
+          - connected provider
+          - independent readback
+      blueprint_steps:
+      - 4
+      checkpoint: true
+      next: finish_ready
+      branches:
+        blocked: stop_blocked
+        needs_review: review
+    stop_blocked:
+      primitive: escalate
+      params:
+        summary: 'Subscription Box BOM and Churn: a rule stopped this case. A person holds it.'
+        kind: policy_denied
+    review:
+      primitive: human_review
+      params:
+        title: 'Subscription Box BOM and Churn: a person needs to check this case'
+        subject: decision
+        risk_tier: R2
+      checkpoint: true
+      next: finish_ready
+      branches:
+        shadow: finish_review
+        approved: finish_ready
+        denied: stop_denied
+    stop_denied:
+      primitive: escalate
+      params:
+        summary: A reviewer stopped this case.
+    finish_review:
+      primitive: complete
+      params:
+        outcome: shadow_would_request_review
+        report:
+        - decision
+    finish_ready:
+      primitive: complete
+      params:
+        outcome: ready_for_owner_approval
+        report:
+        - decision
+failure_handling:
+  Component short: bom_allocation
+  Box stock mixed with retail: bom_allocation
+  Box shipped unpaid: cycle_reconciliation
+  Churn risk: cycle_reconciliation
+metrics:
+- component_shortages
+- boxes_shipped_unpaid
+- churn_risks_reviewed
+declared_status: blocked_by_external_dependency
+blockers:
+- dependency: provider_actions_and_sandbox
+  needed: 'Registered, allowlisted provider actions with sandbox readback evidence for: Release the cycle''s fulfilment batch;
+    Issue credits for charged skips.'
+  kind: provider_approval
+limitations:
+- Runs in replay and shadow only. Every planned provider operation is recorded as not_executed.
+- Decisions use owner-supplied facts or provider readbacks supplied with the case; Gluons reads nothing itself yet.
+- Guardrails come from the automation's blueprint configuration, never from the case.

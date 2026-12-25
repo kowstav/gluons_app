@@ -72,7 +72,7 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
   await expect(post).toContainText("×3");
   await page.getByRole("button", { name: "Next notification" }).click();
   await expect(page.getByText("Third order details", { exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Feed", "Live", "Insights"]);
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link")).toHaveText(["Live", "Feed", "You"]);
   await expect(page.locator("details.advanced-menu")).toBeHidden();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("feed.png"), fullPage: true });
@@ -88,7 +88,8 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
   });
   await navigate(page, "Live");
   await page.getByRole("button", { name: "Stop new work for Order intake" }).click();
-  await expect(page.getByRole("status")).toContainText("Order intake paused.");
+  // Live reloads after the pause, so its own "Checking active work" status can briefly show too.
+  await expect(page.getByRole("status").filter({ hasText: "Order intake paused." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No work running" })).toBeVisible();
 
   await page.route("**/v1/reports/operational?*", route => route.fulfill({ json: {
@@ -469,8 +470,10 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.getByLabel("Policy expiration (optional)").fill("2099-01-01T12:00");
   await page.getByRole("button", { name: "Propose policy", exact: true }).click();
   await expect(page.getByText("Policy proposed. Review and sign it before activation.")).toBeVisible();
-  await expect(page.getByText(/"allowed_recipients"/)).toContainText("proof@example.com");
-  await expect(page.getByText(/"allowed_recipients"/)).toContainText('"expires_at"');
+  const grant = page.locator(".receipt").filter({ hasText: "Policy 1" });
+  await expect(grant.getByText("proof@example.com", { exact: true })).toBeVisible();
+  await expect(grant.getByText("Expires", { exact: true })).toBeVisible();
+  await expect(grant.getByText(/"allowed_recipients"/)).toBeHidden();
   await page.getByRole("button", { name: "Start shadow trial", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "start-trial recorded." })).toBeVisible();
   await expect(page.getByText("trial shadow", { exact: true })).toBeVisible();
@@ -516,6 +519,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await expect(page.getByText("No messages received yet.")).toBeVisible();
   await navigate(page, "Your data");
   await expect(page.getByRole("heading", { name: "Close this business", exact: true })).toBeVisible();
+  await page.getByText("Download one kind of record", { exact: true }).click();
   await page.getByRole("button", { name: "automations", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Saved");
   await navigate(page, "Business launch");
@@ -547,7 +551,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   expect(consoleErrors).toEqual([]);
 });
 
-test("notification deep links, trial comparison criteria, and readable MFA setup work end to end", async ({ page }) => {
+test("notification deep links, trial comparison criteria, and readable MFA setup work end to end", async ({ page }, testInfo) => {
   await signInByEmail(page, `deeplink-${crypto.randomUUID()}@example.com`);
   await page.getByLabel("Business name", { exact: true }).fill("Deep Link QA Studio");
   await page.getByRole("button", { name: "Create business workspace" }).click();
@@ -611,6 +615,17 @@ test("notification deep links, trial comparison criteria, and readable MFA setup
   });
   await page.goto(`/automations/${created.automationId}`);
   await page.getByRole("button", { name: "trials", exact: true }).click();
+  const first = page.getByRole("group", { name: "Expected case 1" });
+  await first.getByLabel("Case name").fill("Order from Harbor Bistro");
+  await page.getByRole("button", { name: "Start defined trial", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Give every expected case a name" })).toBeVisible();
+  await first.getByLabel("Should be").fill("completed");
+  await page.getByRole("button", { name: "Add an expected case" }).click();
+  const second = page.getByRole("group", { name: "Expected case 2" });
+  await second.getByLabel("Case name").fill("Order from Harbor Bistro");
+  await second.getByLabel("Check").selectOption("Asks a person");
+  await second.getByLabel("Should be").fill("no");
+  await page.screenshot({ path: testInfo.outputPath("trial-form.png"), fullPage: true });
   await page.getByLabel("Minimum labelled cases", { exact: true }).fill("3");
   await page.getByLabel("Minimum accuracy (%)", { exact: true }).fill("90");
   await page.getByRole("button", { name: "Start defined trial", exact: true }).click();
@@ -618,6 +633,10 @@ test("notification deep links, trial comparison criteria, and readable MFA setup
   expect((trialPayload as unknown as { comparator: { pass_criteria: { min_cases: number; min_accuracy: number } } }).comparator.pass_criteria).toEqual({
     min_cases: 3,
     min_accuracy: 0.9,
+  });
+
+  expect((trialPayload as unknown as { comparator: { expected_outcomes: unknown } }).comparator.expected_outcomes).toEqual({
+    "Order from Harbor Bistro": { outcome: "completed", would_escalate: false },
   });
 
   // Check /trials/{id} deep link with the created trial

@@ -2,9 +2,17 @@
 
 All 31 blueprint skills are registered. Registration is not proof that a business workflow is implemented. The original order skill has an executable provider-action graph tested against the labelled local ERP simulator. The other 30 skills currently execute preparation and validation only; their entire external workflow remains blocked. No skill has been verified with a real provider sandbox or production account in this stage.
 
+## Release decisions
+
+`packages/skills/releases.yaml` holds one decision, a reason and what is still needed for each of the 45 skills. The skills refuse to load when a decision is missing or contradicts its contract. `multichannel_order_entry` may write after approval and `inventory_reorder` may read; both have a [promotion record](execution/skills/TEMPLATE.md). `outbound_shipping_management` and `ecommerce_returns` come next. The other 41 are draft only.
+
+The eight regulated skills, and two more that touch hiring and export rules, name the qualified person whose written review they need. No review has happened. A review covers one version, and alone it unlocks nothing.
+
+The catalog shows where the strongest evidence came from: `none`, `simulator`, `sandbox` or `live`. No skill is past `simulator`. A newer failure withdraws an older pass.
+
 ## What executes locally
 
-- The inventory reorder playbook supplements the historical catalog. From supplied stock counts and saved item rules, it calculates pack quantities and prepares supplier-grouped drafts. Threshold, quantity, and price exceptions stay visible for review. The playbook runs in replay or shadow.
+- The inventory reorder playbook (1.1.0) supplements the historical catalog. From saved item rules and a stock position, it calculates pack quantities and prepares supplier-grouped drafts. Threshold, quantity, and price exceptions stay visible for review. The stock position is either supplied counts or, when the rules name the connected ERPNext, a read of its stock bins through the gateway (`erp.stock.read`, read-only, R0): on hand less reserved, plus open purchase orders. In supervised runs a second independent read must agree, so stock that moves between reads stops the run for review; replay and shadow read once and label the result `provider_read_unverified`. It still writes nothing: no purchase order, supplier message or payment. Evidence is the labelled sandbox ERP only (`apps/api/tests/test_inventory_reorder.py`).
 - All 30 preparation contracts produce schema-checked review packets, hashes of supplied sources, missing-data questions, safety flags and an explicit `not_executed` checklist for every pending blueprint step. They have no provider-action allowlist and advertise replay/shadow only. Runtime activation also rejects draft-only contracts.
 - Inventory planning computes ingredient shortfalls and estimated purchasing costs from supplied demand, stock and on-order quantities. It does not forecast demand or place purchases.
 - Bookkeeping and accounting preparation match exact invoice reference, legal entity, currency and amount, flag duplicate/ambiguous matches and never post entries.
@@ -50,6 +58,31 @@ Every draft also runs the deterministic hard constraints in `skills/domain/const
 | `title_closing_support` | Replay/shadow preparation only | customer_title_system; domain-specific action graph and real provider evidence |
 | `website_organic_growth` | Replay/shadow preparation only | customer_cms; domain-specific action graph and real provider evidence |
 | `workflow_discovery` | Replay/shadow preparation only | consented_process_log; domain-specific action graph and real provider evidence |
+
+## Planned skill upgrades mapped to the registry
+
+towards_prod #231 named four upgrades. Only `inventory_reorder` is a registered skill; the other three names are not, and none was created, because an existing workflow is close and the provider operations they need are not registered yet.
+
+| Planned name | Closest registered workflow | What exists now | Still missing before a versioned upgrade |
+|---|---|---|---|
+| `inventory_reorder` | `inventory_reorder` 1.1.0 | ERPNext stock read with independent readback (sandbox ERP) | Shopify inventory and supplier stock reads; any purchase order action |
+| `returns_and_refunds_ops` | `ecommerce_returns` (draft-only); refund rules in `dropship_margin_and_fraud_guard` and `digital_product_mor_and_license_ops` | `stripe.refund.create` with readback, offline simulator only | Loop Returns exchange/credit connector, a read of refund state the draft can use, and a supervised `ecommerce_returns` version with an owner approval node |
+| `customer_support_triage` | `multichannel_order_entry` (inbound message intake); entitlement checks in `course_cohort_lifecycle_ops` and `digital_product_mor_and_license_ops` | Gmail and WhatsApp intake; no order, course or licence status reads | Read actions for Shopify order status, course enrolment and licence state; a ticketing connector if the owner picks one |
+| `invoicing_and_collections` | `micro_saas_onboarding_and_dunning` (dunning), `freight_order_to_cash` and `bookkeeping_reconciliation` (matching), `agency_single_link_intake_and_retainer` (deposits) | `stripe.checkout.create_session` with readback, offline simulator only | Invoice and subscription actions (Stripe Billing, Razorpay, Paddle) with readback, and Cal.com deposit reads |
+
+Existing skill ids, versions and unsigned drafts are unchanged. A draft automation saved on `inventory_reorder` 1.0.0 keeps that version's graph, and its rules load in 1.1.0 with the supplied-counts source.
+
+## Expert business packages
+
+Thirteen packages built for the business archetypes: `apparel_techpack_and_sample_gate`, `dropship_margin_and_fraud_guard`, `pod_seasonal_cutoff_and_compliance`, `course_cohort_lifecycle_ops`, `digital_product_mor_and_license_ops`, `agency_single_link_intake_and_retainer`, `local_service_dispatch_and_quote`, `micro_saas_onboarding_and_dunning`, `newsletter_flywheel_and_sponsorship_ops`, `marketplace_inventory_sync_and_killswitch`, `food_catering_triage_and_cutoff`, `subscription_box_bom_and_churn` and `india_crossborder_export_compliance`.
+
+Each runs in replay and shadow only. It screens the case, judges each supplied part with a deterministic rule from `skills/domain/` and reaches one decision: blocked (escalated), needs review (a person) or ready for the owner's approval. Rules re-check the age and origin of their facts, and decisions about provider state pass only on a provider readback supplied with the case. Gluons does not read providers for these packages yet. Guardrails come from the automation's blueprint configuration.
+
+| Skill | Executable scope | Remaining release gate |
+|---|---|---|
+| Each of the 13 packages above | Replay/shadow rule decisions; planned provider operations recorded as `not_executed` | Registered provider actions, signed policy and sandbox readback evidence for the operations each contract lists |
+
+Evidence: `apps/api/tests/test_expert_skills.py` runs all 68 fixture cases through the graphs and again through the durable worker in shadow, requiring the same outcome and reason codes and no provider receipts. `apps/api/tests/test_business_rules.py` covers the 28 rules directly. See ADR-047 and ADR-048.
 
 ## Commerce launch playbook
 

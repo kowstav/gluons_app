@@ -33,10 +33,15 @@ DATASETS: dict[str, tuple[type, str | None, tuple[str, ...]]] = {
     "setup_sessions": (m.Organization, "created_at", ("id", "setup_sessions")),
     "alert_settings": (m.Organization, "created_at", ("id", "alert_rules")),
     "memberships": (m.Membership, "created_at", ("id", "user_id", "role", "approval_tier_limit", "created_at", "removed_at")),
+    "invitations": (m.Invitation, "created_at", ("id", "email", "role", "invited_by", "expires_at", "accepted_at", "revoked_at", "created_at")),
     "connections": (m.Connection, "created_at", ("id", "provider", "environment", "account_display", "status", "account_confirmed_at", "last_checked_at", "created_at", "disconnected_at", "version")),
     "assistants": (m.AgentBinding, "created_at", ("id", "user_id", "display_name", "host_kind", "status", "created_at", "last_used_at", "revoked_at")),
+    "plans": (m.Plan, "created_at", ("id", "skill_id", "skill_version", "goal", "status", "created_by", "created_via", "created_at")),
+    # What the owner allowed, in the terms they approved. The signature itself stays out.
+    "automation_policies": (m.AutomationPolicy, "created_at", ("id", "automation_id", "policy_version", "status", "mode", "allowed_actions", "connection_ids", "resource_filters", "requires_approval_for", "auto_limits", "spend_limit_minor_per_month", "per_action_limit_minor", "currency", "data_disclosures", "approved_by", "approved_at", "expires_at", "supersedes", "revoked_at", "revoked_by", "created_by", "created_at")),
     "automations": (m.Automation, "created_at", ("id", "plan_id", "skill_id", "skill_version", "name", "mode", "status", "risk_tier", "monthly_budget_usd", "per_action_limit_usd", "current_policy_id", "created_by", "created_via", "created_at", "updated_at", "version", "trial_handoff_target_id")),
     "runs": (m.Run, "created_at", ("id", "automation_id", "skill_id", "skill_version", "policy_id", "mode", "status", "source", "cost_usd", "created_at", "started_at", "finished_at", "version")),
+    "run_events": (m.RunEvent, "created_at", ("id", "run_id", "seq", "event_type", "engine", "engine_version", "created_at")),
     "steps": (m.StepRun, "started_at", ("id", "run_id", "node_id", "primitive", "status", "attempts", "model_identifier", "started_at", "finished_at")),
     "approvals": (m.Approval, "created_at", ("id", "kind", "run_id", "automation_id", "action", "risk_tier", "payload_hash", "estimated_cost_usd", "amount_minor", "required_role", "required_approvals", "status", "expires_at", "decided_at", "consumed_at", "created_at", "version")),
     "approval_decisions": (m.ApprovalDecision, "decided_at", ("id", "approval_id", "user_id", "role", "decision", "via", "decided_at")),
@@ -50,13 +55,38 @@ DATASETS: dict[str, tuple[type, str | None, tuple[str, ...]]] = {
     "products": (m.CatalogItem, None, ("id", "sku", "name", "unit", "unit_price_minor", "currency", "in_stock", "source", "last_synced_at")),
     "customers": (m.Customer, "created_at", ("id", "name", "emails", "phones", "suppressed", "source", "created_at")),
     "orders": (m.Order, "created_at", ("id", "run_id", "channel", "customer_id", "status", "total_minor", "currency", "receipt_id", "is_test", "created_at", "updated_at")),
+    "conversations": (m.ChannelThread, "created_at", ("id", "channel", "connection_id", "counterparty", "customer_id", "status", "service_window_expires_at", "last_message_at", "created_at")),
     "messages": (m.ChannelMessage, "created_at", ("id", "thread_id", "channel", "direction", "sender", "recipient", "status", "classification", "created_at")),
     "notifications": (m.Notification, "created_at", ("id", "kind", "severity", "resource_type", "resource_id", "recipient_role", "deliver_after", "escalate_after", "escalated_at", "acknowledged_at", "acknowledged_by", "read_at", "delivered_at", "created_at")),
+    "incidents": (m.Incident, "created_at", ("id", "kind", "severity", "run_id", "automation_id", "summary", "status", "resolved_by", "resolved_at", "created_at")),
+    "phone_routes": (m.PhoneRoute, "created_at", ("id", "number", "route_mode", "state", "forwarded_from_number", "transfer_number", "business_hours", "disclosure_text", "ownership_verified", "test_call_verified", "routing_instructions", "automation_id", "created_by", "created_at", "version")),
+    "assisted_setup": (m.AssistSession, "created_at", ("id", "rep_user_id", "owner_consent_by", "owner_consent_at", "status", "expires_at", "created_at", "ended_at")),
     "calls": (m.Call, "started_at", ("id", "phone_route_id", "provider", "conversation_id", "caller", "status", "duration_seconds", "cost_usd", "run_id", "is_test", "started_at", "ended_at")),
-    "launch_plans": (m.LaunchPlan, "created_at", ("id", "country", "product_category", "budget_usd", "fulfillment_model", "stage", "branch_status", "created_by", "created_via", "created_at", "updated_at", "version")),
+    "launch_plans": (m.LaunchPlan, "created_at", ("id", "country", "product_category", "budget_usd", "fulfillment_model", "stage", "branch_status", "created_by", "created_via", "created_at", "updated_at", "version", "archetype_id", "discovery_session_id")),
+    "launch_evidence": (m.LaunchEvidence, "recorded_at", ("id", "plan_id", "stage", "kind", "is_test", "source", "receipt_id", "recorded_at")),
+    # The owner's own discovery answers. Free-text answers were screened for credentials when given.
+    "discovery_sessions": (m.DiscoverySession, "created_at", ("id", "principal_id", "created_via", "stage", "chain_id", "chain_version", "archetype_id", "current_question_id", "answers_json", "warnings_acknowledged_json", "recommended_archetypes_json", "status", "launch_plan_id", "expires_at", "created_at", "updated_at", "version")),
+    # Webhook endpoints without their vaulted secret, and events with their minimal summary (payloads are dropped when terminal).
+    "provider_webhook_endpoints": (m.ProviderWebhookEndpoint, "created_at", ("id", "provider", "connection_id", "environment", "secret_source", "status", "created_by", "created_at", "disabled_at", "last_event_at", "last_failure_at", "failure_count", "version")),
+    "provider_webhook_events": (m.ProviderWebhookEvent, "received_at", ("id", "endpoint_id", "provider", "connection_id", "environment", "external_event_id", "event_type", "payload_hash", "signature_scheme", "payload", "summary", "status", "attempts", "last_error", "dispatched", "readback", "received_at", "processed_at")),
     "suppliers": (m.Supplier, "created_at", ("id", "plan_id", "name", "contact_email", "status", "evidence_date", "first_contact_approved_at", "created_at")),
     "supplier_quotes": (m.SupplierQuote, "created_at", ("id", "supplier_id", "product", "unit_cost_minor", "currency", "moq", "lead_time_days", "shipping_minor", "duties_minor", "status", "created_at")),
     "audit": (m.AuditEvent, "created_at", ("id", "seq", "category", "event_type", "actor_kind", "actor_id", "resource_type", "resource_id", "decision", "prev_hash", "hash", "created_at")),
+}
+# Every other table that carries a business id, and why its rows are not offered. A test fails when a
+# new table is in neither list, so adding one means deciding.
+EXCLUDED: dict[str, str] = {
+    "vault_secrets": "Encrypted provider credentials.",
+    "oauth_tokens": "Assistant sign-in tokens. The assistants dataset lists each assistant and when it was used.",
+    "oauth_authorization_requests": "Short-lived assistant sign-in state.",
+    "connection_sessions": "Short-lived provider sign-in state. The connections dataset lists each account.",
+    "shopify_installs": "Store installation state with a sealed credential. The connections dataset lists each store.",
+    "provider_event_subscriptions": "Provider delivery addresses and cursors that only the integration can use.",
+    "webhook_inbox": "Raw provider deliveries waiting to be processed. The records they produce are exported.",
+    "jobs": "Internal work queue.",
+    "outbox": "Internal event queue.",
+    "api_idempotency": "Copies of recent responses, kept so a repeated request is not run twice.",
+    "budget_holds": "Money set aside for a run while it is running. Settled amounts are in usage.",
 }
 OPTIONAL_COLUMNS = {"automations": ("inventory_rules",),
                     "runs": ("inventory_rules", "inventory_snapshot", "reorder_review", "trial_handoff", "source_trial_run_id")}
@@ -81,6 +111,7 @@ def manifest(principal: Principal) -> dict:
     return {"format": "gluons.structured-export.v1", "tenant_id": principal.tenant_id, "max_page_size": 1000,
             "datasets": [{"name": name, "columns": [*columns, *OPTIONAL_COLUMNS.get(name, ())]}
                          for name, (_, _, columns) in DATASETS.items()],
+            "not_included": [{"name": name, "reason": reason} for name, reason in EXCLUDED.items()],
             "limitations": LIMITATIONS}
 
 
@@ -196,7 +227,8 @@ def export_page(principal: Principal, dataset: str, *, cursor: str | None = None
                                                for consent in row["passport_consents"]]
             if dataset == "setup_sessions":
                 keys = ("id", "intent", "launch_plan_id", "status", "version", "created_at", "expires_at", "created_by",
-                        "connection_session_id", "reused_connection_id", "reused_capabilities")
+                        "connection_session_id", "reused_connection_id", "reused_capabilities", "archetype_id", "setup_areas",
+                        "required_providers")
                 record["setup_sessions"] = [
                     {key: item.get(key) for key in keys} |
                     {key: item[key] for key in ("answers", "workflow_artifact") if key in item}

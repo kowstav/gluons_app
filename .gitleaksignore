@@ -5,3 +5,12 @@
 b36e670e15b79aa485210692266c700538a02586:apps/api/tests/test_core_identity.py:generic-api-key:177
 # Reviewed 2026-12-10: the same base64 signing-key test phrase in an earlier commit of PR #77; the test now generates its key.
 605009efe47841feb0f4ad993ee747426cd677a6:apps/api/tests/test_platform_hardening.py:generic-api-key:229
+# Reviewed 2026-12-25: placeholder values in business-engine tests (Etsy app keys and token,
+# Printify key built from repeated letters, idempotency key labels, base64 of a test phrase).
+e9aba1c5d04445b2e5a5f8400df1a3486c1b9e40:apps/api/tests/test_etsy_connector.py:generic-api-key:168
+f0f48312354c1c06d47e27f7bacfb907cecae486:apps/api/tests/test_etsy_oauth.py:generic-api-key:31
+e7f7ca5047e139daf27ae12d08db62e8c828c49b:apps/api/tests/test_discovery_verification.py:generic-api-key:266
+e7f7ca5047e139daf27ae12d08db62e8c828c49b:apps/api/tests/test_discovery_verification.py:generic-api-key:267
+e7f7ca5047e139daf27ae12d08db62e8c828c49b:apps/api/tests/test_discovery_verification.py:generic-api-key:268
+b2ea57c81a894b35dbcd05b8a82ef8d8e90c32d8:apps/api/tests/test_keyed_connections.py:generic-api-key:146
+eb34deaa325aaec9cb51df0c2ca131991add6d43:apps/api/tests/test_auth_hardening.py:generic-api-key:176

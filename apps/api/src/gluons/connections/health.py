@@ -15,8 +15,8 @@ from sqlalchemy import select
 
 from gluons import audit, events
 from gluons.actions import ProviderError
-from gluons.connections import erpnext, google
-from gluons.connections.service import get_credential
+from gluons.connections import erpnext, google, keyed
+from gluons.connections.service import get_credential, reidentify
 from gluons.core import GluonsError, utcnow
 from gluons.db.models import Connection
 from gluons.db.session import system_tx, tenant_tx
@@ -24,7 +24,8 @@ from gluons.db.session import system_tx, tenant_tx
 logger = logging.getLogger("gluons.connections.health")
 SHOPIFY_REFRESH_MARGIN = timedelta(days=14)
 WHATSAPP_WARNING = timedelta(days=7)
-REAUTH_CODES = ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_IDENTITY_UNVERIFIED", "CONNECTION_REQUIRED")
+REAUTH_CODES = ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_IDENTITY_UNVERIFIED", "CONNECTION_REQUIRED",
+                "PROVIDER_CREDENTIALS_INVALID")
 
 
 def check_all() -> dict[str, int]:
@@ -70,6 +71,8 @@ def check(tenant_id: str, connection_id: str, provider: str) -> str:
                 credential = get_credential(session, tenant_id, row)
                 if erpnext.identity(expected_site[0], credential) != row.account_display:
                     raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The authorized ERPNext account changed. Reconnect in Gluons.", status=409)
+            elif keyed.get(provider) and row.environment != "simulator":
+                reidentify(session, tenant_id, row)
             else:
                 return "skipped"
         except GluonsError as exc:
@@ -101,6 +104,17 @@ def _needs_reauth(session, row: Connection, detail: str) -> str:  # type: ignore
                  resource_type="connection", resource_id=row.id, data={"provider": row.provider})
     _notify_once(session, row, "needs_reauth", f"Reconnect {row.account_display}", f"{detail} Automations that use it wait until you do.")
     return "needs_reauth"
+
+
+def mark_needs_reauth(tenant_id: str, connection_id: str, detail: str) -> bool:
+    """Records a refusal met while using an account. False when the owner had already disconnected it."""
+    with tenant_tx(tenant_id) as session:
+        row = session.get(Connection, connection_id, with_for_update=True)
+        if row is None or row.disconnected_at is not None:
+            return False
+        if row.status == "connected":
+            _needs_reauth(session, row, detail)
+        return True
 
 
 def _notify_once(session, row: Connection, notice: str, title: str, body: str) -> None:  # type: ignore[no-untyped-def]

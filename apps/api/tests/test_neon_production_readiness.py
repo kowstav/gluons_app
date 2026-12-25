@@ -5,7 +5,7 @@ import base64
 import json
 import logging
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -26,7 +26,6 @@ from gluons import (
     launch,
     model_gateway,
     net,
-    orders,
     policy,
     trials,
     vault,
@@ -34,7 +33,7 @@ from gluons import (
 from gluons.actions import ConnectorContext, ProviderError
 from gluons.commerce import service as commerce_service
 from gluons.config import get_settings
-from gluons.connections import gmail_sync, google
+from gluons.connections import gmail_sync, google, keyed
 from gluons.connections import health as connection_health
 from gluons.connections import service as connection_service
 from gluons.connectors import erpnext as erp_connector
@@ -51,6 +50,7 @@ from gluons.db.models import (
 from gluons.db.session import public_tx, system_tx, tenant_tx
 from gluons.mcp.server import create_server
 from gluons.oauth import service as oauth_service
+from gluons.order_reader import read_order
 from gluons.runtime import lifecycle, worker
 from helpers import World, add_member, make_user
 
@@ -218,8 +218,8 @@ def test_policy_ssrf_export_orders_knowledge_and_model_gateway_guards(world: Wor
     assert net.is_private_address("::ffff:169.254.169.254") is True
 
     # 3. Orders delivery date rejects invalid calendar dates
-    assert orders.parse_delivery_date("deliver by 2026-02-31") is None
-    assert orders.parse_delivery_date("deliver by 2026-12-15") == "2026-12-15"
+    assert read_order("deliver by 2026-02-31", today=date(2026, 2, 1)).delivery_date is None
+    assert read_order("deliver by 2026-12-15", today=date(2026, 12, 1)).delivery_date == "2026-12-15"
 
     # 4. Knowledge search matches document titles too
     knowledge.add_document(world.owner, title="Coldchain Handling SOP", body="Maintain 2C to 4C during transit.")
@@ -400,7 +400,7 @@ def test_connectors_and_commerce_error_attribution_and_mcp_schema(world: World, 
         credentials=lambda: {"api_key": "k", "api_secret": "s"},
     )
     payload = erp_connector.CreateErpOrder(
-        customer="C1", reference="ref-1", items=[erp_connector.ErpOrderItem(sku="FISH-1", quantity=1, unit_price_minor=1000)]
+        customer="C1", reference="ref-1", delivery_date=(utcnow().date() + timedelta(days=1)).isoformat(), items=[erp_connector.ErpOrderItem(sku="FISH-1", quantity=1, unit_price_minor=1000)]
     )
     with net.write_permit("test_erp"):
         res = conn.execute(ctx, payload, "idem-1")
@@ -470,7 +470,8 @@ def test_connectors_and_commerce_error_attribution_and_mcp_schema(world: World, 
     tools = {t.name: t for t in anyio.run(create_server().list_tools)}
     for tool_name in ("connect_service", "connection_begin"):
         provider_schema = tools[tool_name].input_schema["properties"]["provider"]
-        assert set(provider_schema["enum"]) == {"gmail", "whatsapp_business", "shopify", "elevenlabs", "erpnext"}
+        # Native providers plus the owner key connections (ADR-058); each must be one a connection session accepts.
+        assert set(provider_schema["enum"]) == set(connection_service.PROVIDER_REQUIREMENTS) | set(keyed.KEYED)
 
     # Clean up system_tx usage of deleted org test state is handled by per-test worlds
     with public_tx():

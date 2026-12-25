@@ -1,0 +1,36 @@
+id: gluons.dropship_margin_and_fraud_guard
+version: 1.0.0
+title: Dropship Margin and Fraud Guard
+industry: Branded dropshipping
+domain: ecommerce
+description: Stop publishing or ordering below the landed-margin floor, refuse stale supplier stock, hold risky payments before
+  the supplier order and review stalled tracking.
+trigger: A product is about to be published, a supplier quote or stock feed changes, or an order arrives or ships.
+owner_outcome: A margin, stock and fraud decision per order or product, with the supplier order held when it is unsafe.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Compute landed margin from every cost and block publication or a supplier order below the floor.
+- step: 3
+  instruction: Refuse stale supplier stock and propose quantity-only listing updates above the buffer.
+- step: 4
+  instruction: Hold the supplier order on the processor's highest risk level and review stalled or missing tracking.
+- step: 5
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Margin below floor
+- Stale supplier stock
+- High fraud risk
+- Tracking stalled or missing
+metrics:
+- orders_held_for_risk
+- listings_blocked_below_margin
+- stalled_shipments
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

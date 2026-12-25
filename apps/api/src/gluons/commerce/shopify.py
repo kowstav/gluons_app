@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from gluons import vault
 from gluons.actions import ProviderError, classify_http
+from gluons.commerce import shopify_simulator
 from gluons.config import get_settings
 from gluons.core import GluonsError, utcnow, validation_failed
 from gluons.db.models import Connection
@@ -79,6 +80,8 @@ def token_metadata(result: dict) -> dict[str, str]:
 def request(shop: str, method: str, path: str, *, token: str | None = None, read_only: bool = False,
             transport: httpx.BaseTransport | None = None, **kwargs: Any) -> dict:
     shop_domain(shop)
+    if shopify_simulator.is_simulator_token(token):
+        transport = shopify_simulator.transport_for(shop)
     client = GuardedClient((shop,), transport=transport)
     headers = {"X-Shopify-Access-Token": token} if token else {}
     try:
@@ -199,3 +202,37 @@ def order_status(shop: str, token: str, order_gid: str) -> dict:
     return {"provider_record": order, "payment_confirmed": order.get("displayFinancialStatus") == "PAID" and not order.get("cancelledAt"),
             "is_test": order.get("test") is True, "delivered": False,
             "notice": "Shopify fulfillment/tracking records are not independent proof of physical delivery."}
+
+
+def selling_setup(shop: str, token: str) -> dict:
+    """Settings the owner chose in Shopify. They show what the store does, not whether it is legally right."""
+    data = graphql(shop, token, "query GluonsSellingSetup { shop { id currencyCode setupRequired taxesIncluded taxShipping shipsToCountries } }")
+    found = data.get("shop") or {}
+    countries = found.get("shipsToCountries")
+    return {"shop_id": found.get("id"), "currency": found.get("currencyCode"), "setup_required": found.get("setupRequired") is not False,
+            "taxes_included": found.get("taxesIncluded"), "tax_on_shipping": found.get("taxShipping"),
+            "ships_to": sorted(c for c in countries if isinstance(c, str)) if isinstance(countries, list) else []}
+
+
+def checkout_evidence(shop: str, token: str, order_gid: str) -> dict:
+    """One order's payment, contents, tax and shipping. Never the customer or their address."""
+    if not re.fullmatch(r"gid://shopify/Order/[0-9]+", order_gid):
+        raise validation_failed("Use a Shopify order record ID.")
+    data = graphql(shop, token, "query GluonsCheckoutEvidence($id: ID!) { order(id: $id) { id test createdAt cancelledAt displayFinancialStatus totalPriceSet { shopMoney { amount currencyCode } } totalTaxSet { shopMoney { amount currencyCode } } shippingLine { title } lineItems(first: 100) { nodes { quantity product { id } } pageInfo { hasNextPage } } } }", {"id": order_gid})
+    order = data.get("order")
+    if not order or order.get("id") != order_gid:
+        raise GluonsError("INSUFFICIENT_EVIDENCE", "The order could not be read from the authorized store.", status=409)
+    lines = order.get("lineItems") or {}
+    total, tax = ((order.get(name) or {}).get("shopMoney") or {} for name in ("totalPriceSet", "totalTaxSet"))
+    return {"order_id": order_gid, "is_test": order.get("test") is True, "created_at": order.get("createdAt"),
+            "paid": order.get("displayFinancialStatus") == "PAID" and not order.get("cancelledAt"),
+            "total": total.get("amount"), "tax": tax.get("amount"), "currency": total.get("currencyCode"),
+            "has_shipping": order.get("shippingLine") is not None, "complete": (lines.get("pageInfo") or {}).get("hasNextPage") is False,
+            "product_ids": sorted({(line.get("product") or {}).get("id") or "unknown" for line in lines.get("nodes") or []})}
+
+
+def launch_products(shop: str, token: str, product_ids: list[str]) -> dict[str, dict]:
+    if not product_ids or any(not re.fullmatch(r"gid://shopify/Product/[0-9]+", value) for value in product_ids):
+        raise validation_failed("Use Shopify product record IDs.")
+    data = graphql(shop, token, "query GluonsLaunchProducts($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title vendor description status } } }", {"ids": product_ids})
+    return {row["id"]: row for row in data.get("nodes") or [] if isinstance(row, dict) and row.get("id") in product_ids}

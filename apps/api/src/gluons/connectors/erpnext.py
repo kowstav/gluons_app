@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from collections import Counter
 from contextlib import closing
-from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -90,12 +89,16 @@ class ErpOrderConnector:
     def _send(self, call: Any, *, reconciling: bool = False, ambiguous_statuses: tuple[int, ...] = ()) -> httpx.Response:
         try:
             response = call()
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # No connection was made, so nothing was sent. A lookup still can't say what an earlier attempt did.
+            raise ProviderError("ambiguous" if reconciling else "retryable", "The ERP can't be reached.", unreachable=True) from exc
         except httpx.TimeoutException as exc:
-            raise ProviderError("ambiguous", "ERP timed out before confirming") from exc
+            raise ProviderError("ambiguous", "ERP timed out before confirming", unreachable=reconciling) from exc
         except httpx.TransportError as exc:
-            raise ProviderError("ambiguous", "ERP connection failed before confirming the outcome.") from exc
+            raise ProviderError("ambiguous", "ERP connection failed before confirming the outcome.", unreachable=reconciling) from exc
         if response.status_code in ambiguous_statuses or (reconciling and response.status_code >= 400):
-            raise ProviderError("ambiguous", "ERP did not confirm the order outcome.", status=response.status_code)
+            raise ProviderError("ambiguous", "ERP did not confirm the order outcome.", status=response.status_code,
+                                unreachable=reconciling and response.status_code in (502, 503, 504))
         if response.status_code >= 400:
             raise classify_http(response.status_code, "ERPNext refused the request.")
         return response
@@ -136,7 +139,8 @@ class ErpOrderConnector:
             if not rows:
                 if ctx.environment == "simulator":
                     return None
-                raise ProviderError("ambiguous", "ERP lookup found no order yet. Reconcile the uncertain attempt before retrying a write.")
+                raise ProviderError("ambiguous", "ERP lookup found no order yet. Reconcile the uncertain attempt before retrying a write.",
+                                    looked_and_absent=True)
             if len(rows) != 1:
                 raise ProviderError("ambiguous", "ERP lookup found multiple orders with the same reference. Reconcile before proceeding.")
             if not isinstance(rows[0], dict) or not isinstance(rows[0].get("name"), str) or not rows[0]["name"]:
@@ -181,8 +185,11 @@ class ErpOrderConnector:
 
 
 def _document(payload: CreateErpOrder) -> dict[str, Any]:
+    if not payload.delivery_date:
+        # ERPNext needs a day. Choosing one here would write something nobody approved.
+        raise ProviderError("permanent", "This order has no delivery day. Send it for review and approve it with one.")
     today = utcnow().date()
-    delivery = payload.delivery_date or (today + timedelta(days=1)).isoformat()
+    delivery = payload.delivery_date
     return {
         "doctype": "Sales Order",
         "customer": payload.customer,

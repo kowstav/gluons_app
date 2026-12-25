@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 # Facts that carry a request or a draft. Reference data such as an emergency contact list or a
@@ -365,6 +366,89 @@ def check_signoff(item: Inputs, out: Findings) -> None:
     out.preserved["professional_signoff"] = {"claimed": False, "status": "not_obtained", "required_from": reviewer}
 
 
+def _number(value: Any) -> Decimal | None:
+    """A structured number. Booleans and free text never count as amounts."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
+def check_bulk_moq_without_sample(item: Inputs, out: Findings) -> None:
+    out.checks.append("bulk_moq_without_sample_signoff")
+    facts = item.facts
+    if facts.get("action") != "purchase_order_submit":
+        return
+    required = facts.get("archetype") == "clothing_streetwear_brand" or facts.get("moq_sample_required") is True
+    if required and facts.get("sample_approved") is not True:
+        out.stop("bulk_moq_without_sample", "A bulk purchase order needs an owner-approved sample first.")
+
+
+def check_margin_floor(item: Inputs, out: Findings) -> None:
+    out.checks.append("gross_margin_floor")
+    facts = item.facts
+    action = facts.get("action")
+    floor = _number(facts.get("margin_floor_pct"))
+    if action not in ("product_publish", "supplier_order", "purchase_order_submit") or floor is None:
+        return
+    margin = _number(facts.get("net_margin_pct"))
+    if margin is None:
+        out.stop("margin_unknown", "Work out the landed margin after shipping, fees and ads before this step.")
+    elif margin < floor:
+        out.stop("margin_below_floor", f"Net margin {margin}% is below the {floor}% floor.", margin_pct=float(margin))
+
+
+_INVENTORY_FIELDS = frozenset({"sku", "channel", "quantity", "available", "buffer"})
+
+
+def check_safety_stock_floor(item: Inputs, out: Findings) -> None:
+    out.checks.append("safety_stock_floor")
+    for row in _records(item.facts.get("inventory_updates")):
+        sku = str(row.get("sku", "?"))[:80]
+        if set(row) - _INVENTORY_FIELDS:
+            out.stop("not_quantity_only", f"{sku}: an inventory update may change the quantity only.")
+            continue
+        quantity, available, buffer = (_number(row.get(key)) for key in ("quantity", "available", "buffer"))
+        if quantity is None or available is None or buffer is None:
+            out.stop("inventory_update_unchecked", f"{sku}: give the quantity, a fresh available count and the buffer.")
+        elif quantity < 0 or quantity > max(Decimal(0), available - buffer):
+            out.stop("safety_stock_floor", f"{sku}: listing {quantity} ignores the {buffer}-unit buffer on {available} available.")
+
+
+def check_owner_approval_gates(item: Inputs, out: Findings) -> None:
+    out.checks.append("owner_approval_gates")
+    facts = item.facts
+    gates = []
+    refund, threshold = _number(facts.get("refund_minor")), _number(facts.get("refund_threshold_minor"))
+    if refund is not None and (threshold is None or refund > threshold):
+        gates.append("refund_above_threshold")
+    if facts.get("live_campaign_send") is True:
+        gates.append("live_campaign_send")
+    if (_number(facts.get("price_edit_count")) or 0) > 1:
+        gates.append("bulk_price_edit")
+    order, cap = _number(facts.get("live_order_total_minor")), _number(facts.get("budget_cap_minor"))
+    if order is not None and (cap is None or order > cap):
+        gates.append("live_order_above_budget")
+    if gates:
+        out.preserved["approval_gates"] = gates
+        out.stop("owner_approval_required", "Your approval is needed for: " + ", ".join(g.replace("_", " ") for g in gates) + ".",
+                 gates=gates)
+
+
+def check_revocation_readback(item: Inputs, out: Findings) -> None:
+    out.checks.append("revoke_access_requires_readback")
+    revocation = item.facts.get("access_revocation")
+    if not isinstance(revocation, dict):
+        return
+    if revocation.get("status") == "revoked" and revocation.get("basis") != "provider_readback":
+        out.stop("revocation_unverified", "Access counts as revoked only once the provider reads it back as inactive.")
+    elif revocation.get("status") != "revoked" and revocation.get("refund_status") == "succeeded":
+        out.stop("revocation_pending", "The refund succeeded. Revoke access and read it back from the provider.")
+
+
 MARKETING = (check_contact_eligibility,)
 TRADE = (check_restricted_goods, check_sanctions)
 LEDGER = (check_entity_boundaries, check_source_citations)
@@ -390,6 +474,20 @@ CHECKS: dict[str, tuple[Callable[[Inputs, Findings], None], ...]] = {
     "bookkeeping_reconciliation": LEDGER,
     "tax_return_preparation": LEDGER,
     "accounting_practice_operations": LEDGER,
+    # Business-engine expert skills. Every one keeps the owner approval gates.
+    "apparel_techpack_and_sample_gate": (check_bulk_moq_without_sample, check_margin_floor, check_owner_approval_gates),
+    "dropship_margin_and_fraud_guard": (check_margin_floor, check_safety_stock_floor, check_owner_approval_gates),
+    "pod_seasonal_cutoff_and_compliance": (check_margin_floor, check_owner_approval_gates),
+    "course_cohort_lifecycle_ops": (check_revocation_readback, check_owner_approval_gates),
+    "digital_product_mor_and_license_ops": (check_revocation_readback, check_owner_approval_gates),
+    "agency_single_link_intake_and_retainer": (check_owner_approval_gates,),
+    "local_service_dispatch_and_quote": (check_emergency, check_licensing, check_owner_approval_gates),
+    "micro_saas_onboarding_and_dunning": (check_revocation_readback, check_owner_approval_gates),
+    "newsletter_flywheel_and_sponsorship_ops": (*MARKETING, check_fake_reviews, check_owner_approval_gates),
+    "marketplace_inventory_sync_and_killswitch": (check_safety_stock_floor, check_owner_approval_gates),
+    "food_catering_triage_and_cutoff": (check_allergens, check_payment_capture, check_owner_approval_gates),
+    "subscription_box_bom_and_churn": (check_safety_stock_floor, check_owner_approval_gates),
+    "india_crossborder_export_compliance": (*TRADE, check_owner_approval_gates),
 }
 
 

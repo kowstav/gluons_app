@@ -14,6 +14,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
+from gluons.actions import get_action
 from gluons.core import utcnow
 from gluons.db.models import ActionReceipt, Run, SkillEvidence
 from gluons.db.session import tenant_tx
@@ -24,6 +25,7 @@ from gluons.skills.domain.documents import ExtractionLimits, extract_bytes, extr
 from gluons.skills.domain.drafts import compare_quotes, inventory, prepare, reconcile
 from gluons.skills.evaluations import preparation_suite
 from gluons.skills.registry import SkillValidationError, get_registry, validate
+from test_expert_skills import EXPERT_SLUGS
 
 BLUEPRINT_CATALOG = Path(__file__).resolve().parents[3] / "gluons_blueprint" / "skills" / "catalog.json"
 BLUEPRINT_SLUGS = {entry["id"] for entry in json.loads(BLUEPRINT_CATALOG.read_text(encoding="utf-8"))}
@@ -33,12 +35,16 @@ SLUGS = sorted(BLUEPRINT_SLUGS - {"multichannel_order_entry"})
 def test_all_31_blueprint_skills_registered_and_typed():
     registry = get_registry()
     assert len(BLUEPRINT_SLUGS) == 31
-    assert set(registry.ids()) == BLUEPRINT_SLUGS | {"inventory_reorder"}
+    assert set(registry.ids()) == BLUEPRINT_SLUGS | {"inventory_reorder"} | EXPERT_SLUGS
     assert len(SLUGS) == 30
     for skill in registry.all():
         Draft202012Validator.check_schema(skill.contract.inputs)
         Draft202012Validator.check_schema(skill.contract.outputs)
-        if skill.contract.slug != "multichannel_order_entry":
+        if skill.contract.slug == "inventory_reorder":
+            # 1.1.0 reads ERP stock through the gateway and writes nothing.
+            assert skill.contract.actions == ["erp.stock.read"] and not get_action("erp.stock.read").is_write
+            assert set(skill.contract.activation_modes) == {"historical_replay", "shadow", "supervised"}
+        elif skill.contract.slug != "multichannel_order_entry":
             assert skill.contract.execution_scope == "draft_only"
             assert not skill.contract.actions
             assert set(skill.contract.activation_modes) == {"historical_replay", "shadow"}

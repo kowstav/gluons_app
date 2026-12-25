@@ -1,0 +1,132 @@
+chain_id: local_food_bakery_catering
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your bakery, home kitchen or catering business
+summary: >-
+  What you make, how orders arrive, how much the kitchen can produce in a day, when orders close, how food
+  reaches customers and whether food safety paperwork is in place.
+questions:
+  - id: q_offer_lines
+    field: offer_lines
+    prompt: What will you sell? Choose all that apply.
+    input_type: multi_choice
+    min_selected: 1
+    max_selected: 3
+    choices:
+      - id: daily_boxes
+        label: Daily or weekly boxes
+      - id: custom_cakes
+        label: Custom cakes and orders
+      - id: corporate_catering
+        label: Office and event catering
+    sets_plan_fields:
+      preferences.offer_lines: $answer
+
+  - id: q_ordering_channel
+    field: ordering_channel
+    prompt: How will customers order?
+    input_type: single_choice
+    choices:
+      - id: whatsapp_business
+        label: On WhatsApp
+        sets_plan_fields:
+          providers.email_and_messages: whatsapp_business
+      - id: web_shopify
+        label: On a Shopify order page
+        sets_plan_fields:
+          providers.web_and_storefront: shopify
+      - id: both
+        label: Both
+        sets_plan_fields:
+          providers.email_and_messages: whatsapp_business
+          providers.web_and_storefront: shopify
+    sets_plan_fields:
+      preferences.ordering_channel: $answer
+
+  - id: q_daily_capacity
+    field: daily_capacity_units
+    prompt: How many orders or boxes can your kitchen produce in one day?
+    input_type: number
+    min: 1
+    max: 2000
+    unit: orders per day
+    sets_plan_fields:
+      preferences.daily_batch_capacity: $answer
+      guardrails.daily_capacity_required: true
+
+  - id: q_advance_cutoff_hours
+    field: advance_cutoff_hours
+    prompt: How many hours before delivery must an order be placed? For next-morning delivery with an 18:00 cutoff, that is about 14.
+    input_type: number
+    min: 1
+    max: 168
+    unit: hours
+    sets_plan_fields:
+      guardrails.advance_cutoff_hours: $answer
+    risk_callouts:
+      - id: short_cutoff
+        when: {field: advance_cutoff_hours, op: lte, value: 6}
+        severity: warning
+        title: Short cutoffs mean buying ingredients without knowing demand
+        message: A cutoff the day before lets you buy and bake to confirmed orders. Same-day orders work only with stock you can sell or freeze.
+
+  - id: q_delivery_mode
+    field: delivery_mode
+    prompt: How will orders reach customers?
+    input_type: single_choice
+    choices:
+      - id: shiprocket_hyperlocal
+        label: A courier booked through Shiprocket
+        sets_plan_fields:
+          providers.shipping_and_fulfillment: shiprocket
+      - id: self_delivery
+        label: I or my own riders deliver
+        sets_plan_fields:
+          providers.shipping_and_fulfillment: local_courier
+    sets_plan_fields:
+      preferences.delivery_mode: $answer
+    risk_callouts:
+      - id: shiprocket_outside_india
+        when:
+          all:
+            - {field: delivery_mode, op: eq, value: shiprocket_hyperlocal}
+            - {field: country, op: ne, value: IN}
+        severity: warning
+        title: Shiprocket serves merchants shipping from India
+        message: Shiprocket is for parcels that leave from India. Choose your own riders or a local courier outside India.
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will take advance payments?
+    input_type: single_choice
+    choices:
+      - id: razorpay
+        label: Razorpay (India)
+      - id: stripe
+        label: Stripe
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose Razorpay unless Stripe has already approved you.
+
+  - id: q_food_safety
+    field: food_safety_ready
+    prompt: Do you hold the food business registration your country requires (FSSAI registration or licence in India), and will every item list its allergens?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.food_safety_ready: $answer
+    risk_callouts:
+      - id: food_safety_missing
+        when: {field: food_safety_ready, op: eq, value: false}
+        severity: critical
+        title: Selling food without registration or allergen labels is not allowed
+        message: >-
+          Most countries require a food business registration before selling to the public, and allergen information on every item.
+          The launch plan keeps this as a blocking step before the first paid order. This is general guidance, not legal advice.

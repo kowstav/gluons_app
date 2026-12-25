@@ -1,0 +1,34 @@
+id: gluons.subscription_box_bom_and_churn
+version: 1.0.0
+title: Subscription Box BOM and Churn
+industry: Curated subscription boxes
+domain: subscriptions
+description: Allocate components for the cycle with skips and swaps, keep box stock separate from retail, match each box to
+  its payment and shipment, and list churn risks for a retention review.
+trigger: A cycle reaches its cutoff, or payments and shipments for a cycle are reconciled.
+owner_outcome: A component allocation and a reconciled cycle, with shortages, unpaid shipments and churn risks named.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Allocate components after skips and swaps, keep box stock separate from retail and conserve every unit.
+- step: 3
+  instruction: Match boxes to payments and shipments and list churn risks for review.
+- step: 4
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Component short
+- Box stock mixed with retail
+- Box shipped unpaid
+- Churn risk
+metrics:
+- component_shortages
+- boxes_shipped_unpaid
+- churn_risks_reviewed
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.
