@@ -78,6 +78,25 @@ def test_a_second_chat_finds_what_the_first_one_left_open(world, mcp_url):
     assert again["next_step"]["tool"] == "get_business_discovery_state" and "Ask whether to continue it" in again["next_step"]["instruction"]
 
 
+def test_an_owner_can_start_over(world, mcp_url):
+    plan = discovery_sessions.start(world.owner, archetype_id="print_on_demand_merch")
+    named = {"discovery_session_id": plan["discovery_session_id"], "expected_version": plan["version"]}
+    with pytest.raises(GluonsError):
+        discovery_sessions.drop(replace(world.owner, role=Role.APPROVER), named["discovery_session_id"], expected_version=plan["version"])
+    _, [stale, dropped, fresh] = session(mcp_url, world, ("drop_business_discovery", {**named, "expected_version": plan["version"] + 1}),
+                                         ("drop_business_discovery", named), ("start_here", {"request": "build me an online tshirt store"}))
+    assert "VERSION" in str(stale) and payload(dropped)["dropped"] is True
+    assert payload(fresh)["next_step"]["tool"] == "start_business_discovery" and payload(fresh)["saved"] == []
+
+
+def test_a_plan_that_was_created_cannot_be_dropped(world):
+    plan = discovery_sessions.start(world.owner)
+    with tenant_tx(world.tenant_id, world.user_id) as db:
+        db.execute(update(DiscoverySession).where(DiscoverySession.id == plan["discovery_session_id"]).values(status="materialized"))
+    with pytest.raises(GluonsError, match="already created"):
+        discovery_sessions.drop(world.owner, plan["discovery_session_id"], expected_version=plan["version"])
+
+
 def test_several_open_setups_are_named_and_an_expired_one_is_not_offered(world):
     plan = discovery_sessions.start(world.owner)
     setup_sessions.start_guided(world.owner, "delegate_workflow", "entry-several")

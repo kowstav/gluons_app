@@ -236,6 +236,14 @@ def create_server() -> MCPServer:
         return _call(lambda p: discovery_sessions.answer(p, discovery_session_id, question_id=question_id, value=answer,
                                                          expected_version=expected_version, acknowledge=acknowledge))
 
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False})
+    def drop_business_discovery(discovery_session_id: Id, expected_version: Version) -> dict[str, Any]:
+        """Remove a business plan the owner never finished, with its answers. Use only when the owner asks to start over or drop it.
+
+        A plan that was already created can't be dropped here.
+        """
+        return _call(lambda p: discovery_sessions.drop(p, discovery_session_id, expected_version=expected_version))
+
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}, meta=_app_callable())
     def revise_business_discovery_answer(discovery_session_id: Id, question_id: Id, expected_version: Version) -> dict[str, Any]:
         """Reopen an earlier answer the owner wants to change. It and every later answer are asked again in order.

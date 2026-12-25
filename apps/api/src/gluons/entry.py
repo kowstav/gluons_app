@@ -113,7 +113,8 @@ def begin(principal: Principal, request: str) -> dict[str, Any]:
         match = archetypes.match_goal(principal, text[:300])["match"]
         open_plan = next((item for item in saved if item["kind"] == "business_plan"), None)
         if open_plan is not None:
-            next_step = _step(open_plan["tool"], "A plan is already open. Ask whether to continue it or start another with start_business_discovery.", **open_plan["arguments"])
+            next_step = _step(open_plan["tool"], "A plan is already open. Ask whether to continue it or start fresh. For a fresh start, call "
+                              "drop_business_discovery for this one if the owner no longer wants it, then start_business_discovery.", **open_plan["arguments"])
         elif match is not None:
             next_step = _step("start_business_discovery", f"Start with {match['display_name']} and ask only the returned question. The owner can choose another type.",
                               archetype_id=match["archetype_id"])
