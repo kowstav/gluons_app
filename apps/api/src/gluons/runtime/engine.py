@@ -15,7 +15,7 @@ from typing import Any
 
 from sqlalchemy import select, update
 
-from gluons import audit, events, queue, run_log
+from gluons import audit, events, queue, recovery, run_log
 from gluons.config import get_settings
 from gluons.core import GluonsError, new_id, utcnow
 from gluons.db.models import Automation, Connection, Incident, Organization, Run, StepRun
@@ -126,6 +126,22 @@ def _next_node(skill: SkillContract, node: Node, outcome: StepOutcome) -> str | 
     return node.next
 
 
+def _needs_reconciling(session, run: Run, step: StepRun, node: Node, outcome: StepOutcome) -> str:
+    step.status = "reconciliation_required"
+    step.error = outcome.error
+    transition_run(run, "reconciliation_required")
+    run.error = outcome.error
+    _open_incident(
+        session,
+        run,
+        "reconciliation_required",
+        "A write needs a person to check it against the source system.",
+        {"node": node.id, "error": outcome.error, "output": outcome.output},
+        severity="critical",
+    )
+    return "reconciliation_required"
+
+
 def _reopen_step(session, run: Run, node: Node) -> None:
     """A graph can come back to a step, such as matching the lines a reviewer corrected. That is new work.
 
@@ -187,23 +203,14 @@ def _apply_outcome(session, run: Run, step: StepRun, node: Node, skill: SkillCon
         return "waiting_external"
 
     if outcome.kind == "reconcile":
-        step.status = "reconciliation_required"
-        step.error = outcome.error
-        transition_run(run, "reconciliation_required")
-        run.error = outcome.error
-        _open_incident(
-            session,
-            run,
-            "reconciliation_required",
-            "A write needs a person to check it against the source system.",
-            {"node": node.id, "error": outcome.error, "output": outcome.output},
-            severity="critical",
-        )
-        return "reconciliation_required"
+        return _needs_reconciling(session, run, step, node, outcome)
 
     if outcome.kind == "retry":
         step.attempts += 1
         step.error = outcome.error
+        if step.attempts > MAX_STEP_ATTEMPTS and recovery.is_unresolved(session, run.id, step.id):
+            # The write may exist. Calling this a failure would invite someone to enter the work twice.
+            return _needs_reconciling(session, run, step, node, outcome)
         if step.attempts > MAX_STEP_ATTEMPTS:
             finish_step("failed")
             return _fail_run(session, run, f"{node.id} kept failing: {outcome.error}", node, outcome)

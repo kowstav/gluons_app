@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from gluons import approvals, events, gateway, queue
+from gluons import approvals, events, gateway, queue, recovery
 from gluons.config import get_settings
 from gluons.core import new_id, utcnow
 from gluons.db.models import Automation, Incident, Job, Organization, OutboxEvent
@@ -55,8 +55,8 @@ def _gmail_sync(job: Job, worker_id: str) -> None:
 
 @handler("gmail.ingest")
 def _gmail_ingest(job: Job, worker_id: str) -> None:
-    from gluons.connections.gmail_sync import ingest_message
-    ingest_message(job.tenant_id, job.payload["connection_id"], job.payload["message_id"])
+    from gluons.connections.gmail_sync import ingest_or_hold
+    ingest_or_hold(job.tenant_id, job.payload["connection_id"], job.payload["message_id"])
 
 
 @handler("gmail.maintain")
@@ -129,6 +129,7 @@ def _reconcile_sweep(job: Job, worker_id: str) -> None:
     with system_tx() as session:
         tenants = session.execute(select(Automation.tenant_id).distinct()).scalars().all()
     for tenant_id in tenants:
+        recovery.wake_new_month(tenant_id)
         stale = gateway.reconcile_stale(tenant_id)
         if not stale:
             continue
@@ -152,6 +153,7 @@ def _reconcile_sweep(job: Job, worker_id: str) -> None:
                             diagnosis=item,
                         )
                     )
+        recovery.sweep(tenant_id)
 
 
 @handler("outbox.publish")
@@ -233,12 +235,14 @@ def _dead_letter(job: Job, error: str) -> None:
 def _handle(job: Job, worker_id: str) -> None:
     fn = HANDLERS.get(job.kind)
     if fn is None:
-        queue.fail(job, f"no handler for {job.kind}")
+        if queue.fail(job, f"no handler for {job.kind}") == "dead":
+            _dead_letter(job, f"no handler for {job.kind}")
         return
     try:
         fn(job, worker_id)
     except RetryLater as retry:
-        queue.fail(job, "not ready", retry_after=retry.retry_after)
+        if queue.fail(job, "not ready", retry_after=retry.retry_after) == "dead":
+            _dead_letter(job, "The work was still busy after every attempt.")
         return
     except Exception as exc:  # noqa: BLE001 - a failing job must never stop the worker
         logger.exception("job failed", extra={"job_id": job.id, "kind": job.kind})

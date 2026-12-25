@@ -135,7 +135,8 @@ class ErpOrderConnector:
             if not rows:
                 if ctx.environment == "simulator":
                     return None
-                raise ProviderError("ambiguous", "ERP lookup found no order yet. Reconcile the uncertain attempt before retrying a write.")
+                raise ProviderError("ambiguous", "ERP lookup found no order yet. Reconcile the uncertain attempt before retrying a write.",
+                                    looked_and_absent=True)
             if len(rows) != 1:
                 raise ProviderError("ambiguous", "ERP lookup found multiple orders with the same reference. Reconcile before proceeding.")
             if not isinstance(rows[0], dict) or not isinstance(rows[0].get("name"), str) or not rows[0]["name"]:

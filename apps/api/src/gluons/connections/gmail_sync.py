@@ -431,6 +431,50 @@ def _sent_at(document: dict) -> str | None:
         return None
 
 
+def _in_scope(document: dict, automations: list[Automation]) -> bool:
+    labels = set(document.get("labelIds", []))
+    allowed = any(labels.intersection(a.config["gmail_ingestion"]["grant"]["labels"]) for a in automations)
+    return allowed and not labels.intersection({"SENT", "DRAFT", "SPAM", "TRASH"})
+
+
+UNREADABLE = frozenset({"GMAIL_INVALID_CONTENT", "GMAIL_CONTENT_LIMIT", "GMAIL_MESSAGE_LIMIT"})
+
+
+def ingest_or_hold(tenant_id: str, connection_id: str, message_id: str, *, transport: Any = None) -> dict:
+    """An email that can't be read safely will not become readable. Hand it to a person instead of retrying."""
+    try:
+        return ingest_message(tenant_id, connection_id, message_id, transport=transport)
+    except GluonsError as exc:
+        if exc.code not in UNREADABLE:
+            raise
+        return _hold_unreadable(tenant_id, connection_id, message_id, exc.message)
+
+
+def _hold_unreadable(tenant_id: str, connection_id: str, message_id: str, reason: str) -> dict:
+    external_id = f"{connection_id}:{message_id}"
+    with tenant_tx(tenant_id) as session:
+        connection = _connection(session, connection_id)
+        held = session.execute(select(ChannelMessage.id).where(
+            ChannelMessage.channel == "email", ChannelMessage.external_message_id == external_id)).first()
+        if held is None:
+            thread = ChannelThread(id=new_id("thr"), tenant_id=tenant_id, channel="email", connection_id=connection_id,
+                                   external_thread_id=f"{external_id}:unread", counterparty="", last_message_at=utcnow())
+            session.add(thread)
+            session.flush()
+            message = ChannelMessage(id=new_id("msg"), tenant_id=tenant_id, thread_id=thread.id, channel="email", direction="inbound",
+                                     external_message_id=external_id, sender="", recipient=connection.account_display, subject="",
+                                     body=f"[Gluons could not read this email: {reason} Open it in Gmail.]", attachments=[],
+                                     classification="human_review_required", status="needs_review",
+                                     metadata_json={"attachment_review_required": True, "unreadable": reason})
+            session.add(message)
+            session.flush()
+            events.notify(session, tenant_id, kind="gmail_message_unreadable", title="An incoming email could not be read",
+                          body=f"{reason} No order was started. Open the email in Gmail and enter the order yourself if it is one.",
+                          severity="action", link="/connections", resource_type="channel_message", resource_id=message.id,
+                          recipient_role=Role.OPERATOR, escalate_after=utcnow() + timedelta(minutes=20))
+    return {"status": "needs_review", "runs": [], "message_id": message_id}
+
+
 def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, transport: Any = None) -> dict:
     if not MESSAGE_ID.fullmatch(message_id):
         raise validation_failed("Invalid Gmail message identifier.")
@@ -452,14 +496,18 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                       **({"subject": saved.subject} if saved.subject else {})} if saved else None
         if stored is None:
             try:
+                # Labels first. Mail outside the labels the owner chose is never downloaded.
+                outline = _request(tenant_id, connection_id, f"/messages/{message_id}", params={"format": "minimal", "fields": "id,labelIds"},
+                                   transport=transport)
+                if not _in_scope(outline, automations):
+                    return {"status": "outside_owner_label_scope"}
                 document = _request(tenant_id, connection_id, f"/messages/{message_id}", params={"format": "full"}, transport=transport)
             except GluonsError as exc:
                 if exc.code == "GMAIL_NOT_FOUND":
                     return {"status": "deleted_before_ingestion"}
                 raise
             labels = set(document.get("labelIds", []))
-            allowed = [a for a in automations if labels.intersection(a.config["gmail_ingestion"]["grant"]["labels"])]
-            if not allowed or labels.intersection({"SENT", "DRAFT", "SPAM", "TRASH"}):
+            if not _in_scope(document, automations):  # The owner may have moved it between the two reads.
                 return {"status": "outside_owner_label_scope"}
             headers = {str(h.get("name", "")).lower(): str(h.get("value", "")) for h in document.get("payload", {}).get("headers", [])}
             sender_name, sender = next(((name, address) for name, address in getaddresses([headers.get("from", "")]) if address), ("", ""))

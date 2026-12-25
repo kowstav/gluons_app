@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 from sqlalchemy import select
 
-from gluons import audit, vault
+from gluons import audit, recovery, vault
 from gluons.actions import ProviderError
 from gluons.authz import Principal, Role
 from gluons.config import get_settings
@@ -133,6 +133,36 @@ def _keyed_status(session: Any, row: ConnectionSession) -> dict:
     return result
 
 
+def _may_replace_key(session: Any, principal: Principal, connection: Connection, credentials: dict[str, Any]) -> bool:
+    """A lapsed account always takes a new key. A working one takes a different key, as in a planned rotation."""
+    if connection.status != "connected" or not connection.credential_ref:
+        return True
+    return vault.read(session, principal.tenant_id, connection.credential_ref) != credentials
+
+
+def _replace_key(session: Any, principal: Principal, row: ConnectionSession, connection: Connection, credentials: dict[str, Any], *,
+                 display: str, metadata: dict[str, Any]) -> None:
+    """Same account, new key. The connection keeps its id, so automations and signed policies keep working.
+
+    The caller has just proved with the new key that the provider reports the same account. The owner still
+    confirms it again before anything runs, and work that waited on the account then continues by itself.
+    """
+    old = connection.credential_ref
+    connection.credential_ref = vault.store(session, principal.tenant_id, connection.provider, credentials)
+    if old:
+        vault.destroy(session, principal.tenant_id, old)
+    now = utcnow()
+    connection.status, connection.account_display, connection.last_checked_at = "connected", display, now
+    connection.metadata_json = metadata
+    connection.status_detail = "New key checked. Confirm this account to continue the work that waited on it."
+    connection.account_confirmed_at = connection.account_confirmed_by = None
+    connection.version += 1
+    row.consumed_at, row.connection_id, row.status = now, connection.id, "authorized"
+    session.flush()
+    audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.key_replaced",
+                 actor=principal, resource_type="connection", resource_id=connection.id, data={"provider": connection.provider})
+
+
 def authorize_keyed(principal: Principal, session_id: str, fields: dict[str, str], *, transport: Any = None) -> dict:
     """The owner pastes a provider key in Gluons Web. One read-only identity request checks it before it is stored."""
     _owner_browser(principal)
@@ -157,11 +187,16 @@ def authorize_keyed(principal: Principal, session_id: str, fields: dict[str, str
         existing = session.scalar(select(Connection).where(
             Connection.provider == row.provider, Connection.external_account_id == found.account_id,
             Connection.disconnected_at.is_(None)).with_for_update())
-        if existing is not None:
-            raise GluonsError("CONNECTION_ALREADY_EXISTS", f"This {provider.title} account is already connected. Disconnect it "
-                              "before connecting it again.", status=409)
+        if existing is not None and not _may_replace_key(session, principal, existing, found.credentials):
+            raise GluonsError("CONNECTION_ALREADY_EXISTS", f"This {provider.title} account is already connected with this key.", status=409)
         scopes = found.scopes if found.scopes is not None else accounts.simulator_scopes(row.provider)
         now = utcnow()
+        if existing is not None:
+            existing.granted_scopes = scopes
+            _replace_key(session, principal, row, existing, found.credentials, display=found.display,
+                         metadata={**found.metadata, "connected_with": "owner_key",
+                                   "scopes_source": "provider" if found.scopes is not None else "declared"})
+            return _keyed_status(session, row)
         connection = Connection(
             id=new_id("con"), tenant_id=principal.tenant_id, provider=row.provider, environment=found.environment,
             external_account_id=found.account_id, account_display=found.display, created_by=principal.actor_id,
@@ -239,12 +274,18 @@ def oauth_callback(principal: Principal, provider_name: str, *, state: str, code
             existing = session.scalar(select(Connection).where(
                 Connection.provider == provider_name, Connection.external_account_id == found.account_id,
                 Connection.disconnected_at.is_(None)).with_for_update())
-            if existing is not None:
+            if existing is not None and existing.status == "connected":
                 raise GluonsError("CONNECTION_ALREADY_EXISTS", f"This {provider.title} shop is already connected. Disconnect it "
                                   "before connecting it again.", status=409)
             now = utcnow()
             stored = {name: credential[name] for name in ("keystring", "shared_secret", "access_token", "refresh_token", "scope")}
-            connection = Connection(
+            connection = existing
+            if connection is not None:
+                connection.granted_scopes = found.scopes or []
+                connection.token_expires_at = now + timedelta(seconds=int(credential["expires_in"]))
+                _replace_key(session, principal, row, connection, stored, display=found.display,
+                             metadata={**found.metadata, "connected_with": "owner_app_oauth", "scopes_source": "provider"})
+            connection = connection or Connection(
                 id=new_id("con"), tenant_id=principal.tenant_id, provider=provider_name, environment=found.environment,
                 external_account_id=found.account_id, account_display=found.display, created_by=principal.actor_id,
                 credential_ref=vault.store(session, principal.tenant_id, provider_name, stored),
@@ -322,7 +363,10 @@ def authorize_erpnext(principal: Principal, session_id: str, *, api_key: str, ap
             Connection.provider == "erpnext", Connection.external_account_id == account_id, Connection.disconnected_at.is_(None),
         ).with_for_update())
         if connection is not None:
-            raise GluonsError("CONNECTION_ALREADY_EXISTS", "Reuse this ERPNext account or disconnect it before changing the key.", status=409)
+            if not _may_replace_key(session, principal, connection, credentials):
+                raise GluonsError("CONNECTION_ALREADY_EXISTS", "This ERPNext account is already connected with this key.", status=409)
+            _replace_key(session, principal, row, connection, credentials, display=account, metadata={"base_url": origin})
+            return _erp_setup_status(session, row)
         now = utcnow()
         connection = Connection(
             id=new_id("con"), tenant_id=principal.tenant_id, provider="erpnext", environment=environment,
@@ -539,8 +583,10 @@ def confirm_account(principal: Principal, connection_id: str) -> dict:
         row.account_confirmed_at = utcnow()
         row.account_confirmed_by = principal.actor_id
         row.version += 1
-        audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.account_confirmed", actor=principal, resource_type="connection", resource_id=row.id)
-        return _connection(row)
+        resumed = recovery.wake_waiting(session, principal.tenant_id, reason="account_reconnected", connection_id=row.id)
+        audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="connection.account_confirmed", actor=principal, resource_type="connection", resource_id=row.id,
+                     data={"resumed_tasks": resumed})
+        return {**_connection(row), "resumed_tasks": resumed}
 
 
 def disconnect(principal: Principal, connection_id: str) -> dict:
