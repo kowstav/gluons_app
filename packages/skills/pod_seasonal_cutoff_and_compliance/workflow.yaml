@@ -1,0 +1,36 @@
+id: gluons.pod_seasonal_cutoff_and_compliance
+version: 1.0.0
+title: Print-on-Demand Seasonal Cutoff and Compliance
+industry: Print-on-demand merchandise
+domain: ecommerce
+description: Check the design sample, the delivery cutoff on the slowest route and the owner's policy sign-off before a print-on-demand
+  order or campaign, keep landed margin above the floor and draft returns wording for personalised goods.
+trigger: A seasonal campaign or order is about to go live, or the returns policy needs drafting.
+owner_outcome: A go, review or stop decision with the slack in days and a returns draft that needs legal review.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Check the design sample, the slowest delivery route and the policy sign-off against the deliver-by date.
+- step: 3
+  instruction: Compute landed margin and block publication below the floor.
+- step: 4
+  instruction: Draft returns wording that keeps faulty-goods rights for personalised items, for legal review.
+- step: 5
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Delivery cutoff missed
+- Design sample or policy not signed off
+- Margin below floor
+- Returns wording needs legal review
+metrics:
+- orders_past_cutoff
+- campaigns_held_for_sample
+- listings_blocked_below_margin
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

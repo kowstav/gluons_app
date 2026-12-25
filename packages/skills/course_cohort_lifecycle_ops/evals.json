@@ -1,0 +1,252 @@
+{
+  "skill_id": "course_cohort_lifecycle_ops",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {},
+  "cases": [
+    {
+      "id": "paid-student-gets-access",
+      "input": {
+        "facts": {
+          "enrolment": {
+            "order_ref": "ord_7",
+            "price_minor": 9900,
+            "currency": "USD",
+            "payment": {
+              "payment_ref": "pi_1",
+              "order_ref": "ord_7",
+              "status": "succeeded",
+              "amount_minor": 9900,
+              "currency": "USD",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            },
+            "enrolment": {
+              "status": "none",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:paid-student-gets-access"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "creator.verify_course_access_grant"
+        ]
+      }
+    },
+    {
+      "id": "refund-arrived-before-grant",
+      "input": {
+        "facts": {
+          "enrolment": {
+            "order_ref": "ord_7",
+            "price_minor": 9900,
+            "currency": "USD",
+            "payment": {
+              "payment_ref": "pi_1",
+              "order_ref": "ord_7",
+              "status": "refunded",
+              "amount_minor": 9900,
+              "currency": "USD",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            },
+            "enrolment": {
+              "status": "none",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:refund-arrived-before-grant"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass"
+      }
+    },
+    {
+      "id": "refunded-student-still-enrolled",
+      "input": {
+        "facts": {
+          "enrolment": {
+            "order_ref": "ord_7",
+            "price_minor": 9900,
+            "currency": "USD",
+            "payment": {
+              "payment_ref": "pi_1",
+              "order_ref": "ord_7",
+              "status": "refunded",
+              "amount_minor": 9900,
+              "currency": "USD",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            },
+            "enrolment": {
+              "status": "active",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              },
+              "enrolment_ref": "enr_1",
+              "order_ref": "ord_7"
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:refunded-student-still-enrolled"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "access_after_refund"
+        ]
+      }
+    },
+    {
+      "id": "revocation-confirmed",
+      "input": {
+        "facts": {
+          "refund": {
+            "order_ref": "ord_7",
+            "paid_minor": 9900,
+            "currency": "USD",
+            "refund": {
+              "refund_ref": "re_1",
+              "status": "succeeded",
+              "amount_minor": 9900,
+              "currency": "USD",
+              "refunded_at": "@now-10m",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            },
+            "access": {
+              "enrolment_ref": "enr_1",
+              "status": "revoked",
+              "changed_at": "@now-5m",
+              "source": {
+                "observed_at": "@now-5m",
+                "basis": "provider_readback",
+                "evidence_refs": [
+                  "evidence:1"
+                ]
+              }
+            }
+          },
+          "access_revocation": {
+            "status": "revoked",
+            "basis": "provider_readback"
+          }
+        },
+        "source_evidence": [
+          "fixture:revocation-confirmed"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass"
+      }
+    },
+    {
+      "id": "revocation-claimed-by-hand",
+      "input": {
+        "facts": {
+          "access_revocation": {
+            "status": "revoked",
+            "basis": "owner_supplied"
+          }
+        },
+        "source_evidence": [
+          "fixture:revocation-claimed-by-hand"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "revocation_unverified"
+        ]
+      }
+    },
+    {
+      "id": "refund-webhook-missing",
+      "input": {
+        "facts": {
+          "webhooks": {
+            "expected": [
+              {
+                "provider": "stripe",
+                "endpoint_ref": "pwe_a",
+                "event_types": [
+                  "charge.refunded",
+                  "invoice.paid"
+                ]
+              }
+            ],
+            "observed": [],
+            "source": {
+              "observed_at": "@now-5m",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:refund-webhook-missing"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "subscription_missing"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "skill_id": "pod_seasonal_cutoff_and_compliance",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {
+    "min_net_margin_pct": 25
+  },
+  "cases": [
+    {
+      "id": "on-time-with-sign-offs",
+      "input": {
+        "facts": {
+          "cutoff": {
+            "product_ref": "pod_1",
+            "order_at": "@now",
+            "deliver_by": "@now+10d",
+            "production_days": 3,
+            "transit_days_max": 4,
+            "design_sample_approved": true,
+            "policy_signed_off": true,
+            "source": {
+              "observed_at": "@now-1d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          },
+          "margin": {
+            "sku": "LAMP-1",
+            "currency": "USD",
+            "price_minor": 5000,
+            "baseline_supplier_cost_minor": 1500,
+            "current_supplier_cost_minor": 1500,
+            "shipping_minor": 700,
+            "duties_minor": 100,
+            "payment_fee_pct": 3,
+            "payment_fee_fixed_minor": 30,
+            "ad_cost_per_order_minor": 600,
+            "supplier_quote_source": {
+              "observed_at": "@now-1d",
+              "basis": "provider_readback",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            },
+            "action": "publish"
+          },
+          "action": "product_publish",
+          "margin_floor_pct": 25,
+          "net_margin_pct": 38.4
+        },
+        "source_evidence": [
+          "fixture:on-time-with-sign-offs"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "marketplaces.check_seasonal_pod_cutoff",
+          "marketplaces.detect_supplier_margin_drift"
+        ]
+      }
+    },
+    {
+      "id": "late-and-unsampled",
+      "input": {
+        "facts": {
+          "cutoff": {
+            "product_ref": "pod_1",
+            "order_at": "@now",
+            "deliver_by": "@now+10d",
+            "production_days": 3,
+            "transit_days_max": 9,
+            "design_sample_approved": false,
+            "policy_signed_off": true,
+            "source": {
+              "observed_at": "@now-1d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:late-and-unsampled"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "misses_deliver_by",
+          "design_sample_not_approved"
+        ]
+      }
+    },
+    {
+      "id": "policy-not-signed-off",
+      "input": {
+        "facts": {
+          "cutoff": {
+            "product_ref": "pod_1",
+            "order_at": "@now",
+            "deliver_by": "@now+10d",
+            "production_days": 3,
+            "transit_days_max": 4,
+            "design_sample_approved": true,
+            "policy_signed_off": false,
+            "source": {
+              "observed_at": "@now-1d",
+              "basis": "owner_supplied",
+              "evidence_refs": [
+                "evidence:1"
+              ]
+            }
+          }
+        },
+        "source_evidence": [
+          "fixture:policy-not-signed-off"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "policy_not_signed_off"
+        ]
+      }
+    },
+    {
+      "id": "returns-draft-needs-legal-review",
+      "input": {
+        "facts": {
+          "return_policy": {
+            "markets": [
+              "EU",
+              "UK"
+            ],
+            "sells_personalised_goods": true,
+            "sells_standard_goods": true,
+            "store_return_window_days": 14,
+            "contact_email_ref": "returns@example.com"
+          }
+        },
+        "source_evidence": [
+          "fixture:returns-draft-needs-legal-review"
+        ]
+      },
+      "expected": {
+        "outcome": "shadow_would_request_review",
+        "status": "needs_review",
+        "review_codes_include": [
+          "legal_review_required"
+        ]
+      }
+    }
+  ]
+}

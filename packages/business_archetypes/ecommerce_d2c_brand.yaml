@@ -1,0 +1,115 @@
+# Branded direct-to-consumer store selling owned inventory.
+id: ecommerce_d2c_brand
+version: 1.0.0
+display_name: Branded D2C E-commerce
+tagline: Sell a focused range of your own branded products from your own store, with retention email and exchange-first returns.
+category: commerce
+business_model: physical_goods
+audience: [b2c]
+inventory_profile: bulk_inventory
+fulfillment_risk: medium
+capital_tier_usd:
+  min: 1500
+  recommended: 4000
+  breakdown:
+    - {item: "First inventory batch for 3-6 hero products", cost_usd: 1800}
+    - {item: "Samples and product photography", cost_usd: 500}
+    - {item: "Storefront plan and essential apps for three months", cost_usd: 300}
+    - {item: "Branding and packaging", cost_usd: 400}
+    - {item: "Launch ad test budget", cost_usd: 800}
+    - {item: "Policies, domain and contingency", cost_usd: 200}
+time_to_first_revenue_days: {min: 14, typical: 45}
+weekly_hours_min: 15
+fulfillment_mode: batch_manufacturing
+skill_affinities:
+  - {skill: operations, weight: 3}
+  - {skill: design, weight: 2}
+  - {skill: writing, weight: 2}
+  - {skill: visual_craft, weight: 2}
+  - {skill: sales_outreach, weight: 1}
+interest_tags: [ecommerce, brand, d2c, skincare, home goods, accessories, physical products, shopify]
+disqualifiers:
+  - id: india_stripe_direct
+    when: {all: [{field: country, op: eq, value: IN}, {field: payment_preference, op: eq, value: stripe_direct}]}
+    effect: warn
+    message: Stripe India accounts are invite-only. Plan on Razorpay for Indian customers.
+    reroute_providers: [razorpay]
+recommended_providers:
+  web_and_storefront: {primary: shopify, why: "Hosted checkout, apps and inventory in one place; Gluons reads and drafts products through it."}
+  receive_payments: {primary: stripe, alternatives: [razorpay], why: "Cards and wallets with Radar fraud screening; Razorpay for Indian UPI and net banking."}
+  email_and_messages: {primary: klaviyo, alternatives: [whatsapp_business], why: "Flows for cart recovery and post-purchase retention."}
+  shipping_and_fulfillment: {primary: shippo, alternatives: [shiprocket], also_uses: [loop_returns], why: "Rate shopping and labels; Loop keeps returns exchange-first."}
+required_setup_areas: [web_and_storefront, receive_payments, email_and_messages, shipping_and_fulfillment]
+question_chain_id: ecommerce_d2c_brand
+skill_bundle: [inventory_reorder, abandoned_cart_retention, ecommerce_returns, outbound_shipping_management]
+automation_triggers:
+  - id: weekly_reorder_review
+    skill: inventory_reorder
+    kind: schedule
+    interval_seconds: 604800
+    description: Weekly stock review that drafts reorders against your thresholds.
+    initial_state: paused_pending_owner_approval
+  - id: cart_recovery_on_checkout
+    skill: abandoned_cart_retention
+    kind: provider_webhook
+    provider: shopify
+    event_types: [checkouts/update]
+    description: Prepare a cart recovery draft when a checkout is abandoned.
+    initial_state: paused_pending_owner_approval
+domain_constraints:
+  min_gross_margin_pct: 50
+  min_net_margin_pct: 15
+  inventory_safety_buffer: 5
+  refund_approval_threshold_usd: 100
+  max_launch_skus: 12
+risk_warnings:
+  - id: too_many_skus
+    severity: high
+    title: Launching too many products
+    detail: A wide first catalog spreads cash across slow sellers and leaves no budget to restock the products that work.
+    mitigation: Launch with 3-6 hero products and expand only from sell-through data.
+  - id: ads_exceed_margin
+    severity: high
+    title: Customer acquisition cost above first-order margin
+    detail: Paid ads that cost more than the contribution margin of a first order lose money on every sale until repeat purchases arrive.
+    mitigation: Compute margin after product, shipping, payment fees, returns and ads before scaling spend.
+  - id: cash_refund_leakage
+    severity: medium
+    title: Cash refunds instead of exchanges
+    detail: Defaulting to cash refunds turns fixable size or colour issues into lost revenue.
+    mitigation: Offer exchange or store credit first while keeping refunds available for faulty goods.
+  - id: manual_stock_counts
+    severity: medium
+    title: Stockouts from manual counts
+    detail: Counting stock by hand misses fast movers and causes oversells during promotions.
+    mitigation: Run a weekly reorder review against thresholds and a safety buffer.
+compliance_and_tax_notes:
+  global:
+    - Publish refund, shipping and privacy policies before the first sale.
+    - Storefront tax settings calculate tax; they do not register the business to collect it.
+  us_eu_uk:
+    - US FTC Mail Order Rule requires shipping within the stated time, or 30 days, and notifying customers of delays.
+    - EU and UK consumers have a 14-day right to withdraw from distance purchases; state it at checkout.
+    - Products sold to EU consumers need an EU responsible person and safety information under the General Product Safety Regulation.
+  india_export:
+    - Check GST registration early; selling through e-commerce platforms can require registration below the usual turnover threshold.
+    - The Consumer Protection (E-Commerce) Rules, 2020 require seller details and a grievance officer on the store.
+    - Pre-packaged goods need Legal Metrology declarations such as MRP and net quantity.
+    - Physical exports need an IEC, AD Code registration at the port and shipping bills.
+thirty_day_roadmap:
+  day_1_3:
+    - {id: pick_hero_products, title: "Choose 3-6 hero products and model the margin for each"}
+    - {id: connect_store, title: "Connect the Shopify store", setup_area: web_and_storefront}
+    - {id: choose_payments, title: "Choose and verify the payment processor", setup_area: receive_payments}
+  day_4_10:
+    - {id: order_samples, title: "Order samples and photograph them"}
+    - {id: shipping_and_returns, title: "Set shipping rates and an exchange-first returns policy", setup_area: shipping_and_fulfillment}
+    - {id: connect_email, title: "Connect Klaviyo and draft the welcome flow", setup_area: email_and_messages}
+  day_11_20:
+    - {id: draft_listings, title: "Stage product drafts with source evidence"}
+    - {id: reorder_rules, title: "Save reorder thresholds and run a shadow review", skill: inventory_reorder}
+    - {id: test_checkout, title: "Run a permitted test checkout in sandbox mode"}
+  day_21_30:
+    - {id: soft_launch, title: "Soft launch to a small audience"}
+    - {id: cart_recovery_shadow, title: "Review cart recovery drafts in shadow mode", skill: abandoned_cart_retention}
+    - {id: first_returns_review, title: "Review the first returns with exchange-first rules", skill: ecommerce_returns}

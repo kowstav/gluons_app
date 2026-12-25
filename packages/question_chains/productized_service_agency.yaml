@@ -1,0 +1,95 @@
+chain_id: productized_service_agency
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your productized service
+summary: >-
+  One fixed deliverable at a fixed price, one link that books and takes payment, one workspace and a turnaround you can keep.
+questions:
+  - id: q_core_deliverable
+    field: core_deliverable
+    prompt: Describe the one deliverable you will sell, in a few words. For example, "a landing page in five days".
+    input_type: text
+    max_length: 120
+    sets_plan_fields:
+      preferences.core_deliverable: $answer
+      plan.product_category: $answer
+
+  - id: q_price_usd
+    field: price_usd
+    prompt: What will you charge for it, in US dollars?
+    input_type: number
+    min: 50
+    max: 50000
+    unit: USD
+    sets_plan_fields:
+      preferences.price_usd: $answer
+    risk_callouts:
+      - id: underpriced_service
+        when: {field: price_usd, op: lte, value: 149}
+        severity: info
+        title: Low prices leave no room for revisions
+        message: At this price a single extra revision can erase the margin. Fixed scope and a revision limit protect it.
+        requires_acknowledgement: false
+
+  - id: q_billing_cadence
+    field: billing_cadence
+    prompt: How will clients pay?
+    input_type: single_choice
+    choices:
+      - id: one_time_sprint
+        label: Once per delivery
+      - id: monthly_retainer
+        label: A monthly subscription for ongoing deliveries
+    sets_plan_fields:
+      preferences.billing_cadence: $answer
+
+  - id: q_single_link_intake
+    field: intake_method
+    prompt: Should clients book and pay through a single link?
+    input_type: single_choice
+    choices:
+      - id: calcom_stripe
+        label: Yes, a Cal.com booking page with Stripe payment
+        sets_plan_fields:
+          providers.bookings_and_scheduling: calcom
+          providers.receive_payments: stripe
+      - id: calcom_razorpay
+        label: Yes, a Cal.com booking page and a Razorpay payment link
+        sets_plan_fields:
+          providers.bookings_and_scheduling: calcom
+          providers.receive_payments: razorpay
+      - id: manual_intake
+        label: No, I will agree scope by email first
+    sets_plan_fields:
+      preferences.intake_method: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: intake_method, op: eq, value: calcom_stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose the Razorpay option unless Stripe has already approved you.
+
+  - id: q_workspace
+    field: workspace
+    prompt: Where will each client's project live?
+    input_type: single_choice
+    choices:
+      - id: notion
+        label: Notion
+      - id: google_drive
+        label: Google Drive
+    sets_plan_fields:
+      providers.documents_and_data: $answer
+
+  - id: q_sla_hours
+    field: sla_hours
+    prompt: How many hours will you promise between a paid booking and delivery?
+    input_type: number
+    min: 4
+    max: 480
+    unit: hours
+    sets_plan_fields:
+      preferences.sla_turnaround_hours: $answer

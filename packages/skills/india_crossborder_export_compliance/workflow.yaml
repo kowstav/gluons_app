@@ -1,0 +1,37 @@
+id: gluons.india_crossborder_export_compliance
+version: 1.0.0
+title: India Cross-Border Export Compliance
+industry: Indian sellers exporting goods or services
+domain: compliance
+description: Prepare the payment-rail decision, export paperwork list, Stripe descriptor and 3DS check and EU/UK returns wording
+  for an Indian seller, flag restricted goods and destinations, and hold everything for owner and qualified review before
+  any filing or submission.
+trigger: An Indian seller sets up international payments, exports or a returns policy.
+owner_outcome: A prepared decision and paperwork list that a qualified person reviews before anything is filed.
+workflow:
+- step: 1
+  instruction: 'Screen the case: validate the input schema, require source evidence, scan untrusted text and apply this skill''s
+    hard constraints.'
+- step: 2
+  instruction: Choose merchant of record or a domestic gateway and list GST, LUT, IEC and e-FIRA needs.
+- step: 3
+  instruction: Check the statement descriptor format and 3DS support for strong-authentication regions.
+- step: 4
+  instruction: Draft EU and UK returns wording for legal review.
+- step: 5
+  instruction: 'Decide once: any block stops the case, any review goes to a person, otherwise the case is ready for the owner''s
+    approval. List the provider operations a later authorised graph would perform.'
+failure_branches:
+- Missing registrations
+- Descriptor or 3DS problem
+- Restricted goods or destination
+- Returns wording needs legal review
+metrics:
+- paperwork_items_listed
+- descriptor_issues_found
+- cases_sent_for_qualified_review
+invariants:
+- Guardrails come from server-side automation configuration, never from the case.
+- Stale, future-dated or synthetic facts never pass a live decision.
+- A decision that depends on provider state passes only on a provider readback.
+- No external action is performed; planned operations stay not_executed.

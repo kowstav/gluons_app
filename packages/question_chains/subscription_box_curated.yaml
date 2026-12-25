@@ -1,0 +1,117 @@
+chain_id: subscription_box_curated
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your subscription box
+summary: >-
+  Theme, billing frequency, components, overlap with single-item sales, the monthly cutoff, skip and pause, and carrier choice.
+questions:
+  - id: q_box_theme
+    field: box_theme
+    prompt: What is the box about? For example, "specialty coffee" or "kids' science kits".
+    input_type: text
+    max_length: 120
+    sets_plan_fields:
+      preferences.box_theme: $answer
+      plan.product_category: $answer
+
+  - id: q_billing_frequency
+    field: billing_frequency
+    prompt: How often will subscribers be billed?
+    input_type: single_choice
+    choices:
+      - id: monthly
+        label: Monthly
+      - id: quarterly
+        label: Quarterly
+    sets_plan_fields:
+      preferences.billing_frequency: $answer
+
+  - id: q_component_count
+    field: component_count
+    prompt: How many separate items go in each box?
+    input_type: number
+    min: 1
+    max: 20
+    unit: items
+    sets_plan_fields:
+      preferences.component_count: $answer
+
+  - id: q_retail_overlap
+    field: retail_overlap
+    prompt: Will you also sell the box's items one at a time?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.retail_overlap: $answer
+      guardrails.separate_bom_required: true
+    risk_callouts:
+      - id: shared_stock
+        when: {field: retail_overlap, op: eq, value: true}
+        severity: info
+        title: Boxes and single items draw on the same stock
+        message: The plan keeps a separate bill of materials for boxes, so single-item sales cannot quietly empty next month's boxes.
+        requires_acknowledgement: false
+
+  - id: q_cutoff_day
+    field: cutoff_day
+    prompt: On which day of the month do box contents lock and billing run? Choose 1 to 28.
+    input_type: number
+    min: 1
+    max: 28
+    unit: day of month
+    sets_plan_fields:
+      preferences.monthly_cutoff_day: $answer
+
+  - id: q_skip_pause
+    field: skip_pause_enabled
+    prompt: Can subscribers skip a box or pause their subscription?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.skip_pause_enabled: $answer
+    risk_callouts:
+      - id: no_skip_pause
+        when: {field: skip_pause_enabled, op: eq, value: false}
+        severity: warning
+        title: Without skip or pause, subscribers cancel instead
+        message: A subscriber who wants one month off and cannot skip usually cancels. Skip and pause keep them on the list.
+
+  - id: q_carrier
+    field: carrier
+    prompt: Which shipping service will buy labels for the boxes?
+    input_type: single_choice
+    choices:
+      - id: shippo
+        label: Shippo
+      - id: shiprocket
+        label: Shiprocket (India)
+    sets_plan_fields:
+      providers.shipping_and_fulfillment: $answer
+    risk_callouts:
+      - id: shiprocket_outside_india
+        when:
+          all:
+            - {field: carrier, op: eq, value: shiprocket}
+            - {field: country, op: ne, value: IN}
+        severity: warning
+        title: Shiprocket serves merchants shipping from India
+        message: Shiprocket is for parcels that leave from India. Choose Shippo if you ship from another country.
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will bill subscribers?
+    input_type: single_choice
+    choices:
+      - id: stripe
+        label: Stripe
+      - id: razorpay
+        label: Razorpay (India)
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose Razorpay unless Stripe has already approved you.

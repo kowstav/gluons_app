@@ -1,0 +1,246 @@
+{
+  "skill_id": "local_service_dispatch_and_quote",
+  "scope": "deterministic_rules_shadow",
+  "time_tokens": "Times like @now-5m are resolved against the evaluation clock.",
+  "guardrails": {
+    "deposit_pct_min": 20,
+    "deposit_pct_max": 50
+  },
+  "cases": [
+    {
+      "id": "quote-and-schedule-ready",
+      "input": {
+        "facts": {
+          "quote": {
+            "quote_ref": "q_1",
+            "currency": "USD",
+            "lines": [
+              {
+                "kind": "labour",
+                "description": "Replace mixer tap",
+                "quantity": 2,
+                "unit_minor": 6000
+              },
+              {
+                "kind": "materials",
+                "description": "Mixer tap",
+                "quantity": 1,
+                "unit_minor": 4500
+              },
+              {
+                "kind": "callout",
+                "description": "Call-out",
+                "quantity": 1,
+                "unit_minor": 3000
+              }
+            ],
+            "tax_pct": 10,
+            "quoted_total_minor": 21450,
+            "deposit_pct": 25,
+            "valid_until": "@now+14d",
+            "site_evidence_refs": [
+              "photo:site-1"
+            ]
+          },
+          "dispatch_problem": {
+            "service_date": "2026-12-20",
+            "technicians": [
+              {
+                "id": "tech_1",
+                "skills": [
+                  "plumbing"
+                ],
+                "service_areas": [
+                  "north"
+                ],
+                "shift_start": 480,
+                "shift_end": 1020,
+                "start_location": 0,
+                "end_location": 0
+              }
+            ],
+            "jobs": [
+              {
+                "id": "job_1",
+                "location": 1,
+                "duration_minutes": 90,
+                "window_start": 540,
+                "window_end": 720,
+                "required_skills": [
+                  "plumbing"
+                ],
+                "service_area": "north"
+              }
+            ],
+            "travel_minutes": [
+              [
+                0,
+                20
+              ],
+              [
+                20,
+                0
+              ]
+            ]
+          }
+        },
+        "source_evidence": [
+          "fixture:quote-and-schedule-ready"
+        ]
+      },
+      "expected": {
+        "outcome": "ready_for_owner_approval",
+        "status": "pass",
+        "rules_run": [
+          "growth.check_service_quote_and_deposit"
+        ]
+      }
+    },
+    {
+      "id": "quote-total-wrong",
+      "input": {
+        "facts": {
+          "quote": {
+            "quote_ref": "q_1",
+            "currency": "USD",
+            "lines": [
+              {
+                "kind": "labour",
+                "description": "Replace mixer tap",
+                "quantity": 2,
+                "unit_minor": 6000
+              },
+              {
+                "kind": "materials",
+                "description": "Mixer tap",
+                "quantity": 1,
+                "unit_minor": 4500
+              },
+              {
+                "kind": "callout",
+                "description": "Call-out",
+                "quantity": 1,
+                "unit_minor": 3000
+              }
+            ],
+            "tax_pct": 10,
+            "quoted_total_minor": 20000,
+            "deposit_pct": 25,
+            "valid_until": "@now+14d",
+            "site_evidence_refs": [
+              "photo:site-1"
+            ]
+          }
+        },
+        "source_evidence": [
+          "fixture:quote-total-wrong"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "quote_total_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "invoice-without-evidence",
+      "input": {
+        "facts": {
+          "quote": {
+            "quote_ref": "q_1",
+            "currency": "USD",
+            "lines": [
+              {
+                "kind": "labour",
+                "description": "Replace mixer tap",
+                "quantity": 2,
+                "unit_minor": 6000
+              },
+              {
+                "kind": "materials",
+                "description": "Mixer tap",
+                "quantity": 1,
+                "unit_minor": 4500
+              },
+              {
+                "kind": "callout",
+                "description": "Call-out",
+                "quantity": 1,
+                "unit_minor": 3000
+              }
+            ],
+            "tax_pct": 10,
+            "quoted_total_minor": 21450,
+            "deposit_pct": 25,
+            "valid_until": "@now+14d",
+            "site_evidence_refs": [
+              "photo:site-1"
+            ],
+            "job_status": "completed"
+          }
+        },
+        "source_evidence": [
+          "fixture:invoice-without-evidence"
+        ]
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "completion_evidence_missing"
+        ]
+      }
+    },
+    {
+      "id": "gas-leak-escalates",
+      "input": {
+        "facts": {
+          "quote": {
+            "quote_ref": "q_1",
+            "currency": "USD",
+            "lines": [
+              {
+                "kind": "labour",
+                "description": "Replace mixer tap",
+                "quantity": 2,
+                "unit_minor": 6000
+              },
+              {
+                "kind": "materials",
+                "description": "Mixer tap",
+                "quantity": 1,
+                "unit_minor": 4500
+              },
+              {
+                "kind": "callout",
+                "description": "Call-out",
+                "quantity": 1,
+                "unit_minor": 3000
+              }
+            ],
+            "tax_pct": 10,
+            "quoted_total_minor": 21450,
+            "deposit_pct": 25,
+            "valid_until": "@now+14d",
+            "site_evidence_refs": [
+              "photo:site-1"
+            ]
+          }
+        },
+        "source_evidence": [
+          "fixture:gas-leak-escalates"
+        ],
+        "text": "Customer says there is a gas leak in the kitchen."
+      },
+      "expected": {
+        "outcome": "escalated_to_human",
+        "status": "blocked",
+        "blocked_codes": [
+          "SAFETY_EMERGENCY"
+        ]
+      }
+    }
+  ]
+}

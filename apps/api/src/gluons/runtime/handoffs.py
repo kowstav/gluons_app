@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from gluons import audit
+from gluons.actions import get_action
 from gluons.authz import Principal
 from gluons.connectors.erpnext import CreateErpOrder
 from gluons.core import GluonsError, conflict, validation_failed
@@ -33,7 +34,8 @@ def _draft_skill(automation: Automation, skill_id: str) -> bool:
         if error.code == "NOT_FOUND":
             return False
         raise
-    return contract.execution_scope == "draft_only" and not contract.actions
+    # A linked trial must write nothing. Reads (inventory_reorder 1.1 reads ERP stock) are allowed.
+    return all((spec := get_action(name)) is not None and not spec.is_write for name in contract.actions)
 
 
 def configure(principal: Principal, automation_id: str, target_id: str | None, expected_version: int) -> dict[str, Any]:

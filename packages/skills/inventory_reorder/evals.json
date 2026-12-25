@@ -38,5 +38,42 @@
       "counts": [{"sku": "BEANS", "available": 3, "on_order": 2}],
       "expected": {"status": "needs_review", "reason": "stock_location_mismatch"}
     }
+  ],
+  "provider_read_cases": [
+    {
+      "id": "reserved-stock-is-not-available",
+      "read": {"warehouse": "Warehouse", "stock": {"BEANS": {"actual_qty": 12, "ordered_qty": 0, "reserved_qty": 5, "projected_qty": 7}}},
+      "expected": {"status": "draft", "stock_position": 7, "quantity": 18, "estimated_cost_minor": 8100}
+    },
+    {
+      "id": "open-purchase-orders-count-as-incoming",
+      "read": {"warehouse": "Warehouse", "stock": {"BEANS": {"actual_qty": 4, "ordered_qty": 6, "reserved_qty": 0, "projected_qty": 10}}},
+      "expected": {"status": "stock_sufficient", "stock_position": 10}
+    },
+    {
+      "id": "no-stock-record",
+      "read": {"warehouse": "Warehouse", "stock": {"BEANS": null}},
+      "expected": {"status": "needs_review", "reason": "missing_stock_record"}
+    },
+    {
+      "id": "fractional-quantity",
+      "read": {"warehouse": "Warehouse", "stock": {"BEANS": {"actual_qty": null, "ordered_qty": 0, "reserved_qty": 0, "projected_qty": null}}},
+      "expected": {"status": "needs_review", "reason": "unreadable_stock_quantity"}
+    },
+    {
+      "id": "negative-stock",
+      "read": {"warehouse": "Warehouse", "stock": {"BEANS": {"actual_qty": -2, "ordered_qty": 0, "reserved_qty": 0, "projected_qty": -2}}},
+      "expected": {"status": "needs_review", "reason": "negative_stock"}
+    },
+    {
+      "id": "read-from-another-warehouse",
+      "read": {"warehouse": "Outlet", "stock": {"BEANS": {"actual_qty": 3, "ordered_qty": 0, "reserved_qty": 0, "projected_qty": 3}}},
+      "expected": {"status": "needs_review", "reason": "stock_read_unavailable"}
+    },
+    {
+      "id": "no-read-at-all",
+      "read": null,
+      "expected": {"status": "needs_review", "reason": "stock_read_unavailable"}
+    }
   ]
 }

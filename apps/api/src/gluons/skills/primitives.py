@@ -181,10 +181,24 @@ def run_action(ctx: StepContext, node: Node) -> StepOutcome:
                 "verified": result.verified,
             }
         }
+    if params.get("keep_read") and result.status in ("success", "preview") and _is_read(name):
+        # Only a read's data is kept. A write's preview describes what would happen, never a result.
+        outcome.state = {params.get("store_as", node.id): {
+            "data": result.receipt if result.status == "success" else result.preview,
+            "verified": result.status == "success" and result.verified,
+            "receipt_id": result.receipt_id,
+        }}
     if outcome.branch == "denied" and "denied" not in node.branches:
         # An unhandled denial must stop the run, never fall through to the next step.
         return StepOutcome(kind="fail", output=outcome.output, error=f"POLICY_DENIED: {','.join(result.reasons)}")
     return outcome
+
+
+def _is_read(name: str) -> bool:
+    from gluons.actions import get_action
+
+    spec = get_action(name)
+    return spec is not None and not spec.is_write
 
 
 @primitive("complete")

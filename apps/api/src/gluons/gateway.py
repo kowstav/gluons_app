@@ -445,7 +445,8 @@ def _connector_context(request: ActionRequest) -> ConnectorContext:
             current = session.get(Connection, connection.id, with_for_update=True)
             if current is None or current.disconnected_at or current.status != "connected":
                 raise ProviderError("auth", "this connection has been disconnected or needs reauthorization")
-            if current.provider == "gmail":
+            if current.provider in ("gmail", "etsy"):
+                # Both refresh short-lived OAuth tokens under a row lock before use.
                 from gluons.connections.service import get_credential
                 try:
                     return get_credential(session, request.tenant_id, current)

@@ -1,0 +1,327 @@
+# Generated from apps/api/src/gluons/question_chains/chain.py (QuestionChain). Do not edit by hand.
+# Regenerate: .venv/Scripts/python.exe -c "import yaml; from gluons.question_chains.loader import json_schema; print(yaml.safe_dump(json_schema(), sort_keys=True))"
+$defs:
+  Choice:
+    additionalProperties: false
+    properties:
+      badge:
+        anyOf:
+        - maxLength: 40
+          type: string
+        - type: 'null'
+        default: null
+        title: Badge
+      description:
+        anyOf:
+        - maxLength: 400
+          type: string
+        - type: 'null'
+        default: null
+        title: Description
+      id:
+        pattern: ^[a-z0-9][a-z0-9_]{0,63}$
+        title: Id
+        type: string
+      label:
+        maxLength: 120
+        minLength: 1
+        title: Label
+        type: string
+      sets_plan_fields:
+        additionalProperties:
+          anyOf:
+          - type: string
+          - type: integer
+          - type: number
+          - type: boolean
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+        maxProperties: 8
+        title: Sets Plan Fields
+        type: object
+    required:
+    - id
+    - label
+    title: Choice
+    type: object
+  Condition:
+    additionalProperties: false
+    description: 'Exactly one of: a field comparison, `all`, `any` or `not`.'
+    properties:
+      all:
+        anyOf:
+        - items:
+            $ref: '#/$defs/Condition'
+          minItems: 1
+          type: array
+        - type: 'null'
+        default: null
+        title: All
+      any:
+        anyOf:
+        - items:
+            $ref: '#/$defs/Condition'
+          minItems: 1
+          type: array
+        - type: 'null'
+        default: null
+        title: Any
+      field:
+        anyOf:
+        - pattern: ^[a-z][a-z0-9_]*$
+          type: string
+        - type: 'null'
+        default: null
+        title: Field
+      not:
+        anyOf:
+        - $ref: '#/$defs/Condition'
+        - type: 'null'
+        default: null
+      op:
+        anyOf:
+        - enum:
+          - eq
+          - ne
+          - in
+          - not_in
+          - gte
+          - lte
+          - contains
+          - not_contains
+          - exists
+          type: string
+        - type: 'null'
+        default: null
+        title: Op
+      value:
+        default: null
+        title: Value
+    title: Condition
+    type: object
+  Question:
+    additionalProperties: false
+    properties:
+      choices:
+        items:
+          $ref: '#/$defs/Choice'
+        maxItems: 20
+        title: Choices
+        type: array
+      dynamic_choices:
+        anyOf:
+        - enum:
+          - recommendations
+          - archetypes
+          type: string
+        - type: 'null'
+        default: null
+        title: Dynamic Choices
+      field:
+        maxLength: 64
+        pattern: ^[a-z][a-z0-9_]*$
+        title: Field
+        type: string
+      format:
+        anyOf:
+        - const: country_code
+          type: string
+        - type: 'null'
+        default: null
+        title: Format
+      help:
+        anyOf:
+        - maxLength: 600
+          type: string
+        - type: 'null'
+        default: null
+        title: Help
+      id:
+        pattern: ^q_[a-z0-9_]{2,60}$
+        title: Id
+        type: string
+      input_type:
+        enum:
+        - single_choice
+        - multi_choice
+        - text
+        - number
+        - boolean
+        title: Input Type
+        type: string
+      integer:
+        default: true
+        title: Integer
+        type: boolean
+      max:
+        anyOf:
+        - type: number
+        - type: 'null'
+        default: null
+        title: Max
+      max_length:
+        default: 200
+        maximum: 1000
+        minimum: 1
+        title: Max Length
+        type: integer
+      max_selected:
+        anyOf:
+        - maximum: 20
+          minimum: 1
+          type: integer
+        - type: 'null'
+        default: null
+        title: Max Selected
+      min:
+        anyOf:
+        - type: number
+        - type: 'null'
+        default: null
+        title: Min
+      min_selected:
+        default: 1
+        maximum: 20
+        minimum: 1
+        title: Min Selected
+        type: integer
+      prompt:
+        maxLength: 500
+        minLength: 5
+        title: Prompt
+        type: string
+      risk_callouts:
+        items:
+          $ref: '#/$defs/RiskCallout'
+        maxItems: 6
+        title: Risk Callouts
+        type: array
+      selects_archetype:
+        default: false
+        title: Selects Archetype
+        type: boolean
+      sets_plan_fields:
+        additionalProperties:
+          anyOf:
+          - type: string
+          - type: integer
+          - type: number
+          - type: boolean
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+        maxProperties: 8
+        title: Sets Plan Fields
+        type: object
+      suggest_from:
+        anyOf:
+        - const: passport_country
+          type: string
+        - type: 'null'
+        default: null
+        title: Suggest From
+      unit:
+        anyOf:
+        - maxLength: 30
+          type: string
+        - type: 'null'
+        default: null
+        title: Unit
+      when:
+        anyOf:
+        - $ref: '#/$defs/Condition'
+        - type: 'null'
+        default: null
+    required:
+    - id
+    - field
+    - prompt
+    - input_type
+    title: Question
+    type: object
+  RiskCallout:
+    additionalProperties: false
+    description: A warning shown the moment an answer makes it relevant, before the
+      answer is saved.
+    properties:
+      id:
+        pattern: ^[a-z][a-z0-9_]{2,63}$
+        title: Id
+        type: string
+      message:
+        maxLength: 900
+        minLength: 10
+        title: Message
+        type: string
+      requires_acknowledgement:
+        default: true
+        title: Requires Acknowledgement
+        type: boolean
+      severity:
+        enum:
+        - info
+        - warning
+        - critical
+        title: Severity
+        type: string
+      title:
+        maxLength: 120
+        minLength: 3
+        title: Title
+        type: string
+      when:
+        $ref: '#/$defs/Condition'
+    required:
+    - id
+    - when
+    - severity
+    - title
+    - message
+    title: RiskCallout
+    type: object
+$id: https://gluons.app/schemas/question_chain.json
+additionalProperties: false
+properties:
+  chain_id:
+    pattern: ^[a-z][a-z0-9_]{2,63}$
+    title: Chain Id
+    type: string
+  questions:
+    items:
+      $ref: '#/$defs/Question'
+    maxItems: 30
+    minItems: 1
+    title: Questions
+    type: array
+  stage:
+    enum:
+    - discovery
+    - archetype_deep_dive
+    title: Stage
+    type: string
+  summary:
+    maxLength: 600
+    minLength: 10
+    title: Summary
+    type: string
+  title:
+    maxLength: 120
+    minLength: 3
+    title: Title
+    type: string
+  version:
+    pattern: ^\d+\.\d+\.\d+$
+    title: Version
+    type: string
+required:
+- chain_id
+- version
+- stage
+- title
+- summary
+- questions
+title: Gluons question chain
+type: object

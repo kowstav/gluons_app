@@ -15,8 +15,8 @@ from sqlalchemy import select
 
 from gluons import audit, events
 from gluons.actions import ProviderError
-from gluons.connections import erpnext, google
-from gluons.connections.service import get_credential
+from gluons.connections import erpnext, google, keyed
+from gluons.connections.service import get_credential, reidentify
 from gluons.core import GluonsError, utcnow
 from gluons.db.models import Connection
 from gluons.db.session import system_tx, tenant_tx
@@ -24,7 +24,8 @@ from gluons.db.session import system_tx, tenant_tx
 logger = logging.getLogger("gluons.connections.health")
 SHOPIFY_REFRESH_MARGIN = timedelta(days=14)
 WHATSAPP_WARNING = timedelta(days=7)
-REAUTH_CODES = ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_IDENTITY_UNVERIFIED", "CONNECTION_REQUIRED")
+REAUTH_CODES = ("CONNECTION_REAUTH_REQUIRED", "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_IDENTITY_UNVERIFIED", "CONNECTION_REQUIRED",
+                "PROVIDER_CREDENTIALS_INVALID")
 
 
 def check_all() -> dict[str, int]:
@@ -70,6 +71,8 @@ def check(tenant_id: str, connection_id: str, provider: str) -> str:
                 credential = get_credential(session, tenant_id, row)
                 if erpnext.identity(expected_site[0], credential) != row.account_display:
                     raise GluonsError("PROVIDER_IDENTITY_MISMATCH", "The authorized ERPNext account changed. Reconnect in Gluons.", status=409)
+            elif keyed.get(provider) and row.environment != "simulator":
+                reidentify(session, tenant_id, row)
             else:
                 return "skipped"
         except GluonsError as exc:

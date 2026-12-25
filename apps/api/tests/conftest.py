@@ -97,6 +97,9 @@ class Erp:
     def orders(self) -> list[dict]:
         return httpx.get(f"{self.base}/__sim/orders", timeout=5).json()["orders"]
 
+    def bins(self, *rows: dict) -> None:
+        httpx.post(f"{self.base}/__sim/bins", json=list(rows), timeout=5).raise_for_status()
+
     def reset(self) -> None:
         httpx.post(f"{self.base}/__sim/reset", timeout=15).raise_for_status()
 

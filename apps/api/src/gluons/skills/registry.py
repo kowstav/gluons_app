@@ -131,7 +131,7 @@ class SkillRegistry:
 
     def get(self, skill_id: str, version: str | None = None) -> SkillContract:
         skill = self.loaded(skill_id)
-        if version is not None and skill.contract.version != version:
+        if version is not None and version != skill.contract.version and version not in skill.contract.replaces_versions:
             raise not_found("Skill version")
         return skill.contract
 

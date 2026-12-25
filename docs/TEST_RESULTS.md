@@ -2,6 +2,190 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Loop Returns cash-refund approval and dispositions (2026-12-12)
+
+Claude, `claude/business-engine`: Loop Returns processing that includes a cash refund is a separate action with its own permission, verified only when Loop records the approved refund, and item dispositions are sent and read back (ADR-060). This is simulator and provider-double evidence only: no Loop shop or key was used. The web app did not change in this round, so Playwright was not rerun.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1558 passed**, 0 failed, 0 skipped |
+| `test_loop_returns_connector.py` (13 new tests, offline simulator; 2 provider doubles). Coverage: <ul><li>Plain processing refuses a return with an outstanding cash refund, and a policy without the refund action denies it.</li><li>An approved refund is verified only after Loop closes the return and records exactly the approved amount; one more is a readback mismatch.</li><li>A changed refund, a partly recorded refund, a refund already recorded and an unreadable amount are refused before sending.</li><li>A refund issued before inspection lets plain processing finish, and plain processing flags any refund Loop records without approval.</li><li>Dispositions go only to the named return's line items and are read back; a lost reply is recovered by reading, not resending.</li><li>Provider double: every read sends `currency_type=shop`, the assessment body is Loop's shape, and Loop's 403 is a refusal rather than a broken key.</li></ul> | Passed |
+| `test_loop_returns_connector.py`, `test_keyed_connections.py` and the provider webhook files together | 121 passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
+## Etsy shops through the owner's own Etsy app (2026-12-12)
+
+Claude, `claude/business-engine`: Etsy connects through the owner's own Etsy app and Etsy's OAuth consent with PKCE (ADR-059). TikTok Shop is not built because its authorization endpoints could not be confirmed. Etsy's token, `users/me` and shop endpoints are answered by a labelled provider double (`httpx.MockTransport`) that asserts the form fields, PKCE verifier and `x-api-key` Gluons sends. These tests prove Gluons' OAuth handling, not that Etsy accepted a real app or seller. No provider account, app, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1545 passed**, 0 failed, 0 skipped |
+| `test_etsy_oauth.py` (12 tests, Etsy provider double). Coverage: <ul><li>The owner's app key starts consent at Etsy's documented address with an S256 challenge that matches the verifier sent at exchange.</li><li>The shop is stored only after the user and shop checks, with the shop id as the account id. The app key and tokens stay in the vault, the verifier entry is destroyed, and the owner confirms the shop.</li><li>A replayed state is refused. A state from another browser, or one presented to Gmail's callback, is refused without contacting Etsy.</li><li>A declined consent, a missing scope, a token naming another user, a missing shop or a shop owned by someone else each store nothing, end the session and show the reason.</li><li>The access token is refreshed under a lock before it expires; a refused refresh marks the connection as needing reconnection.</li><li>Health and verify re-read the shop and flag a different one.</li><li>On Cloud Run hosts the return crosses to the web origin in a sealed ticket that a Gmail ticket key cannot open, bound to the owner's browser.</li><li>Etsy is offered only when switched on.</li><li>Starting again forgets an abandoned consent's app key.</li></ul> | 12 passed |
+| `test_etsy_oauth.py`, `test_keyed_connections.py` and `test_connections.py` together | 52 passed |
+| Playwright, whole suite (desktop and mobile), real API and Next dev server | 28 passed |
+| `npm run lint` (tsc) and `npm run build` | Passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
+## Owner key connections for 14 providers (2026-12-12)
+
+Claude, `claude/business-engine`: owners connect Paddle, Razorpay, Cal.com, Klaviyo, Ghost, CJdropshipping, Printify, Printful, Shippo, Shiprocket, Teachable, Circle, Loop Returns and beehiiv with their own key in Gluons Web (ADR-058). Every identity request is answered by a labelled provider double (`httpx.MockTransport`) built from the documented reply, which also asserts the host, path and auth header Gluons sends. These tests prove Gluons' flow, not that any provider accepted a real key. No provider account, key, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1533 passed**, 0 failed, 0 skipped. The first run had 1 failure: `test_neon_production_readiness.py` pinned the MCP provider list to the five native providers. It now checks the list against the providers a connection session accepts. |
+| `test_keyed_connections.py` (28 tests, provider doubles). Coverage: <ul><li>For each of the 14 providers, the owner's key is checked by the documented identity request, stored only in the vault, kept out of the reply and the audit record, and confirmed by the owner. The environment is labelled honestly.</li><li>Paddle's scopes come from the key's own permissions; a sandbox key uses the sandbox host, and a reply naming the other environment is refused.</li><li>A refused key stores nothing, and the owner can retry in the same session.</li><li>Malformed, missing, unexpected and simulator credentials are refused before any request.</li><li>Only the owner, in Gluons Web, can submit a key.</li><li>A provider not listed in `GLUONS_KEYED_PROVIDERS` offers only its simulator.</li><li>The same account cannot be connected twice.</li><li>Printful asks for a store id when a token reaches several stores.</li><li>A CJ sandbox account is refused; a live one's openId verifies a signed CJ webhook.</li><li>A Razorpay webhook naming a merchant account is accepted on the per-account secret.</li><li>Health checks re-read the identity and ask for a new key when the account changes.</li><li>Disconnecting forgets the key and says where to revoke it.</li></ul> | 28 passed |
+| Key connection and webhook files together (`test_keyed_connections.py`, `test_provider_webhooks*.py`) | 98 passed |
+| Playwright, whole suite (desktop and mobile), real API and Next dev server. The discovery walk-through now opens `/connect/paddle` with no provider switched on and checks that no key is asked for | 28 passed |
+| `npm run lint` (tsc) and `npm run build` | Passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
+## Webhooks for Printify, Shippo and Loop Returns (2026-12-12)
+
+Claude, `claude/business-engine` at `8e778a1`: webhook contracts for Printify, Shippo and Loop Returns, and an explicit refusal for Shiprocket. Deliveries are built from each contract's sample or by hand and signed with the documented scheme. They prove Gluons' verification and handling, not that a provider sent anything. No provider account, key, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1505 passed**, 0 failed, 0 skipped |
+| `test_provider_webhooks_tier2.py` (14 tests). Coverage: <ul><li>Simulated deliveries are verified, named, summarised without names, emails, addresses or label links, and deduplicated: Printify order and shipment, Shippo tracking, transaction and batch, and Loop return.</li><li>Tampered and unsigned deliveries are refused for all three providers.</li><li>Printify takes only a Gluons secret, verifies with the documented `sha256=` header and records each shop.</li><li>Shippo refuses a short secret, verifies the documented `t=…,v1=…` header, labels live events and refuses a stale timestamp.</li><li>Shippo label automation deduplicates on `request_id`.</li><li>Loop verifies the documented base64 header, deduplicates a retry by body hash, falls back to the topic and refuses another shop.</li><li>Shiprocket answers `PROVIDER_UNSUPPORTED`.</li></ul> | 14 passed (signed deliveries through the real ingress) |
+| Webhook and transport files together (`test_provider_webhooks*.py`, `test_provider_transport.py`) | 160 passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
+## Webhooks for CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop, and the Lemon Squeezy clean-up (2026-12-11)
+
+Claude, `claude/business-engine` at `b374f7a`: webhook contracts, the CJdropshipping scheme and the `connection` secret source (`3fc0882`), and no Lemon Squeezy recommendations in skills, archetypes or discovery messages (`b374f7a`). Deliveries are built from each contract's sample or by hand and signed with the documented scheme. They prove Gluons' verification and handling, not that a provider sent anything. No provider account, key, cloud resource or paid action was used.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1491 passed**, 0 failed, 0 skipped |
+| `test_provider_webhooks_tier3.py`: issued secrets match each scheme. Simulated CJ order and stock, beehiiv subscription, Ghost post and member, Etsy order and inventory, and TikTok order deliveries are verified, named, summarised without emails or addresses, and deduplicated. All ten Ghost event names are read from the body. Tampered and unsigned deliveries are refused for all five providers. CJ is keyed by the stored openId, and a connection without it is refused. TikTok uses the shop's app keys, refuses another shop and keeps unknown types as `type_<n>`. Etsy refuses a malformed secret, uses the signed `webhook-id` and refuses another shop. beehiiv uses the signed `uid`. | 29 passed (signed deliveries through the real ingress) |
+| `test_provider_transport.py`: CJdropshipping's `sign` header built from CJ's published formula verifies and matches the simulator signer; a changed body or wrong key is refused | 90 passed (all schemes) |
+| `test_expert_skills.py`, `test_archetype_catalog.py`, `test_discovery_sessions.py`, `test_recommender.py` after the Lemon Squeezy removal | 95 passed |
+| `ruff check apps/api` | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
+The first full run had 2 failures: the transport test builds each scheme's expected signature by hand and had no CJdropshipping case yet. The case was added and the suite was rerun on a fresh cluster.
+
+## Subscriptions, settlements, reschedules, Klaviyo profiles and the Amazon stock simulator (2026-12-11)
+
+Claude, `claude/business-engine` at `e2aa1ca`: Paddle subscription pause, cancel and scheduled-change removal (`56889a2`), Razorpay settlement reconciliation (`25c6a1c`), Cal.com reschedule (`905b68a`), Klaviyo profile updates and email unsubscribes (`c0aceef`), and a simulator-only Amazon listing quantity connector (`e2aa1ca`). Every test uses the offline simulators; no provider account, key, AWS resource or network call was involved. The Amazon connector refuses every other environment by design.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1460 passed**, 0 failed, 0 skipped |
+| `test_paddle_subscriptions.py`: scheduled pause then withdrawn, immediate pause with a resume date, scheduled cancel taking effect at billing, paused subscription cancels only immediately, refusals near billing, on top of a scheduled change and for the wrong change to remove, resume date before the pause, shadow, lost pause response read back and not resent, scopes | 9 passed (offline simulator) |
+| `test_razorpay_settlements.py`: a day of payments and a refund reconciled to the paisa without approval or writes, month and quiet-day reads, a short settlement reported as `unexplained_difference`, settled figures that move between reads stop for review, shadow labels the report unverified, invalid and future periods refused | 6 passed (offline simulator) |
+| `test_calcom_reschedule.py`: new booking linked to the cancelled original with attendee emails kept out of the receipt, pending stays pending, moved and cancelled bookings refused before sending, taken slot moves nothing, shadow, lost response followed to the new booking without a second move | 6 passed (offline simulator) |
+| `test_klaviyo_profiles.py`: profile created then updated by email without touching consent, consent-like properties and fields refused, conflicting external id fails, lost profile response resent to the same profile, unsubscribe pending until Klaviyo's job runs and no email in any URL, already unsubscribed sends nothing, mismatched email refused, shadow | 8 passed (offline simulator) |
+| `test_amazon_sp_api_connector.py`: catalog offers the simulator only, production and sandbox refused before any request, quantity-only merge keeps lead time, offer and title, quantity 0 pauses, sold-since-approval and Amazon-fulfilled listings refused, readback waits for an accepted change, other attribute edits are a mismatch, lost response found by reading, lost response during processing resends the same quantity, unchanged quantity sends nothing, shadow, simulator refuses merge outside stock and offer and answers validation previews | 13 passed (offline simulator) |
+| Updated pins: Paddle and Klaviyo simulator scopes, Amazon catalog availability | passed in the suite |
+| Ruff (`apps/api`) | All checks passed |
+| `scripts/check_traceability.py` | 86 requirements, 0 problems |
+
+## CJdropshipping and Tier 3 connectors: CJdropshipping, beehiiv, Ghost, Etsy and TikTok Shop (2026-12-11)
+
+Claude, `claude/business-engine` at `95d2376`: CJdropshipping order and balance payment (`def9155`), Etsy and TikTok Shop quantity-only stock updates (`e9aba1c`), beehiiv and Ghost draft and publish (`95d2376`). Every connector test uses the offline simulators; tests that check the request Gluons would send to a production host use labelled provider doubles. No provider account, key or network call was involved. TikTok Shop's signing rule and shapes come from a third-party spec, so its simulator proves Gluons follows that description, not TikTok's.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1418 passed**, 0 failed, 0 skipped |
+| `test_cjdropshipping_connector.py`: unpaid order then balance payment read back, shadow reads stock and freight only, short stock and unquoted carrier refused before sending, lost create found by order number, payment refused above the approval, above the balance and in another currency, lost payment not repeated, simulator key refused on production, API key exchanged for a step-only token (provider double), auth code inside a 200 reply | 10 passed (offline simulator) |
+| `test_beehiiv_connector.py`: draft saved unsent then published under its own approval, shadow, changed title and already published refused, scheduled publish read back, readback waits while beehiiv builds the post, lost create adopts the one matching draft and stops when two match, plan below Pro refused, Bearer key (provider double) | 10 passed (offline simulator) |
+| `test_ghost_connector.py`: draft with a hidden marker tag published without email, approved email to the named newsletter and segment, email and newsletter named together, shadow, changed title and published post refused, stale `updated_at` refused by Ghost, lost create found by marker, lost publish not resent, signed admin JWT for the stored site (provider double), site URL must be plain https | 11 passed (offline simulator) |
+| `test_etsy_connector.py`: one variation's quantity changed with prices, SKUs and property lists sent back, shadow, stale quantity and unclear target refused, listing-wide quantity set for every variation, other change found on readback is a mismatch, lost write not resent, simulator key refused on production, key pair and decimal price without read-only ids (provider double) | 9 passed (offline simulator) |
+| `test_tiktok_shop_connector.py`: one warehouse changed with other stock resent, single and split warehouses, shadow, stale quantity and frozen product refused, per-SKU errors in a code-0 reply read back before resending, lost update not resent, simulator key refused on production, signature vector, exact signed bytes and query (provider double) | 10 passed (offline simulator) |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+| Alembic | No new migration; single head `0023_provider_webhooks` |
+
+## Tier 2 connectors: Printful, Printify, Shippo, Shiprocket, Loop Returns, Teachable and Circle (2026-12-11)
+
+Claude, `claude/business-engine` at `564e682`: Printful and Printify order connectors (`6079097`), Shippo label and Shiprocket courier connectors (`889322e`), Loop Returns process and close (`741a724`), Teachable enrolment and Circle space membership (`564e682`). Every connector test uses the offline simulators; tests that check the request Gluons would send to a production host use labelled provider doubles. No provider account, key or network call was involved.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1368 passed**, 0 failed, 0 skipped |
+| `test_printful_connector.py`: uncharged draft read back and not duplicated, shadow, lost draft found by external id, submission refused above the approved total and sent once, lost submission not resent, edited order fails readback, simulator token refused on production, account-token store header (provider double), no sandbox host, simulator external-id and draft rules | 11 passed (offline simulator) |
+| `test_printify_connector.py`: order placed once without customer notification, shadow, lost order found by external id, cost above approval fails readback, send to production checks cost and status and is sent once, lost send not resent, payment failure fails readback, simulator token refused on production, reused external id (409, 8503) and default user agent refused | 10 passed (offline simulator) |
+| `test_shippo_connector.py`: shipment rates with nothing bought, shadow, label above the approved amount or in another currency refused before sending, label bought once with the signed URL kept out of the receipt, lost label found by marker, queued label read again not bought again, live token refused on a test connection, pinned version and token scheme (provider double), rate sold once | 10 passed (offline simulator) |
+| `test_shiprocket_connector.py`: order created once without a courier, shadow, lost order found by channel order id, part-rupee price refused, courier quote checked and AWB assigned once, lost assignment recovered from the order, simulator credential refused on production, login exchange with the token used only for that step (provider double), order id never reused and unknown pickup location refused | 10 passed (offline simulator) |
+| `test_loop_returns_connector.py`: queued processing read back once the return closes, shadow, changed total and flagged return refused, refusal inside a 200 reply fails, lost response waits for the close instead of resending, close read back without fulfilment, simulator key refused on production, pinned version and `X-Authorization` (provider double), unpinned version refused | 10 passed (offline simulator) |
+| `test_teachable_connector.py`: new student created once and enrolled, existing student reused, shadow, already enrolled refused, lost enrolment and lost new-student responses settled without resending, unenrolment checked and read back, simulator key refused on production, `apiKey` header (provider double) | 10 passed (offline simulator) |
+| `test_circle_connector.py`: member added once and read back with no email in the object id, invitation for someone outside the community, lost add and lost removal settled by reading the membership, removal keeps community membership, reactivated membership fails readback, simulator token refused on production, Bearer token on the Admin API (provider double) | 9 passed (offline simulator) |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+| Alembic | No new migration; single head `0023_provider_webhooks` |
+
+Problems found and fixed during this round: Printful returns both variant ids on every order item, so readback first compared the wrong one and now matches on whichever id the order named; Teachable's catalog entry said OAuth, but its school API takes an API key, so the entry now says `api_key`; a repeated identical removal request is stopped by the gateway as an already-used approval, which the Circle test now avoids by changing the reference. Not yet proven: any real provider account; Printful's handling of a reused external id; the initial status of a Printify API order and when it is charged; Shiprocket's login token field, order show and assign-AWB responses, and when its wallet is charged; whether Loop's process issues refunds or what a second process call does while one is queued; Teachable's replies for an already enrolled or not enrolled student; and Circle's auth scheme (`Bearer` or `Token`). The Playwright suite was not rerun; no web code changed.
+
+## Paddle, Razorpay, Cal.com and Klaviyo connectors (2026-12-11)
+
+Claude, `claude/business-engine` at `f046f03`: Paddle and Razorpay payment connectors (`a68cc2f`), Cal.com booking and Klaviyo draft campaign connectors (`386ef7e`), and Lemon Squeezy no longer recommended (`f046f03`). Every connector test uses the offline simulators; no provider account, key or network call was involved.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1298 passed**, 0 failed, 0 skipped |
+| `test_paddle_connector.py`: approval, readback without a payment claim, shadow with zero writes, changed price refused before sending, lost checkout and refund responses recovered by marker, cancelled transaction fails readback, refunds awaiting Paddle review, full and partial refunds, wrong-environment key refused before any request, version header required | 11 passed (offline simulator only) |
+| `test_razorpay_connector.py`: link without Razorpay notifications or partial payments, shadow, lost link and refund responses recovered by reference and receipt, expired link fails readback, capture and refundable-amount checks, live key on a test connection refused, reused reference and changed refund body refused | 10 passed (offline simulator only) |
+| `test_calcom_connector.py`: booking approval and readback, shadow reads the event type, host-confirmation bookings reported as pending, past slot refused, lost response recovered without the attendee's email in any URL, moved booking fails readback, cancellation read back and not repeated, live key and OAuth token refused on a test connection, per-endpoint API versions | 11 passed (offline simulator only) |
+| `test_klaviyo_connector.py`: draft with no message, shadow, unknown audience rejected, lost response recovered by name marker, scheduled message fails readback, simulator credential refused on a production connection | 7 passed (offline simulator only) |
+| Discovery, catalog, recommender, materializer, provider webhook and transport, skill catalog and setup tests after the Lemon Squeezy change | 295 passed |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+| Alembic | No new migration; single head `0023_provider_webhooks` |
+| Playwright `discovery-flow.spec.ts` | 2 passed on desktop, 2 passed on mobile |
+
+Problems found and fixed during this round: Lemon Squeezy closed sign-ups and shuts down on March 31, 2027, so it was the primary payment recommendation for digital products and is now replaced by Paddle; a repeated identical cancellation is stopped by the gateway as an already-used approval before it reaches Cal.com, which the test now asserts; a lookup by attendee email would have put the email in a URL, so Cal.com lookups use the event type and a time window. Not yet proven: any real provider account, Klaviyo accepting a campaign with no message, the Cal.com OAuth scope names, and Paddle's checkout link when a seller has no default payment link.
+
+## Owner pages, Stripe simulator and inventory stock reads (2026-12-11)
+
+Claude, `claude/business-engine` at `b962ce1` (after merging `main` at `94141d4` as `9b4ba73`): discovery answer changes and the `/discover`, `/blueprint`, `/setup` and `/providers` pages (`e7f7ca5`), the Stripe connector and offline simulator (`2b55e2c`), and `inventory_reorder` 1.1.0 ERPNext stock reads (`b962ce1`).
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator, fresh cluster | **1259 passed**, 0 failed, 0 skipped |
+| `test_discovery_verification.py`: answer changes, superseded and simultaneous answers, parallel and retried materialization, expiry, owner-only and cross-business refusal, resume and change from another chat over MCP | 10 passed |
+| `test_stripe_connector.py`: approval, readback without a payment claim, shadow with zero writes, lost-response recovery by lookup, tampered readback, refundable-amount and policy-limit refusals, wrong-mode key refused before any request, idempotency replay and mismatch | 10 passed (offline simulator only) |
+| `test_inventory_reorder.py`: 13 eval cases, shadow single read labelled unverified, supervised read confirmed by a second read, stock moving between reads stops the run, 1.0.0 drafts still run | 19 passed (labelled sandbox ERP only) |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+| Alembic | No new migration; single head `0023_provider_webhooks` |
+| `npm run lint` (`tsc --noEmit`) and `npm run build` in `apps/web` | Passed |
+| Playwright `discovery-flow.spec.ts` | 2 passed on desktop, 2 passed on mobile |
+| Playwright, whole suite (discovery, feed-race, owner-flow) | **28 passed** on desktop and mobile |
+
+No real Stripe account, ERPNext site or assistant host was used. Simulator and sandbox-ERP results show Gluons' handling, not provider acceptance.
+
+## Business rules and expert packages (2026-12-11)
+
+Claude, `claude/business-engine` after `826c0d1`: 28 deterministic business rules in five domain modules, guardrails held in server-side automation config, and 13 draft-only expert packages under `packages/skills/`.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator | **1224 passed**, 0 failed, 0 skipped |
+| `test_business_rules.py`: every rule's pass, review and block paths, stale, future-dated and synthetic facts, and the graph step reading guardrails from config only | 49 passed |
+| `test_expert_skills.py`: 13 eval suites (68 fixture cases) through the graphs, then the same cases through the durable worker in shadow with matching outcome and reason codes and no provider receipts | Passed |
+| Ruff, traceability (86 requirements) | Clean, 0 problems |
+
+These are local, provider-free decisions over supplied facts. No provider was called and no package can act.
+
+## Business engine integration (2026-12-10)
+
+Claude, `claude/business-engine` at `7d3ae12`: discovery and blueprint slices, Amazon in simulation only, the shared provider adapter, signed provider webhook ingress (migration `0023`), merged with PR #77 at `0607d31`, PR #76 at `3179eae` and `main` at `e5df384`.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, real HTTP ERP simulator | **1144 passed**, 0 failed, 0 skipped |
+| PR #77 branch backend suite after the atomic membership fix | Passed, 0 failed |
+| Ruff across `apps/api` | Passed |
+| Traceability | 86 requirements, 0 problems |
+| Alembic | Single head `0023_provider_webhooks`; the migration test installs fresh, downgrades to `0021` and upgrades again |
+| `tsc --noEmit` in `apps/web` | Passed (no web files changed by this work) |
+| Playwright | Not run: this round changed no web files |
+
+Provider webhook and adapter tests are **provider-double** tests: deliveries are signed locally with each provider's documented scheme and served by the offline simulators. They prove Gluons' verification, routing, deduplication, dispatch, retention and redaction, not any provider integration. No provider account was contacted.
+
+Problems found and fixed during this round: Klaviyo's `Klaviyo-Webhook-Id` names the subscription, so using it as the event key would have merged every delivery; Razorpay's event id and Lemon Squeezy's event name headers are unsigned, so events are keyed only on signed content; refusing a changed redelivery would have made providers retry for days, so it is acknowledged as a duplicate; SQL errors carried bound parameters (webhook payloads) into tracebacks, so engines now hide them; owner-written and blueprint provider triggers used different validation. Known gap: Shopify checkout events still arrive on the Shopify route, which does not yet hand them to `provider_event` automations (ADR-046).
+
 ## Backend production-readiness audit (2026-12-10)
 
 Claude, uncommitted work on `claude/production-readiness` based on `main` at `4c1b226`. Details: [CLAUDE_PROGRESS.md](execution/CLAUDE_PROGRESS.md).

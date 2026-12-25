@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     stripe_webhook_secret: str | None = None
     shippo_api_token: str | None = None
 
+    # Connector providers owners may connect with their own API key, comma separated. Each is switched on
+    # after its first sandbox or test-account proof (ADR-058); until then owners connect its simulator only.
+    keyed_providers: str = ""
+
     erpnext_base_url: str | None = None
     erpnext_environment: Literal["sandbox", "production"] | None = None
     sandbox_erp_url: str = "http://127.0.0.1:8100"

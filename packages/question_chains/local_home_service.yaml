@@ -1,0 +1,112 @@
+chain_id: local_home_service
+version: 1.0.0
+stage: archetype_deep_dive
+title: Plan your local home service
+summary: >-
+  Trade, service area, deposits, dispatch and the channel customers reach you on. Speed to lead and deposits
+  decide most of the revenue in a local service.
+questions:
+  - id: q_trade_category
+    field: trade_category
+    prompt: Which trade will you offer?
+    input_type: single_choice
+    choices:
+      - id: cleaning
+        label: Cleaning
+      - id: plumbing_electrical
+        label: Plumbing or electrical
+      - id: handyman
+        label: Handyman and repairs
+      - id: landscaping
+        label: Landscaping and gardening
+      - id: pest_control
+        label: Pest control
+      - id: other_trade
+        label: Another trade
+    sets_plan_fields:
+      preferences.trade_category: $answer
+      plan.product_category: $answer
+    risk_callouts:
+      - id: licensed_trade
+        when: {field: trade_category, op: in, value: [plumbing_electrical, pest_control]}
+        severity: warning
+        title: This trade usually needs a licence
+        message: Plumbing, electrical and pest control work is licensed in most places, and insurance is often required. Confirm your local rules before taking bookings.
+
+  - id: q_service_radius_km
+    field: service_radius_km
+    prompt: How far will you travel for a job, in kilometres?
+    input_type: number
+    min: 1
+    max: 150
+    unit: km
+    sets_plan_fields:
+      preferences.service_radius_km: $answer
+
+  - id: q_booking_deposit_pct
+    field: booking_deposit_pct
+    prompt: What deposit, as a percent of the job price, will you take at booking? 20% to 50% cuts no-shows.
+    input_type: number
+    min: 0
+    max: 50
+    unit: percent
+    sets_plan_fields:
+      guardrails.deposit_pct_min: $answer
+    risk_callouts:
+      - id: low_deposit
+        when: {field: booking_deposit_pct, op: lte, value: 19}
+        severity: warning
+        title: Small deposits do not stop no-shows
+        message: The plan keeps the deposit at 20% or more. Below that, a no-show costs you the travel and the slot.
+
+  - id: q_dispatch_mode
+    field: dispatch_mode
+    prompt: Who will do the jobs?
+    input_type: single_choice
+    choices:
+      - id: solo
+        label: Just me
+      - id: multi_tech_ortools
+        label: Several technicians, routed each day
+    sets_plan_fields:
+      preferences.dispatch_mode: $answer
+
+  - id: q_messaging_channel
+    field: messaging_channel
+    prompt: How do customers prefer to message you?
+    input_type: single_choice
+    choices:
+      - id: whatsapp_business
+        label: WhatsApp
+      - id: twilio_sms
+        label: Text messages (SMS)
+    sets_plan_fields:
+      providers.email_and_messages: $answer
+
+  - id: q_payment_processor
+    field: payment_processor
+    prompt: Which payment provider will take deposits?
+    input_type: single_choice
+    choices:
+      - id: stripe
+        label: Stripe
+      - id: razorpay
+        label: Razorpay (India)
+    sets_plan_fields:
+      providers.receive_payments: $answer
+    risk_callouts:
+      - id: india_stripe_invite_only
+        when:
+          all:
+            - {field: country, op: eq, value: IN}
+            - {field: payment_processor, op: eq, value: stripe}
+        severity: warning
+        title: Stripe India accounts are invite-only
+        message: New Indian businesses usually cannot open a Stripe account. Choose Razorpay unless Stripe has already approved you.
+
+  - id: q_review_prompt
+    field: review_prompt
+    prompt: After a job is marked done, should Gluons draft a review request to the customer?
+    input_type: boolean
+    sets_plan_fields:
+      preferences.review_prompt: $answer
