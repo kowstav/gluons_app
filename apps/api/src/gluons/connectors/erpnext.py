@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from collections import Counter
 from contextlib import closing
-from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -181,8 +180,11 @@ class ErpOrderConnector:
 
 
 def _document(payload: CreateErpOrder) -> dict[str, Any]:
+    if not payload.delivery_date:
+        # ERPNext needs a day. Choosing one here would write something nobody approved.
+        raise ProviderError("permanent", "This order has no delivery day. Send it for review and approve it with one.")
     today = utcnow().date()
-    delivery = payload.delivery_date or (today + timedelta(days=1)).isoformat()
+    delivery = payload.delivery_date
     return {
         "doctype": "Sales Order",
         "customer": payload.customer,

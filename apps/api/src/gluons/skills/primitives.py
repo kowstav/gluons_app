@@ -116,7 +116,9 @@ def human_review(ctx: StepContext, node: Node) -> StepOutcome:
             branch="shadow",
             state={"would_escalate": True},
         )
-    payload_hash = fingerprint({"run": ctx.run_id, "node": node.id, "subject": subject, "reasons": reasons})
+    used = ctx.state.get(f"{node.id}_used")
+    payload_hash = fingerprint({"run": ctx.run_id, "node": node.id, "subject": subject, "reasons": reasons,
+                                **({"after": used} if used else {})})
     with tenant_tx(ctx.tenant_id) as session:
         found = session.execute(
             select(Approval)
@@ -124,11 +126,13 @@ def human_review(ctx: StepContext, node: Node) -> StepOutcome:
             .order_by(Approval.created_at.desc())
             .limit(1)
         ).scalar_one_or_none()
+        if found is not None and found.id == used:
+            found = None  # That answer was already acted on. What still needs a person gets its own review.
         if found is not None and found.status == "approved":
             return StepOutcome(
                 output={"review": "approved", "approval_id": found.id},
                 branch="approved",
-                state={f"{node.id}_resolution": found.resolution or {}},
+                state={f"{node.id}_resolution": found.resolution or {}, f"{node.id}_used": found.id},
             )
         if found is not None and found.status in ("denied", "expired", "cancelled"):
             return StepOutcome(output={"review": found.status, "approval_id": found.id}, branch="denied")

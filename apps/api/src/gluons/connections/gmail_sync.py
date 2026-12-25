@@ -423,6 +423,14 @@ def _parts(part: dict, *, depth: int = 0) -> list[dict]:
     return result
 
 
+def _sent_at(document: dict) -> str | None:
+    """Gmail's own receipt time. The Date header is written by the sender, so it isn't used."""
+    try:
+        return datetime.fromtimestamp(int(document["internalDate"]) / 1000, UTC).isoformat()
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, transport: Any = None) -> dict:
     if not MESSAGE_ID.fullmatch(message_id):
         raise validation_failed("Invalid Gmail message identifier.")
@@ -439,7 +447,9 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
             stored = {"text": saved.body, "sender": saved.sender, "thread_id": saved.metadata_json.get("provider_thread_id"),
                       "labels": saved.metadata_json.get("gmail_labels", []),
                       "attachment_review_required": saved.metadata_json.get("attachment_review_required", True),
-                      "attachment_ids": [a["artifact_id"] for a in saved.attachments if a.get("artifact_id")]} if saved else None
+                      "attachment_ids": [a["artifact_id"] for a in saved.attachments if a.get("artifact_id")],
+                      **{key: saved.metadata_json[key] for key in ("sent_at", "sender_name") if saved.metadata_json.get(key)},
+                      **({"subject": saved.subject} if saved.subject else {})} if saved else None
         if stored is None:
             try:
                 document = _request(tenant_id, connection_id, f"/messages/{message_id}", params={"format": "full"}, transport=transport)
@@ -452,7 +462,7 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
             if not allowed or labels.intersection({"SENT", "DRAFT", "SPAM", "TRASH"}):
                 return {"status": "outside_owner_label_scope"}
             headers = {str(h.get("name", "")).lower(): str(h.get("value", "")) for h in document.get("payload", {}).get("headers", [])}
-            sender = next((address for _, address in getaddresses([headers.get("from", "")]) if address), "")
+            sender_name, sender = next(((name, address) for name, address in getaddresses([headers.get("from", "")]) if address), ("", ""))
             if len(sender) > 320:
                 raise _error("GMAIL_INVALID_CONTENT", "The sender address exceeds intake limits.", 422)
             text_parts, html_parts, attachments = [], [], []
@@ -505,6 +515,10 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
             if review_required:
                 # Never silently process only part of a customer's order.
                 text = "[Attachment requires human review; automatic order submission is not permitted.]\n" + text
+            # What the order reader needs besides the text: when it was written, and by whom.
+            about = {"sent_at": _sent_at(document), "sender_name": sender_name[:200]}
+            about = {key: value for key, value in about.items() if value}
+            subject = headers.get("subject", "")[:2000]
             thread_id = str(document.get("threadId") or message_id)
             if not MESSAGE_ID.fullmatch(thread_id):
                 raise _error("GMAIL_INVALID_CONTENT", "Invalid Gmail thread identifier.", 422)
@@ -530,9 +544,9 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                         item["artifact_id"] = artifact.id
                     saved_attachments.append(item)
                 saved = ChannelMessage(id=new_id("msg"), tenant_id=tenant_id, thread_id=thread.id, channel="email", direction="inbound",
-                                       external_message_id=external_id, sender=sender, recipient=connection.account_display, subject=headers.get("subject", "")[:2000],
+                                       external_message_id=external_id, sender=sender, recipient=connection.account_display, subject=subject,
                                        body=text, attachments=saved_attachments, classification="order_candidate", status="needs_review" if review_required else "received",
-                                       metadata_json={"gmail_labels": sorted(labels), "provider_thread_id": thread_id, "attachment_review_required": review_required})
+                                       metadata_json={"gmail_labels": sorted(labels), "provider_thread_id": thread_id, "attachment_review_required": review_required, **about})
                 session.add(saved)
                 if review_required:
                     events.notify(session, tenant_id, kind="gmail_attachment_review", title="An incoming order email needs attachment review",
@@ -542,7 +556,8 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                 thread.last_message_at = utcnow()
                 connection.last_event_at = utcnow()
                 stored = {"text": text, "sender": sender, "thread_id": thread_id, "labels": sorted(labels), "attachment_review_required": review_required,
-                          "attachment_ids": [item["artifact_id"] for item in saved_attachments if item.get("artifact_id")]}
+                          "attachment_ids": [item["artifact_id"] for item in saved_attachments if item.get("artifact_id")],
+                          **about, **({"subject": subject} if subject else {})}
         with tenant_tx(tenant_id) as session:
             connection = _connection(session, connection_id)
             eligible = _grants(session, connection)
