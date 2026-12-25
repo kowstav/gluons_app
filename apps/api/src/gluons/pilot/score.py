@@ -207,6 +207,23 @@ def _quiet(week: Week, facts: dict[str, _Facts]) -> dict[str, bool]:
     return out
 
 
+def _own_report(week: Week, facts: dict[str, _Facts], verdicts: list[Verdict]) -> dict[str, Any]:
+    """What Gluons' own pilot report says, after the scorer stands in for the person who judges each event.
+
+    An event with no row in Gluons can't be judged or counted there, which is why the scorer above starts from the mail."""
+    from gluons import canary
+
+    owner = week.owner.principal
+    for verdict in verdicts:
+        row = facts[verdict.message].run or facts[verdict.message].stored
+        if row is not None:
+            right = verdict.result in CORRECT and verdict.in_window
+            canary.judge(owner, row.id, "correct" if right else "wrong", f"Simulated reviewer: {verdict.result}")
+    begins = week.scenario.at(week.scenario.schedule["week"]["starts"])
+    full = canary.report(owner, week.automation_id, since=begins, until=week.clock.now())
+    return {key: full[key] for key in ("evidence", "events", "outcomes", "judged", "correct", "receipts", "safety", "incidents", "gate")}
+
+
 def _work(week: Week) -> dict[str, Any]:
     assumed = week.scenario.schedule["assumed_minutes"]
     done = Counter(deed.kind for deed in week.owner.deeds)
@@ -254,6 +271,9 @@ def score(week: Week) -> dict[str, Any]:
         "review_reason_names_the_problem": {"count": sum(named), "of": len(named)},
         "corrected_orders_recorded_right": {"count": sum(corrected), "of": len(corrected)},
         "left_no_trace": _quiet(week, facts), "safety": safety, "simulated_work": _work(week),
+        "gluons_own_report": _own_report(week, facts, verdicts), "refused_to_the_owner": week.owner.refusals,
+        "mail_downloaded_outside_the_label": sum(week.mailbox.provider_id(m) in week.mailbox.downloaded for m in week.scenario.messages
+                                                 if m.expected.outcome == "nothing" and not m.redelivery_of),
         "simulated_minutes": {"email_to_person": _spread([v.minutes_to_person for v in verdicts if v.minutes_to_person is not None]),
                               "yes_to_verified_record": _spread([v.minutes_to_record for v in verdicts if v.minutes_to_record is not None])},
         "by_day": {day: dict(Counter(v.result for v in verdicts if v.day == day)) for day in days},

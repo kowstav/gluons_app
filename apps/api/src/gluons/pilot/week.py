@@ -120,7 +120,7 @@ def _business(week_scenario: scenario.Scenario, erp: ErpSimulator, mailbox: Mail
         email = Connection(id=new_id("con"), provider="gmail", external_account_id="simulated-mailbox", account_display=mailbox.address,
                            metadata_json={"account_email": mailbox.address}, granted_scopes=[READ_SCOPE],
                            credential_ref=vault.store(session, tenant_id, "gmail", {"access_token": ACCESS_TOKEN}), **common)
-        erp_account = Connection(id=new_id("con"), provider="erpnext", external_account_id=erp.base_url, account_display="ERP (simulator)",
+        erp_account = Connection(id=new_id("con"), provider="erpnext", external_account_id=erp.account_id, account_display=erp.ACCOUNT,
                                  metadata_json={"base_url": erp.base_url}, granted_scopes=[],
                                  credential_ref=vault.store(session, tenant_id, "erpnext", erp.key), **common)
         session.add_all([email, erp_account])
@@ -136,22 +136,27 @@ def _business(week_scenario: scenario.Scenario, erp: ErpSimulator, mailbox: Mail
     return owner, task["id"], accounts
 
 
-def _point_at_mailbox(mailbox: Mailbox) -> Callable[[], None]:
-    """Gives the worker's own mail jobs the test double instead of the internet. Returns the undo."""
-    from gluons.connections import gmail_sync, google
+def _point_at_simulators(mailbox: Mailbox, erp: ErpSimulator) -> Callable[[], None]:
+    """Gives the worker's mail jobs the test double, and lets account setup reach the ERP simulator.
+
+    Setup insists on HTTPS and turns simulators away, so its address and identity check are the two things replaced.
+    Returns the undo."""
+    from gluons.connections import erpnext, gmail_sync, google
     from gluons.runtime import worker
 
     saved = {kind: worker.HANDLERS[kind] for kind in ("gmail.sync", "gmail.ingest")}
-    identity_check = google.identity
+    checks = google.identity, erpnext.target, erpnext.identity
     transport = mailbox.transport
     worker.HANDLERS["gmail.sync"] = lambda job, _: gmail_sync.sync_connection(job.tenant_id, job.payload["connection_id"], transport=transport)
-    worker.HANDLERS["gmail.ingest"] = lambda job, _: gmail_sync.ingest_message(
+    worker.HANDLERS["gmail.ingest"] = lambda job, _: gmail_sync.ingest_or_hold(
         job.tenant_id, job.payload["connection_id"], job.payload["message_id"], transport=transport)
     google.identity = lambda *args, **kwargs: {"sub": "simulated-mailbox", "email": mailbox.address}
+    erpnext.target = lambda: (erp.base_url, "simulator")
+    erpnext.identity = lambda site, credentials: erp.identify(credentials)
 
     def undo() -> None:
         worker.HANDLERS.update(saved)
-        google.identity = identity_check
+        google.identity, erpnext.target, erpnext.identity = checks
 
     return undo
 
@@ -349,7 +354,7 @@ def simulate(*, days: int = 7) -> Iterator[Week]:
     try:
         with disposable_database(folder) as db, loopback_only(blocked):
             clock = SimClock(db.migration_url)
-            undo = _point_at_mailbox(mailbox)
+            undo = _point_at_simulators(mailbox, erp)
             try:
                 clock.install()
                 clock.jump(begins - timedelta(hours=12))

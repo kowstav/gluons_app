@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from gluons.config import REPO_ROOT
+from gluons.core import GluonsError, fingerprint
 
 
 def _free_port() -> int:
@@ -25,6 +26,8 @@ def _free_port() -> int:
 
 
 class ErpSimulator:
+    ACCOUNT = "gluons-orders@larkfen.example"
+
     def __init__(self, folder: Path) -> None:
         self._database = folder / "erp.sqlite3"
         self._log = folder / "erp.log"
@@ -36,6 +39,18 @@ class ErpSimulator:
     @property
     def key(self) -> dict[str, str]:
         return {"api_key": f"simulated-key-{self._generation}", "api_secret": f"simulated-secret-{self._generation}"}
+
+    @property
+    def account_id(self) -> str:
+        return fingerprint({"site": self.base_url, "user": self.ACCOUNT, "environment": "simulator"})
+
+    def identify(self, credentials: dict[str, str]) -> str:
+        """Asks the simulator who this key belongs to, as account setup asks a real ERPNext."""
+        reply = httpx.get(f"{self.base_url}/api/method/frappe.auth.get_logged_user", timeout=5,
+                          headers={"Authorization": f"token {credentials['api_key']}:{credentials['api_secret']}"})
+        if reply.status_code != 200:
+            raise GluonsError("CONNECTION_REAUTH_REQUIRED", "The ERP simulator refused the key.", status=409)
+        return self.ACCOUNT
 
     def start(self) -> None:
         env = {**os.environ, "SANDBOX_ERP_DB": str(self._database), "SANDBOX_ERP_API_KEY": self.key["api_key"],

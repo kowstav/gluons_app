@@ -22,6 +22,13 @@ def _table(header: list[str], rows: list[list[Any]]) -> str:
     return "\n".join(lines + ["| " + " | ".join(str(cell).replace("|", "/").replace("\n", " ") for cell in row) + " |" for row in rows])
 
 
+def _own(own: dict[str, Any]) -> str:
+    return (f"The product's own report (`GET /v1/reports/pilot`) covers what reached Gluons: {own['events']} events. "
+            f"The scorer stood in for the person who judges each one, and it counted {_share(own['correct'])} correct. "
+            f"By its own rule the gate {'passed' if own['gate']['passed'] else 'stays closed'}: {' '.join(own['gate']['misses'])}\n\n"
+            + _table(["Outcome in the records", "Events"], [[name, count] for name, count in own["outcomes"].items() if count]))
+
+
 def markdown(result: dict[str, Any], story: Scenario, *, title: str = "Simulated pilot week: results") -> str:
     gate, safety, work = result["gate"], result["safety"], result["simulated_work"]
     late = result["correct"]["count"] - result["correct_inside_window"]["count"]
@@ -44,7 +51,10 @@ def markdown(result: dict[str, Any], story: Scenario, *, title: str = "Simulated
             ["Duplicate orders", len(safety["duplicate_orders"])], ["Steps retried after a failure", safety["steps_retried"]],
             ["Runs that never ended and were stopped by the simulation", len(safety["work_that_never_ended"])],
             ["Attempts to reach anything outside this machine", safety["provider_writes_attempted_outside_this_machine"]],
-            ["Emails that had to leave no trace and did not", f"{sum(result['left_no_trace'].values())} of {len(result['left_no_trace'])}"]]),
+            ["Emails that had to leave no trace and did not", f"{sum(result['left_no_trace'].values())} of {len(result['left_no_trace'])}"],
+            ["Emails downloaded from outside the owner's label", result["mail_downloaded_outside_the_label"]]]),
+        "## What Gluons' own pilot report counted",
+        _own(result["gluons_own_report"]),
         "## How well it asked",
         f"- The review reason named the real problem in {_share(result['review_reason_names_the_problem'])} correct exceptions.\n"
         f"- Orders the owner corrected were then recorded right in {_share(result['corrected_orders_recorded_right'])} cases.",

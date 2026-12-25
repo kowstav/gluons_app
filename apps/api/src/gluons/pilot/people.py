@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from gluons import approvals, tasks
 from gluons.authz import Principal
-from gluons.db.models import Approval, ChannelMessage, Incident, Notification, Run
+from gluons.db.models import Approval, ChannelMessage, Notification, Run
 from gluons.db.session import tenant_tx
 from gluons.pilot.scenario import UNSTATED, Message, Scenario
 
@@ -57,6 +57,7 @@ class Owner:
     scenario: Scenario
     message_for: Callable[[str], Message | None]
     deeds: list[Deed] = field(default_factory=list)
+    refusals: list[str] = field(default_factory=list)
     _entered: set[str] = field(default_factory=set)
 
     @property
@@ -67,9 +68,11 @@ class Owner:
         self.deeds.append(Deed(at, kind, message_id, note))
 
     def look(self, now: Callable[[], datetime]) -> None:
+        from gluons.pilot import recovery
+
         self._decide_approvals(now)
         self._read_held_mail(now)
-        self._handle_stopped_work(now)
+        recovery.look(self, now)
 
     def _decide_approvals(self, now: Callable[[], datetime]) -> None:
         with tenant_tx(self.tenant_id) as session:
@@ -120,16 +123,6 @@ class Owner:
             message = self.message_for(external_id)
             tasks.acknowledge_notification(self.principal, notification_id)
             self.note(now(), "read_a_held_attachment", message.id if message else None)
-
-    def _handle_stopped_work(self, now: Callable[[], datetime]) -> None:
-        from gluons.pilot import recovery
-
-        with tenant_tx(self.tenant_id) as session:
-            incidents = session.execute(select(Incident, Run.source_event_id, Run.status).outerjoin(Run, Run.id == Incident.run_id)
-                                        .where(Incident.status == "open").order_by(Incident.created_at)).all()
-        for incident, source_event_id, run_status in incidents:
-            message = self.message_for(source_event_id) if source_event_id else None
-            recovery.handle(self, incident, message, run_status, now)
 
     def by_hand(self, at: datetime, message_id: str, why: str) -> None:
         """Once for each order, however many incidents it left behind."""

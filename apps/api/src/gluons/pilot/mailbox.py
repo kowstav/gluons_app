@@ -67,6 +67,7 @@ class Mailbox:
         self.floor = 1000
         self.current = 1000
         self.requests: list[tuple[str, str, int]] = []
+        self.downloaded: list[str] = []
 
     @property
     def transport(self) -> httpx.MockTransport:
@@ -131,7 +132,11 @@ class Mailbox:
             data = self.files[pieces[1], pieces[3]]
             return httpx.Response(200, json={"data": _encode(data), "size": len(data)})
         if len(pieces) == 2 and pieces[1] in self.messages:
-            return httpx.Response(200, json=self.messages[pieces[1]])
+            document = self.messages[pieces[1]]
+            if params.get("format") == "minimal":
+                return httpx.Response(200, json={"id": document["id"], "labelIds": document["labelIds"]})
+            self.downloaded.append(pieces[1])
+            return httpx.Response(200, json=document)
         return httpx.Response(404, json={"error": "not found"})
 
     @staticmethod
