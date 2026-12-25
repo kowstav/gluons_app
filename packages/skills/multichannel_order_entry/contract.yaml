@@ -129,13 +129,13 @@ graph:
       branches: {denied: finish}
     finish:
       primitive: complete
-      params: {requires_verified: [erp.order.create], report: [order_summary, erp_order, confirmation_skipped]}
+      params: {requires_verified: [erp.order.create], report: [order_summary, erp_order, confirmation_skipped], record_report: false}
     finish_shadow:
       primitive: complete
-      params: {outcome: shadow_would_create_order, report: [order_summary, lines]}
+      params: {outcome: shadow_would_create_order, report: [order_summary, lines], record_report: false}
     finish_escalated:
       primitive: complete
-      params: {outcome: shadow_would_escalate, report: [review_reasons, lines]}
+      params: {outcome: shadow_would_escalate, report: [review_reasons, lines], record_report: false}
 failure_handling:
   Ambiguous SKU: review
   duplicate customer message: draft

@@ -213,3 +213,41 @@ def test_purge_erases_business_records_and_keeps_signed_history(world, erp):
     # Clearing content must never break the signed audit chain.
     with tenant_tx(world.tenant_id) as session:
         assert audit.verify_chain(session, world.tenant_id)["valid"] is True
+
+
+def test_purge_leaves_no_customer_or_order_detail_in_any_table(world, erp, sandbox_erp):
+    """Looks through every table, so a new one that keeps customer details fails here."""
+    import json
+
+    from sqlalchemy import text
+
+    from gluons.db.models import Base
+    from helpers import drain, order_event
+    from test_order_vertical import pending_approval
+    from test_unclear_orders import decide
+
+    world.connect_erp(sandbox_erp)
+    task = world.supervised_automation()["id"]
+    first = order_event(world, task, "erase-1", "2 cases FISH-1\nAttn: Harriet Vale")["run_id"]
+    drain()
+    decide(world, first)
+    second = order_event(world, task, "erase-2", "3 oil")["run_id"]
+    drain()
+    assert "oil" in pending_approval(world, second).summary
+    erp.fault(alter_next=True)
+    third = order_event(world, task, "erase-3", "4 cases FISH-1")["run_id"]
+    drain()
+    decide(world, third)
+    deletion.request_deletion(world.owner, confirm_name="Acme Foods", export_acknowledged=True)
+    _age_request(world.tenant_id, 31)
+    deletion.purge(world.tenant_id)
+
+    kept = {}
+    with tenant_tx(world.tenant_id) as session:
+        for name, table in Base.metadata.tables.items():
+            if "tenant_id" in table.c:
+                rows = session.execute(text(f'select row_to_json(t)::text from "{name}" t where tenant_id = :t'), {"t": world.tenant_id}).scalars().all()
+                for word in ("Harbor", "harbor-bistro", "Harriet", "FISH-1", "Salmon", "oil", "5550100"):
+                    if any(word.lower() in row.lower() for row in rows):
+                        kept.setdefault(name, []).append(word)
+    assert kept == {}, json.dumps(kept)
