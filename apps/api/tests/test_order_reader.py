@@ -56,7 +56,39 @@ CLEAN = [
     ("2 cases FISH-1\nDeliver Friday, Jan 1", FISH, "2027-01-01"),
 ]
 
+# Ordinary wording around an order. None of it changes what is wanted.
+CLEAN += [
+    ("Our order is attached.\n2 cases FISH-1", FISH, None),
+    ("Please find attached our weekly order\n2 cases FISH-1", FISH, None),
+    ("Hi, see attached.\n[Attachment: order.csv]\nItem,Qty,Unit\nFISH-1,2,case\nRICE-2,1,bag", BOTH, None),
+    ("Order attached, thanks\nJo\n\nOn Mon, Dec 21, 2026 at 9:00 AM Harbor Supply wrote:\n> 9 cases FISH-1\n[Attachment: order.txt]\n2 cases FISH-1", FISH, None),
+    ("Item | Qty | Unit\n--- | --- | ---\nFISH-1 | 2 | case\nRICE-2 | 1 | bag", BOTH, None),
+    ("| Product | Quantity |\n| FISH-1 | 2 cases |\n| RICE-2 | 1 bag |", BOTH, None),
+    ("Product\tQuantity\nFISH-1\t2 cases\n\nThanks", FISH, None),
+    ("SKU   Description   Qty\nFISH-1   Atlantic salmon   2 cases", FISH, None),
+    ("Item Qty Unit\nFISH-1 2 case\nRICE-2 1 bag", BOTH, None),
+    ("Qty Item\n2 FISH-1", [(2.0, None, "FISH-1")], None),
+    ("Quantity,Product\n2 cases,FISH-1\nTotal,\n", FISH, None),
+    ("Item | Qty\nFISH-1 | 2 cases\nTotal | 2", FISH, None),
+    ("2 cases FISH-1\nWe're closed on Sundays", FISH, None),
+    ("2 cases FISH-1\nDeliver Wednesday\nNote: we are closed Thursday and Friday", FISH, "2026-12-30"),
+    ("2 cases FISH-1, deliver Wednesday. See you Wednesday!", FISH, "2026-12-30"),
+    ("2 cases FISH-1\nHave a good Friday\nTalk to you Tuesday", FISH, None),
+    ("Thanks for last Friday's delivery.\n2 cases FISH-1", FISH, None),
+    ("2 cases FISH-1\nEnjoy your weekend", FISH, None),
+]
+
 UNCLEAR = [
+    ("2 cases FISH-1\nSee you Friday", "delivery day that isn't clear"),
+    ("2 cases FISH-1\nThe Friday delivery was short", None),
+    ("2 cases FISH-1\nWe're closed, so leave it next door", None),
+    ("Item | Qty | Notes\nFISH-1 | 2 cases | only if fresh", None),
+    ("Item | Qty | Price\nFISH-1 | 2 cases | $70", "price"),
+    ("Item | Qty\nFISH-1 | a few\nRICE-2 | 1 bag", "exact quantity"),
+    ("Item | Qty\nFISH-1 |\nRICE-2 | 1 bag", None),
+    ("FISH-1 | 2\nRICE-2 | 1", None),
+    ("Item | Qty\nFISH-1 | 2 cases\nand send it to the new warehouse", "where to deliver"),
+    ("See attached for changes to our order\n2 cases FISH-1", None),
     # text, words the question must contain
     ("2 cases FISH-1\nDeliver next Friday", "this week or next week"),
     ("2 cases FISH-1\nDeliver Monday", "this week or next week"),
@@ -166,3 +198,23 @@ def test_long_and_hostile_text_is_read_quickly():
     for text in ("a " * 20_000, "2 cases " * 4_000, "deliver " * 4_000 + "friday", "-" * 60_000, "1," * 20_000, "hope you are " * 3_000, "x" * 100_000):
         read_order(text, sent_at=MONDAY)
     assert time.perf_counter() - started < 5
+
+
+def test_a_unit_the_business_sells_by_is_read_as_one():
+    def lines(text, *units):
+        return got(read_order(text, sent_at=MONDAY, units=units))
+
+    assert lines("1 tub honey") == [(1.0, "tub", "honey")] == lines("one tub of honey", "tub")
+    assert lines("3 wedges brie", "wedge") == [(3.0, "wedge", "brie")] and lines("3 wedges brie") == [(3.0, None, "wedges brie")]
+    assert lines("2 cs FISH-1", "cs") == [(2.0, "cs", "FISH-1")]
+    assert read_order("2 roll cakes", sent_at=MONDAY).lines[0].whole == "roll cakes"
+
+
+def test_an_attachment_in_the_text_is_noticed():
+    assert read_order("Our order is attached", sent_at=MONDAY).mentions_attachment
+    assert not read_order("2 cases FISH-1", sent_at=MONDAY).mentions_attachment
+
+
+def test_closed_days_are_kept_for_the_delivery_check():
+    reading = read_order("2 cases FISH-1\nWe're closed on Mondays and Tuesdays", sent_at=MONDAY)
+    assert reading.closed == [0, 1] and "closed on Mondays" in reading.notes[0]

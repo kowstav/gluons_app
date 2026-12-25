@@ -23,6 +23,7 @@ Every alert the product can raise. The table comes from `apps/api/src/gluons/ale
 | `provider_webhook.dead_letter` | Yes | An update from a connected service could not be processed. | Open the provider's page and retry the event. |
 | `trial_safety_escalation` | Yes | A draft trial met an emergency. | Act on the case yourself now. Gluons never contacts emergency services. |
 | `connection_needs_reauth` | Yes | A connected account refused Gluons. | Reconnect it. The work that waited then continues by itself. |
+| `provider_unreachable` | Yes | A connected service has not answered for several minutes. | Check whether it is down. Work continues by itself for a day, so enter nothing by hand meanwhile. |
 | `connection_token_expiring` | Yes | An account's access ends soon. | Reconnect it before the date in the alert. |
 | `connection_removed` | Yes | A store removed the Gluons app. | Install the app again if that was a mistake. |
 | `gmail_permission_ending` | Yes | Permission to read a mailbox ends within seven days. | Renew it on the Connections page. |

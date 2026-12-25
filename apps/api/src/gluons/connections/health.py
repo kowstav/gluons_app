@@ -106,6 +106,17 @@ def _needs_reauth(session, row: Connection, detail: str) -> str:  # type: ignore
     return "needs_reauth"
 
 
+def mark_needs_reauth(tenant_id: str, connection_id: str, detail: str) -> bool:
+    """Records a refusal met while using an account. False when the owner had already disconnected it."""
+    with tenant_tx(tenant_id) as session:
+        row = session.get(Connection, connection_id, with_for_update=True)
+        if row is None or row.disconnected_at is not None:
+            return False
+        if row.status == "connected":
+            _needs_reauth(session, row, detail)
+        return True
+
+
 def _notify_once(session, row: Connection, notice: str, title: str, body: str) -> None:  # type: ignore[no-untyped-def]
     if row.metadata_json.get("health_notice") == notice:
         return

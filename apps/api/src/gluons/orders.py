@@ -67,6 +67,10 @@ def resolve_lines(
         result = ResolvedLine(line.raw, line.quantity, line.unit, line.item_text)
         key = normalize(line.item_text)
         item: CatalogItem | None = None
+        named = by_alias.get(normalize(line.whole or ""), [])
+        if len(named) == 1:  # "2 roll cakes" is a product here, not a cake sold by the roll.
+            line = RequestedLine(line.raw, line.quantity, None, line.whole or "")
+            result.unit, result.item_text, key = None, line.item_text, normalize(line.item_text)
         if line.item_text.lower() in by_sku:
             item, result.match = by_sku[line.item_text.lower()], "sku"
         elif key in customer_aliases and customer_aliases[key].lower() in by_sku:
@@ -103,6 +107,10 @@ def resolve_lines(
             reasons.append(f"{result.sku} is on more than one line. Check whether the customer wants both.")
         resolved.append(result)
     return resolved, reasons
+
+
+def units_sold(session: Session) -> list[str]:
+    return list(session.scalars(select(CatalogItem.unit).distinct()))
 
 
 def order_business_key(customer_id: str | None, lines: list[ResolvedLine], delivery: str | None) -> str:

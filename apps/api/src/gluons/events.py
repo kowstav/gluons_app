@@ -70,6 +70,16 @@ def notify(
     )
 
 
+def notify_once(session: Session, tenant_id: str, *, kind: str, resource_id: str, every: timedelta, **details: Any) -> bool:
+    """For a condition that lasts: says it once, and again only when `every` has passed."""
+    seen = session.scalar(select(Notification.id).where(Notification.tenant_id == tenant_id, Notification.kind == kind,
+                                                        Notification.resource_id == resource_id, Notification.created_at > utcnow() - every).limit(1))
+    if seen is None:
+        notify(session, tenant_id, kind=kind, resource_id=resource_id, severity="action", **details)
+        session.flush()
+    return seen is None
+
+
 def _too_many(session: Session, tenant_id: str, kind: str) -> bool:
     """An outage can stop a hundred tasks at once. The owner needs to know that, not a hundred emails."""
     since = utcnow() - STORM_WINDOW
