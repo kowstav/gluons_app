@@ -40,14 +40,21 @@ mobile app. [Gemini custom apps](https://support.google.com/gemini/answer/172091
 
 ### In-chat cards
 
-The plan tools (`match_business_goal`, `start_business_discovery`,
-`answer_business_discovery`, `get_business_discovery_state`, `get_owner_fit_questions`,
-`assess_owner_fit` and `materialize_business_blueprint`) render the Gluons card through the
+The plan tools (`start_business_discovery`, `answer_business_discovery`,
+`get_business_discovery_state`, `get_owner_fit_questions`, `assess_owner_fit` and
+`materialize_business_blueprint`) render the Gluons card through the
 MCP Apps standard (`ui://gluons/card-v1.html`, `text/html;profile=mcp-app`). ChatGPT and
 Claude show it inline: question chips, the "you decide / Gluons handles" split and the
 finished plan with an **Open Gluons** button. Hosts without MCP Apps show the same results
 as text. The card loads nothing from other sites and runs every step through the same
-authorized tools.
+authorized tools. Its metadata lets it call those tools and open Gluons Web, and nothing
+else. When a chat is reopened, the card reads the saved plan again, so it shows the current
+step rather than the first one. After a change to the card or its metadata, refresh the
+plugin in ChatGPT, which keeps the old copy until then.
+
+The card is tested in a real browser against both host bridges with a recorded plan
+(`apps/web/tests/assistant-card.spec.ts`). That is local proof. Whether each assistant's own
+app behaves the same way is checked by hand on staging, with the app version and date.
 
 ### Publishing in the ChatGPT app directory
 
