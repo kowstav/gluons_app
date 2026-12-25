@@ -198,13 +198,14 @@ def recheck(tenant_id: str, receipt: ActionReceipt) -> dict[str, Any]:
             "carrier_status": require_with_carrier(facts), "provider": shippo.PROVIDER}
 
 
-def connection_context(tenant_id: str, connection_id: str | None) -> ConnectorContext:
-    """Read access through one Shippo connection. It opens no write permit."""
+def connection_context(tenant_id: str, connection_id: str | None, *, provider: str = shippo.PROVIDER,
+                       account: str = "Shippo account that bought this label") -> ConnectorContext:
+    """Read access through one connection of this business. It opens no write permit."""
     def current(session: Any) -> Connection:
         row = session.get(Connection, connection_id) if connection_id else None
-        if row is None or row.provider != shippo.PROVIDER or row.disconnected_at or row.status != "connected" or not row.credential_ref:
-            # Reported as a refusal, not `auth`: the account to reconnect is Shippo, not the caller's own.
-            raise ProviderError("permanent", "Reconnect the Shippo account that bought this label, then try again.")
+        if row is None or row.provider != provider or row.disconnected_at or row.status != "connected" or not row.credential_ref:
+            # Reported as a refusal, not `auth`: the account to reconnect is this one, not the caller's own.
+            raise ProviderError("permanent", f"Reconnect the {account}, then try again.")
         return row
 
     def credentials() -> dict[str, Any]:

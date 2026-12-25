@@ -9,7 +9,7 @@ from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import IdempotencyKey, PrincipalDep, current_principal, current_session, idempotent
-from gluons.commerce import golive, install, service
+from gluons.commerce import digital, golive, install, service
 from gluons.config import get_settings
 from gluons.connectors.shopify import ProductDraft, PublishProduct, RecordFulfillment
 from gluons.core import GluonsError, validation_failed
@@ -173,6 +173,33 @@ def go_live_check(plan_id: str, body: GoLiveCheck, principal: PrincipalDep) -> d
 def go_live_approval(plan_id: str, principal: PrincipalDep) -> dict:
     """Ask the owner, in Gluons Web, to approve the checked manifest. Publishing each product still needs its own approval."""
     return golive.request_approval(principal, plan_id)
+
+
+@router.get("/plans/{plan_id}/offers")
+def offers(plan_id: str, principal: PrincipalDep) -> dict:
+    return digital.sales(principal, plan_id)
+
+
+@router.post("/plans/{plan_id}/offers", status_code=201)
+def add_offer(plan_id: str, body: digital.Offer, principal: PrincipalDep, key: IdempotencyKey) -> dict:
+    return idempotent(principal, key, {"operation": "offer.create", "plan_id": plan_id, **body.model_dump()},
+                      lambda: digital.add_offer(principal, plan_id, body))
+
+
+@router.post("/plans/{plan_id}/offers/{offer_id}/pages")
+def offer_page(plan_id: str, offer_id: str, principal: PrincipalDep, key: IdempotencyKey) -> dict:
+    """One payment page for one buyer."""
+    return asdict(digital.sell(principal, plan_id, offer_id, idempotency_key=key))
+
+
+@router.post("/plans/{plan_id}/sales/{page_receipt_id}/access")
+def open_access(plan_id: str, page_receipt_id: str, principal: PrincipalDep, slot: digital.Slot | None = None) -> dict:
+    return asdict(digital.open_access(principal, plan_id, page_receipt_id, slot=slot))
+
+
+@router.post("/plans/{plan_id}/sales/{page_receipt_id}/access/end")
+def end_access(plan_id: str, page_receipt_id: str, principal: PrincipalDep) -> dict:
+    return asdict(digital.end_access(principal, plan_id, page_receipt_id))
 
 
 @router.post("/catalog/drafts")
