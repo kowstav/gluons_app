@@ -254,6 +254,7 @@ def test_risk_callout_holds_the_answer_until_acknowledged_and_branches(owner):
     held = discovery_sessions.answer(owner, state["discovery_session_id"], question_id="q_launch_strategy",
                                      value="preorder_drop", expected_version=state["version"])
     assert held["status"] == "acknowledgement_required" and held["pending_acknowledgement"] == ["preorder_reserve"]
+    assert held["pending_answer"] is not None  # A card opened later can still submit the same answer
     assert held["callouts"][0]["severity"] == "warning" and "25%" in held["callouts"][0]["message"]
     assert held["version"] == state["version"] and held["question"]["id"] == "q_launch_strategy"
     with pytest.raises(GluonsError, match="only the warnings this answer raised"):
