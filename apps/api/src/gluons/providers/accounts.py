@@ -25,7 +25,7 @@ SIMULATOR_DETAIL = "Simulator: no real account. Results are labelled simulator a
 
 def _simulated_provider(provider: str) -> catalog.ProviderInfo:
     info = catalog.get(provider)
-    if info is None or info.kind in ("native", "recommendation_only"):
+    if info is None or info.kind in ("native", "recommendation_only") or not simulator.supports(provider):
         raise GluonsError("PROVIDER_UNSUPPORTED", "This provider has no offline simulator connection.", status=422)
     return info
 
