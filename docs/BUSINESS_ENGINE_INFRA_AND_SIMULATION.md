@@ -10,7 +10,7 @@
 2. **GCP = Staging and Production Application Hosting**
    - Production startup uses `gluons-prod-launch` (`us-central1`, `gluons-prod-launch-tfstate`) with a saved 183-create baseline plan kept separate from PR #79's staging additions.
    - Combined ₹900 budget cap covers staging and production together; `credit_limited_pilot` (staging) and `private_pilot` (production) keep the HTTPS load balancer, Cloud Armor, and static Cloud NAT excluded.
-   - PR #79 staging Terraform adds optional Secret Manager containers (never mounted until listed in `populated_secrets`), dedicated KMS encryption (`media-staging` key) on `media_staging` GCS bucket, Cloud Tasks rate-limited queues (`marketplace-sync`, `creator-campaign-sync`, `logistics-labels`), Pub/Sub webhook fan-out topics (`webhooks-*`), worker consumer subscriptions wired to `dead-letters` (5 attempts), and webhook monitoring alerts.
+   - PR #79 staging Terraform adds optional Secret Manager containers (never mounted until listed in `populated_secrets`), dedicated KMS encryption (`media-staging` key) on `media_staging` GCS bucket, Cloud Tasks rate-limited queues (`marketplace-sync`, `creator-campaign-sync`, `logistics-labels`), Pub/Sub webhook fan-out topics (`webhooks-*`), worker consumer subscriptions wired to `dead-letters` (5 attempts), and webhook monitoring alerts. No application code reads those subscriptions yet: the pull bridge was removed until it feeds the verified webhook path from #82, so keep `enable_business_engine_infra` off.
 
 3. **Real Provider Sandboxes = Separate Manual Verification**
    - `.github/workflows/provider-sandbox.yml` runs ONLY on manual `workflow_dispatch` inside the `provider-sandbox` GitHub environment.

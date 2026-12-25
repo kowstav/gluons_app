@@ -23,8 +23,8 @@
 2. **Real Provider Sandbox Workflows & Placeholders (`.github/workflows/provider-sandbox.yml`):**
    - **Working:** `erpnext_disposable` (create, readback, and writer revocation proof) + **`stripe_test_sandbox`** (`apps/api/tests/stripe_provider_sandbox.py` + offline guard test `test_stripe_sandbox_guards.py` failing closed on live keys).
    - **Placeholders:** `paddle_sandbox_placeholder` .. `beehiiv_placeholder` fail closed without faking proof.
-3. **Feature-Gated Terraform & Durable Managed Queue Bridge (`enable_business_engine_infra = false`, `managed_queues.py`):**
+3. **Feature-Gated Terraform (`enable_business_engine_infra = false`):**
    - Added `enable_business_engine_infra` (default `false`) across `gluons_stack` and `dev`/`staging`/`prod` so `private_pilot` and baseline plans carry zero business-engine infrastructure delta until enabled in a separate staging plan.
-   - Implemented `apps/api/src/gluons/runtime/managed_queues.py` (`WebhookSubscriptionConsumer` + `CloudTasksWakeDispatcher`) wired into `/internal/worker/wake` after OIDC verification, enforcing tenant-bound message checks, PostgreSQL `webhook.process` job deduplication, 5-attempt dead-letter incident + owner notification routing, and per-provider Cloud Tasks rate quotas (`apps/api/tests/test_managed_queues.py`).
+   - The managed queue bridge (`runtime/managed_queues.py`) was removed before merge (defect 11 in `COMPLETION_PLAN.md`). It enqueued a job kind nothing handled and bypassed the signature check of #82's provider webhook path. It returns only once pulled messages go through `provider_webhooks.receive`. Until then nothing consumes the worker subscriptions, so keep the flag off.
 4. **GitHub Actions Simulation & Evidence Gate (`simulation.yml`, `scripts/evidence_gate.py`):**
    - Amazon marketplace events (`test_amazon_marketplace_simulation.py`) stay strictly `evidence_class: "simulator"` with `aws_used: false`, separated from `real_sandbox`.
