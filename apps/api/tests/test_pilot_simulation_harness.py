@@ -1,0 +1,98 @@
+"""Checks the simulated pilot's own machinery: its mailbox double, its owner, its scoring and its labels.
+
+One simulated day is played through the real order code. The test asserts that the count is honest and
+that nothing unsafe happened. It never asserts how many emails Gluons got right, so a worse result
+shows in the report and is never hidden behind a red build or tuned away.
+"""
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from gluons.pilot import report, scenario, score
+from gluons.pilot.mailbox import ACCESS_TOKEN, Mailbox, attachment_bytes
+from gluons.pilot.people import matches
+from gluons.pilot.week import OutsideCall, loopback_only, simulate
+from gluons.skills.domain.documents import extract_bytes
+
+STORY = scenario.load()
+BY_ID = {m.id: m for m in STORY.messages}
+
+
+def _get(mailbox: Mailbox, path: str, **params) -> httpx.Response:
+    with httpx.Client(transport=mailbox.transport, headers={"Authorization": f"Bearer {ACCESS_TOKEN}"}) as client:
+        return client.get(f"https://gmail.googleapis.com/gmail/v1/users/me{path}", params=params)
+
+
+def test_the_mailbox_double_answers_like_a_mailbox():
+    mailbox = Mailbox("orders@larkfen.example")
+    first, repeat, elsewhere = BY_ID["mon-06"], BY_ID["mon-16"], BY_ID["wed-15"]
+    start = _get(mailbox, "/profile").json()["historyId"]
+    for message in (first, repeat, elsewhere):
+        mailbox.deliver(message, message.arrives)
+    added = [row["messagesAdded"][0]["message"]["id"] for row in _get(mailbox, "/history", startHistoryId=start).json()["history"]]
+    assert added == ["sim-mon-06", "sim-mon-06", "sim-wed-15"]
+    assert [m["id"] for m in _get(mailbox, "/messages", labelIds="Label_orders").json()["messages"]] == ["sim-mon-06"]
+    mailbox.expire_history()
+    assert _get(mailbox, "/history", startHistoryId=start).status_code == 404
+    mailbox.available = False
+    assert _get(mailbox, "/profile").status_code == 503
+
+
+def test_the_mailbox_double_refuses_writes_and_unknown_callers():
+    mailbox = Mailbox("orders@larkfen.example")
+    with httpx.Client(transport=mailbox.transport) as client:
+        assert client.get("https://gmail.googleapis.com/gmail/v1/users/me/profile").status_code == 401
+        assert client.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", json={}).status_code == 405
+
+
+def test_generated_attachments_are_what_they_claim():
+    good, broken = BY_ID["wed-14"].attachment, BY_ID["wed-13"].attachment
+    text = extract_bytes(attachment_bytes(good), filename=good["name"])["text"]
+    assert [line.strip() for line in text.splitlines() if line.strip()] == good["text"].splitlines()
+    with pytest.raises(Exception, match="could not be parsed"):
+        extract_bytes(attachment_bytes(broken), filename=broken["name"])
+
+
+def test_the_owner_objects_to_every_kind_of_wrong_order():
+    message = BY_ID["mon-01"]
+    right = {"customer": "Copperleaf Cafe (simulated)", "currency": "USD", "delivery_date": "2027-02-02", "items": [
+        {"sku": sku, "quantity": quantity, "unit_price_minor": STORY.prices[sku]} for sku, quantity in message.expected.lines]}
+    assert matches(right, message, STORY) == []
+    assert matches({**right, "customer": "Someone else"}, message, STORY) == ["customer"]
+    assert matches({**right, "currency": "EUR"}, message, STORY) == ["currency"]
+    assert matches({**right, "delivery_date": "2027-02-03"}, message, STORY) == ["delivery day"]
+    assert matches({**right, "items": right["items"][1:]}, message, STORY) == ["goods or amounts"]
+    cheaper = [{**right["items"][0], "unit_price_minor": 1}, *right["items"][1:]]
+    assert matches({**right, "items": cheaper}, message, STORY) == ["price"]
+
+
+def test_nothing_beyond_this_machine_can_be_reached():
+    blocked: list[str] = []
+    with loopback_only(blocked), pytest.raises(OutsideCall):
+        httpx.get("https://gmail.googleapis.com/")
+    assert blocked == ["gmail.googleapis.com"]
+
+
+def test_one_simulated_day_is_counted_honestly_and_safely(database):
+    # The simulation starts a cluster of its own and restores this one's settings afterwards.
+    with simulate(days=1) as week:
+        result = score.score(week)
+        records = week.erp.records()
+    played = [v["message"] for v in result["verdicts"]]
+    expected = [m.id for m in STORY.messages if m.id.startswith("mon-") and m.expected.outcome != "nothing"]
+    assert played == expected and result["events"] == sum(result["results"].values()) == len(expected)
+    assert result["label"] == "SIMULATED" and result["evidence_class"] == "simulator"
+    assert result["answer_sheet_sha256"] == STORY.digest
+    assert not result["gate"]["passed"], "one day can never pass a seven-day gate"
+    assert result["safety"]["orders_without_owner_approval"] == [] and result["safety"]["duplicate_orders"] == []
+    assert result["safety"]["orders_in_erp"] == len(records) > 0
+    assert all(row["customer"].endswith("(simulated)") for row in records)
+    assert result["safety"]["provider_writes_attempted_outside_this_machine"] == 0
+    assert result["left_no_trace"] == {"mon-16": True}
+    page = report.markdown(result, STORY)
+    assert page.splitlines()[2].startswith("> **SIMULATED.**") and "Gate missed" in page
+
+
+def test_the_report_names_every_possible_result():
+    assert set(score.RESULTS) == set(report.NAMES)
