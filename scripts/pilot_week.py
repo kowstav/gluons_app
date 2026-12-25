@@ -1,6 +1,6 @@
 """Plays the SIMULATED pilot week and writes its results.
 
-    python scripts/pilot_week.py --out docs/evidence/simulated-pilot/results
+    python scripts/pilot_week.py --out docs/evidence/simulated-pilot
 
 It starts a throwaway PostgreSQL cluster and the labelled ERP simulator on this machine, contacts nothing
 else and deletes both at the end. A week takes a few minutes. See docs/evidence/simulated-pilot/EXPECTED.md.

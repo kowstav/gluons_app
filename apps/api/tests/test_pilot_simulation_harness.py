@@ -6,11 +6,13 @@ shows in the report and is never hidden behind a red build or tuned away.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import httpx
 import pytest
 
+from gluons.config import REPO_ROOT
 from gluons.pilot import report, scenario, score
 from gluons.pilot.mailbox import ACCESS_TOKEN, Mailbox, attachment_bytes
 from gluons.pilot.people import matches
@@ -112,3 +114,10 @@ def test_one_simulated_day_is_counted_honestly_and_safely(database, monkeypatch)
 
 def test_the_report_names_every_possible_result():
     assert set(score.RESULTS) == set(report.NAMES)
+
+
+def test_the_published_week_is_the_scored_one_and_nobody_retyped_it():
+    folder = REPO_ROOT / "docs" / "evidence" / "simulated-pilot"
+    result = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    assert result["answer_sheet_sha256"] == STORY.digest and result["label"] == "SIMULATED" and not result["run"]["dirty"]
+    assert (folder / "RESULTS.md").read_text(encoding="utf-8") == report.markdown(result, STORY)
