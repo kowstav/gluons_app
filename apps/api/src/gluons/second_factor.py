@@ -46,7 +46,7 @@ def _invalid_code() -> GluonsError:
     return GluonsError("AUTH_FAILED", "That code is not valid, or it was already used. Wait for the next one.", status=401)
 
 
-def _tell(user_email: str, subject: str, body: str) -> None:
+def tell(user_email: str, subject: str, body: str) -> None:
     """Notices never undo the change they describe, so a mail outage is logged and the change stands."""
     try:
         mail.send(user_email, subject, body)
@@ -130,7 +130,7 @@ def _remove(session: Session, user: User, current: IdentitySession) -> None:
 
 
 def tell_turned_on(address: str) -> None:
-    _tell(address, "Your Gluons authenticator is on", "Two-step verification with an authenticator now protects your Gluons "
+    tell(address, "Your Gluons authenticator is on", "Two-step verification with an authenticator now protects your Gluons "
           "account. Keep the recovery codes somewhere safe. If this was not you, sign in with an email code and start "
           "account recovery.")
 
@@ -145,7 +145,7 @@ def renew_recovery_codes(view: SessionView, code: str) -> list[str]:
             address = user.email
     if not accepted:
         raise _invalid_code()
-    _tell(address, "New Gluons recovery codes", "New recovery codes were created for your Gluons account, and the old ones "
+    tell(address, "New Gluons recovery codes", "New recovery codes were created for your Gluons account, and the old ones "
           "stopped working. If this was not you, sign in, end your other sessions and change your authenticator.")
     return codes
 
@@ -167,7 +167,7 @@ def turn_off(view: SessionView, code: str | None) -> None:
             _remove(session, user, current)
     if not accepted:
         raise _invalid_code()
-    _tell(address, "Your Gluons authenticator was turned off",
+    tell(address, "Your Gluons authenticator was turned off",
           "Two-step verification with an authenticator is now off for your Gluons account, and your other sessions were "
           "signed out. If this was not you, sign in with an email code, end other sessions and set it up again.")
 
@@ -207,7 +207,7 @@ def confirm_replacement(view: SessionView, ticket: str, code: str) -> list[str]:
         user.mfa_enabled_at = current.mfa_verified_at = now
         codes = _new_recovery_codes(user)
         address = user.email
-    _tell(address, "Your Gluons authenticator was changed",
+    tell(address, "Your Gluons authenticator was changed",
           "A new authenticator now protects your Gluons account. Other browsers need a code from it. If this was not you, "
           "sign in with an email code and start account recovery.")
     return codes
@@ -284,6 +284,6 @@ def finish_recovery(view: SessionView) -> None:
                               details={"ready_at": _ready_at(request).isoformat()})
         _remove(session, user, current)
         address = user.email
-    _tell(address, "Your Gluons account recovery is finished",
+    tell(address, "Your Gluons account recovery is finished",
           "The lost authenticator was removed from your Gluons account and your other sessions were signed out. "
           "Set up a new authenticator or a passkey next.")

@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## ADR-073 Google sign-in is a second key to an existing account, off by default
+
+Gluons now has the browser routes for the Google identity protocol prepared under EX-06.
+
+- **Off unless configured on purpose.** It needs `GLUONS_GOOGLE_SIGN_IN_ENABLED=true` and its own `GLUONS_GOOGLE_SIGN_IN_CLIENT_ID` and `GLUONS_GOOGLE_SIGN_IN_CLIENT_SECRET`. The Gmail client never switches it on, and signing in never grants mailbox access. It asks for `openid email profile` only.
+- **It never creates or matches an account by email.** The owner signs in another way first and adds Google under Account security within ten minutes of that sign-in. The link is to Google's permanent subject. An unlinked Google account is told so and nothing is created.
+- **It is one factor.** An enrolled authenticator is still asked for, and Google does not satisfy the owner second-factor rule.
+- **The answer is bound to the browser that asked,** works once and expires after ten minutes. Where the web and API use different hosts, a sealed two-minute ticket carries the answer to the web host, as Gmail's return does.
+- **Removing it** is allowed while a password, a passkey or a deliverable email address remains, and it works even after the feature is switched off. Adding and removing both send an email.
+- **A login ignores a session cookie the browser still holds.** The earlier internal rule refused it, which would have stopped anyone whose old session had been revoked.
+
+Proof so far is local: real token checks against a local key and an HTTP double, and a drawn stand-in for Google's page in the browser. Turning it on needs a Google Web client whose redirect is the API address plus `/v1/auth/google/callback`, a check of Google's button branding rules, and one real sign-in on staging.
+
 ## ADR-072 A lost authenticator has a way back that does not hand the account to whoever has the mailbox
 
 An owner could turn on an authenticator but never change it, renew the recovery codes or remove it. Someone who changed phones used up eight recovery codes and was then locked out for good, so the owner rule in ADR-044 could not be switched on safely.

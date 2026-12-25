@@ -3,6 +3,7 @@
 import { FormEvent, ReactNode, useState } from "react";
 import { api, Organization, Row, Session } from "@/lib/api";
 import { Alert, Heading, human, Section, Tag, useOwnerResource, Waiting } from "./business-ui";
+import { GoogleResult, GoogleSettings } from "./google-sign-in";
 import Icon from "./icon";
 import PasskeySettings from "./passkey-settings";
 import { AuthenticatorSettings, Outcome, useChange } from "./second-factor";
@@ -138,10 +139,11 @@ function Assistants({ organizationId, canManage }: { organizationId: string; can
   </Section>;
 }
 
-function AccountSecurity({ session, onUpdate }: { session: Session; onUpdate: () => Promise<void> }) {
+function AccountSecurity({ session, google, onUpdate }: { session: Session; google: GoogleResult; onUpdate: () => Promise<void> }) {
   return <Section title="Account security">
     <p className="t-muted">Signed in as <strong>{session.user.email}</strong>.</p>
     <div className="t-block"><div className="t-row"><div><strong>Passkey</strong><span>Sign in with your fingerprint, face or device PIN, and approve spending.</span></div></div><PasskeySettings /></div>
+    <GoogleSettings result={google} />
     <AuthenticatorSettings onUpdate={onUpdate} />
   </Section>;
 }
@@ -175,8 +177,8 @@ function Sessions({ onUpdate }: { onUpdate: () => Promise<void> }) {
   </Section>;
 }
 
-export function Security({ session, org, can, onUpdate }: {
-  session: Session; org: Organization | null; can: (permission: string) => boolean; onUpdate: () => Promise<void>;
+export function Security({ session, google, org, can, onUpdate }: {
+  session: Session; google: GoogleResult; org: Organization | null; can: (permission: string) => boolean; onUpdate: () => Promise<void>;
 }) {
   const organizationId = session.active_organization_id || "";
   const stop = useChange();
@@ -185,7 +187,7 @@ export function Security({ session, org, can, onUpdate }: {
       description={`Manage who can act for ${org?.name || "your business"}, review active sessions and stop external actions.`} />
     <Team organizationId={organizationId} isOwner={org?.role === "owner"} canManage={can("members:manage")} selfId={session.user.id} />
     <Assistants organizationId={organizationId} canManage={can("assistants:manage")} />
-    <AccountSecurity session={session} onUpdate={onUpdate} />
+    <AccountSecurity session={session} google={google} onUpdate={onUpdate} />
     <Sessions onUpdate={onUpdate} />
     {can("emergency:stop") && <Section title="Emergency control"><Outcome change={stop} />
       <div className="t-stop"><div><strong>Stop new external actions</strong><p className="t-muted">Blocks every new action for this business straight away. Finished actions stay in the history.</p></div>

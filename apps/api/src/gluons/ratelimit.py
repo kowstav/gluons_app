@@ -26,6 +26,8 @@ LIMITS: dict[str, tuple[int, int]] = {
     "passkey_sign_in_options": (20, 60),
     "passkey_sign_in_verify": (30, 60),
     "mfa": (30, 60),
+    "google_sign_in_start": (20, 60),
+    "google_sign_in_callback": (30, 60),
     "register": (10, 3600),
     "password_reset": (10, 3600),
     "verify_email": (30, 3600),
