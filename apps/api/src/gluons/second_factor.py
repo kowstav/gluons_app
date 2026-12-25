@@ -54,7 +54,7 @@ def tell(user_email: str, subject: str, body: str) -> None:
         logger.warning("account security notice was not delivered", extra={"subject": subject})
 
 
-def _locked(session: Session, view: SessionView) -> tuple[User, IdentitySession]:
+def locked(session: Session, view: SessionView) -> tuple[User, IdentitySession]:
     # User before session, the same order as sign-in and passkey recovery.
     user = session.get(User, view.user_id, with_for_update=True)
     current = session.get(IdentitySession, view.session_id, with_for_update=True)
@@ -65,7 +65,7 @@ def _locked(session: Session, view: SessionView) -> tuple[User, IdentitySession]
     return user, current
 
 
-def _pending(user: User, current: IdentitySession) -> bool:
+def needs_code(user: User, current: IdentitySession) -> bool:
     return user.mfa_enabled_at is not None and (
         current.mfa_verified_at is None or current.mfa_verified_at < user.mfa_enabled_at)
 
@@ -86,8 +86,8 @@ def _ready_at(request: UserToken) -> datetime:
 
 def status(view: SessionView) -> dict[str, Any]:
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
-        pending = _pending(user, current)
+        user, current = locked(session, view)
+        pending = needs_code(user, current)
         request = _open_request(session, user.id)
         enrolled = user.mfa_enabled_at is not None
         return {
@@ -109,7 +109,7 @@ def _authorize_change(user: User, current: IdentitySession, code: str | None) ->
         raise conflict("Two-step verification is not on.")
     if code:
         # A password alone must not be able to try codes here: the sign-in page has its own limits.
-        if _pending(user, current):
+        if needs_code(user, current):
             raise auth_required("Enter your verification code to finish signing in first.")
         return _accept_code(user, code, utcnow())
     if _recent(current, "passkey"):
@@ -139,7 +139,7 @@ def renew_recovery_codes(view: SessionView, code: str) -> list[str]:
     """Replaces every earlier recovery code."""
     codes: list[str] = []
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
+        user, current = locked(session, view)
         if accepted := _authorize_change(user, current, code):
             codes = _new_recovery_codes(user)
             address = user.email
@@ -157,7 +157,7 @@ def _owner_needs_factor(session: Session, user_id: str) -> bool:
 
 def turn_off(view: SessionView, code: str | None) -> None:
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
+        user, current = locked(session, view)
         # With a passkey the owner still has a second factor. Without one they would lose access to the business.
         if code and _owner_needs_factor(session, user.id) and session.get(OwnerPasskey, user.id) is None:
             raise conflict("Owners need a second sign-in step here. Change the authenticator, or add a passkey first.")
@@ -175,7 +175,7 @@ def turn_off(view: SessionView, code: str | None) -> None:
 def begin_replacement(view: SessionView, code: str | None) -> dict[str, str]:
     """The old authenticator keeps working until a code from the new one arrives."""
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
+        user, current = locked(session, view)
         accepted = _authorize_change(user, current, code)
         address, enabled = user.email, user.mfa_enabled_at
     if not accepted or enabled is None:
@@ -195,7 +195,7 @@ def confirm_replacement(view: SessionView, ticket: str, code: str) -> list[str]:
     except Exception:  # noqa: BLE001 - any unreadable ticket is the same stale answer
         raise stale from None
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
+        user, current = locked(session, view)
         now = utcnow()
         # Once used, the ticket names an authenticator that is no longer the current one.
         if until <= now or user.mfa_enabled_at is None or user.mfa_enabled_at.isoformat() != replaces:
@@ -217,7 +217,7 @@ def request_recovery(view: SessionView) -> dict[str, Any]:
     """Starts the wait. Asking again while one is open neither restarts nor shortens it."""
     raw = None
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
+        user, current = locked(session, view)
         if user.mfa_enabled_at is None:
             raise conflict("Two-step verification is not on.")
         if not _recent(current, "email_code"):
@@ -261,8 +261,8 @@ def stop_recovery(raw_token: str) -> bool:
 
 def stop_own_recovery(view: SessionView) -> None:
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
-        if _pending(user, current):
+        user, current = locked(session, view)
+        if needs_code(user, current):
             raise auth_required("Finish signing in first.")
         session.execute(update(UserToken).where(UserToken.user_id == user.id, UserToken.kind == RECOVERY_KIND,
                                                 UserToken.used_at.is_(None)).values(used_at=utcnow()))
@@ -270,7 +270,7 @@ def stop_own_recovery(view: SessionView) -> None:
 
 def finish_recovery(view: SessionView) -> None:
     with user_tx(view.user_id) as session:
-        user, current = _locked(session, view)
+        user, current = locked(session, view)
         if not _recent(current, "email_code"):
             raise GluonsError("EMAIL_REAUTH_REQUIRED", "Sign in again with an email code to finish account recovery.", status=403)
         request = _open_request(session, user.id)

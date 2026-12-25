@@ -251,14 +251,14 @@ def verify_mfa(session_token: str, code: str) -> None:
 RECENT_SIGN_IN = timedelta(minutes=10)
 
 
-def require_recent_sign_in(session: Session, user_id: str, session_id: str) -> IdentitySession:
+def require_recent_sign_in(session: Session, user_id: str, session_id: str, *, then: str = "change your sign-in protection") -> IdentitySession:
     """A browser left signed in, or a stolen cookie, must not be enough to change how the owner signs in."""
     row = session.get(IdentitySession, session_id, with_for_update=True)
     now = utcnow()
     if row is None or row.user_id != user_id or row.revoked_at is not None or row.expires_at <= now:
         raise auth_required()
     if now - (row.mfa_verified_at or row.created_at) > RECENT_SIGN_IN:
-        raise GluonsError("SIGN_IN_AGAIN", "Sign in again, then change your sign-in protection.", status=403)
+        raise GluonsError("SIGN_IN_AGAIN", f"Sign in again, then {then}.", status=403)
     return row
 
 
@@ -537,7 +537,7 @@ def invite_member(principal: Principal, email: str, role: str) -> dict[str, Any]
         if member is not None:
             raise conflict("That person is already on your team. Change their role in the team list instead.")
         # The newest invitation replaces earlier ones, so a mistaken role cannot still be accepted.
-        _cancel_invitations(session, principal, "replaced", Invitation.email == address)
+        cancel_invitations(session, principal, "replaced", Invitation.email == address)
         invitation = Invitation(
             id=new_id("inv"),
             tenant_id=principal.tenant_id,
@@ -556,7 +556,8 @@ def invite_member(principal: Principal, email: str, role: str) -> dict[str, Any]
             actor=principal,
             resource_type="invitation",
             resource_id=invitation.id,
-            data={"email": address, "role": target_role.value},
+            # The address stays on the invitation, which can be erased. This record cannot.
+            data={"role": target_role.value},
         )
         org = session.get(Organization, principal.tenant_id)
         org_name = org.name if org else "a business"
@@ -585,7 +586,7 @@ def list_invitations(principal: Principal) -> list[dict[str, Any]]:
         ]
 
 
-def _cancel_invitations(session: Session, principal: Principal, reason: str, *conditions: Any,
+def cancel_invitations(session: Session, principal: Principal, reason: str, *conditions: Any,
                         roles: frozenset[Role] | None = None) -> None:
     """Cancel pending invitations that match, leaving any the caller has no authority over."""
     rows = session.scalars(select(Invitation).where(
@@ -710,7 +711,7 @@ def list_members(principal: Principal) -> list[dict[str, Any]]:
         ]
 
 
-def _active_owners(session: Session, tenant_id: str) -> int:
+def active_owners(session: Session, tenant_id: str) -> int:
     return session.execute(
         select(func.count())
         .select_from(Membership)
@@ -760,13 +761,13 @@ def update_member(principal: Principal, member_id: str, *, role: Any = _UNSET, a
         member = _tenant_member(session, principal, member_id)
         if new_role is not None:
             _require_grantable(principal, new_role, Role(member.role))
-            if member.role == Role.OWNER.value and new_role != Role.OWNER and _active_owners(session, principal.tenant_id) <= 1:
+            if member.role == Role.OWNER.value and new_role != Role.OWNER and active_owners(session, principal.tenant_id) <= 1:
                 raise conflict("A business needs at least one owner.")
         if new_role is not None and member.role != new_role.value:
             before = member.role
             member.role = new_role.value
             # Invitations they sent do not outlive the authority that sent them.
-            _cancel_invitations(session, principal, "inviter_lost_authority", Invitation.invited_by == member.user_id,
+            cancel_invitations(session, principal, "inviter_lost_authority", Invitation.invited_by == member.user_id,
                                 roles=frozenset(Role) - _grantable_roles(new_role))
             audit.record(
                 session,
@@ -808,10 +809,10 @@ def remove_member(principal: Principal, member_id: str) -> None:
         session.get(Organization, principal.tenant_id, with_for_update=True)
         member = _tenant_member(session, principal, member_id)
         _require_grantable(principal, Role(member.role))
-        if member.role == Role.OWNER.value and _active_owners(session, principal.tenant_id) <= 1:
+        if member.role == Role.OWNER.value and active_owners(session, principal.tenant_id) <= 1:
             raise conflict("A business needs at least one owner.")
         member.removed_at = utcnow()
-        _cancel_invitations(session, principal, "inviter_removed", Invitation.invited_by == member.user_id)
+        cancel_invitations(session, principal, "inviter_removed", Invitation.invited_by == member.user_id)
         audit.record(
             session,
             tenant_id=principal.tenant_id,

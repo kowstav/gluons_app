@@ -3,6 +3,7 @@
 import { FormEvent, ReactNode, useState } from "react";
 import { api, Organization, Row, Session } from "@/lib/api";
 import { Alert, Heading, human, Section, Tag, useOwnerResource, Waiting } from "./business-ui";
+import { YourAccount } from "./data-rights";
 import { GoogleResult, GoogleSettings } from "./google-sign-in";
 import Icon from "./icon";
 import PasskeySettings from "./passkey-settings";
@@ -189,6 +190,7 @@ export function Security({ session, google, org, can, onUpdate }: {
     <Assistants organizationId={organizationId} canManage={can("assistants:manage")} />
     <AccountSecurity session={session} google={google} onUpdate={onUpdate} />
     <Sessions onUpdate={onUpdate} />
+    <YourAccount email={session.user.email} />
     {can("emergency:stop") && <Section title="Emergency control"><Outcome change={stop} />
       <div className="t-stop"><div><strong>Stop new external actions</strong><p className="t-muted">Blocks every new action for this business straight away. Finished actions stay in the history.</p></div>
         <button type="button" className="button danger-outline" disabled={stop.busy}

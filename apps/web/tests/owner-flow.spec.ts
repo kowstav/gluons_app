@@ -517,6 +517,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await expect(page.getByText("No messages received yet.")).toBeVisible();
   await navigate(page, "Your data");
   await expect(page.getByRole("heading", { name: "Close this business", exact: true })).toBeVisible();
+  await page.getByText("Download one kind of record", { exact: true }).click();
   await page.getByRole("button", { name: "automations", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Saved");
   await navigate(page, "Business launch");

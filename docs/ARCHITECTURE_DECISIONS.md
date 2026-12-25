@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## ADR-074 Every record is offered or named, and a person can close their own account
+
+The export and the erasure each kept a list of tables by hand, and nothing noticed what was missing. Nine kinds of owner record, including invitations and signed permissions, were in no download. Four tables were in no erasure list. There was no way for a person to get a copy of their own account or to close it.
+
+- **A new table forces a decision.** Tests compare both lists with the models and with the database catalog. A table is exported or excluded with a reason, and erased, cleared or kept with a reason. The page shows the owner those reasons.
+- **Raw text stays out of the download, and the page now says so.** Message, document and order-line text was already excluded because it can hold anything a customer typed. Offering it needs its own review.
+- **Closing an account is one transaction** and needs a recent sign-in. It is refused while the person is the only owner of an open business, so no business is left without anyone in charge. Businesses keep signed decisions under an account id that no longer leads to a name.
+- **An invited address is no longer copied into the audit trail,** which can never be edited. The invitation keeps it until it is erased.
+
+Two faults in closing a business were found and fixed. An owner of two businesses could not close either, because the step that ends memberships reached for both and row level security refused it. An erasure interrupted between its two database roles was marked finished with queued provider data still present; it is now marked finished last.
+
+Kept history can still contain personal details inside receipts and audit entries. How long to keep it is a legal question per country and is not decided here.
+
 ## ADR-073 Google sign-in is a second key to an existing account, off by default
 
 Gluons now has the browser routes for the Google identity protocol prepared under EX-06.

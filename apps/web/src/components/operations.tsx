@@ -102,25 +102,6 @@ export function AnomalyPanel() {
   return <div className="operations-page"><Feedback error={action.error} /><Section title="Anomalies"><p className="small-print">Deterministic checks over recorded costs and runs. A scan changes nothing except opening a review item.</p><button className="button secondary" disabled={action.busy} onClick={() => action.run(async () => { const result = await api<{ open: Row[] }>("/v1/reports/anomalies/scan", { method: "POST" }); setRows(result.open); return null; })}>Scan now</button>{rows.length === 0 && <p>No open anomalies.</p>}{rows.map(r => <div className="operation-record" key={String(r.id)}><strong>{String(r.summary)}</strong><span>{String(r.severity)} · {new Date(String(r.created_at)).toLocaleString()}</span></div>)}</Section></div>;
 }
 
-export function DataRights({ can, organization }: { can: (p: string) => boolean; organization: string }) {
-  const action = useAction(); const [datasets, setDatasets] = useState<string[]>([]); const [saved, setSaved] = useState("");
-  const allowed = can("data:export");
-  const load = useCallback(async () => { if (allowed) setDatasets((await api<{ datasets: { name: string }[] }>("/v1/data-export")).datasets.map(d => d.name)); }, [allowed]);
-  useEffect(() => { action.run(load); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function download(dataset: string) {
-    const records: unknown[] = []; let cursor: string | undefined;
-    do { const page = await api<{ records: unknown[]; next_cursor?: string | null }>(`/v1/data-export/${encodeURIComponent(dataset)}`, { method: "POST", body: { limit: 1000, cursor } }); records.push(...page.records); cursor = page.next_cursor ?? undefined; } while (cursor);
-    const url = URL.createObjectURL(new Blob([JSON.stringify(records, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a"); link.href = url; link.download = `gluons-${dataset}.json`; link.click(); URL.revokeObjectURL(url);
-    setSaved(`Saved ${records.length} ${dataset} records.`);
-  }
-  return <div className="operations-page"><div className="page-title"><div><div className="eyebrow">OWNER ONLY</div><h1>Your data</h1><p>Download what this business holds, or ask to close it.</p></div></div><Feedback error={action.error} />
-    {!allowed && <Section title="Owner access required"><p className="body-copy">Only the business owner can export or delete data, and only here in Gluons Web.</p></Section>}
-    {allowed && <Section title="Download"><p className="body-copy">Each download is one dataset. Provider credentials are never included.</p><div className="button-row">{datasets.map(d => <button className="button secondary" key={d} disabled={action.busy} onClick={() => action.run(() => download(d))}>{d.replaceAll("_", " ")}</button>)}</div>{saved && <p className="small-print" role="status">{saved}</p>}</Section>}
-    {can("org:delete") && <Section title="Close this business"><p className="body-copy">This stops every automation and disconnects every account straight away. Business records are then marked for deletion, not erased: signed history is kept, and the result lists what stays.</p><form className="form-grid" onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); action.run(() => api("/v1/organizations/current/delete-request", { method: "POST", body: { confirm_name: f.get("confirm_name"), export_acknowledged: f.get("export_acknowledged") === "on" } })); }}><label>Type {organization} to confirm<input name="confirm_name" required autoComplete="off" /></label><label className="checkbox-label"><input type="checkbox" name="export_acknowledged" required /> I have downloaded what I need</label><button className="button danger-outline" disabled={action.busy}>Request deletion</button></form></Section>}
-    <Result value={action.result} /></div>;
-}
-
 const CONNECTION_NOTICES: Record<string, string> = {
   OAUTH_DECLINED: "You stopped at the provider's page. Nothing was connected.",
   OAUTH_STATE_INVALID: "That sign-in link expired or was already used. Start the connection again.",

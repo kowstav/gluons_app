@@ -425,7 +425,7 @@ def test_two_owners_cannot_demote_each_other_at_once(world, monkeypatch):
     second_member = _membership(world.tenant_id, second_id)
     start = threading.Barrier(2)
     counted = threading.Barrier(2)
-    count_owners = identity._active_owners
+    count_owners = identity.active_owners
 
     def paused_count(session, tenant_id):
         owners = count_owners(session, tenant_id)
@@ -435,7 +435,7 @@ def test_two_owners_cannot_demote_each_other_at_once(world, monkeypatch):
             pass
         return owners
 
-    monkeypatch.setattr(identity, "_active_owners", paused_count)
+    monkeypatch.setattr(identity, "active_owners", paused_count)
     outcomes: list[str] = []
 
     def demote(actor, member_id):

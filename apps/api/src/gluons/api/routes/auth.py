@@ -5,10 +5,11 @@ from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 
 from gluons import (
+    account,
     email_sign_in,
     external_identity_intents,
     external_identity_links,
@@ -166,11 +167,15 @@ def verify_passkey_sign_in(body: passkeys.Proof, request: Request, response: Res
     return {"status": "mfa_required" if issued.mfa_required else "signed_in", "csrf_token": issued.csrf_token}
 
 
+def _forget_browser(response: Response) -> None:
+    response.delete_cookie(get_settings().session_cookie_name, path="/")
+    response.delete_cookie("gluons_csrf", path="/")
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response, view: SessionDep) -> dict[str, str]:
     identity.logout(session_token(request) or "")
-    response.delete_cookie(get_settings().session_cookie_name, path="/")
-    response.delete_cookie("gluons_csrf", path="/")
+    _forget_browser(response)
     return {"status": "signed_out"}
 
 
@@ -273,6 +278,30 @@ def sessions(view: SessionDep) -> dict[str, Any]:
 def revoke_session(session_id: str, view: SessionDep) -> dict[str, str]:
     identity.revoke_session(view.user_id, session_id)
     return {"status": "revoked"}
+
+
+# --- The person's own account (ADR-074) ------------------------------------------------------------
+
+class CloseAccountBody(BaseModel):
+    confirm_email: str = Field(min_length=3, max_length=320)
+
+
+@router.get("/account")
+def account_status(view: SessionDep) -> dict[str, Any]:
+    return account.status(view)
+
+
+@router.post("/account/export")
+def account_export(view: SessionDep) -> JSONResponse:
+    return JSONResponse(account.export(view), headers={"Cache-Control": "no-store",
+                                                       "Content-Disposition": 'attachment; filename="gluons-account.json"'})
+
+
+@router.post("/account/close")
+def account_close(body: CloseAccountBody, response: Response, view: SessionDep) -> dict[str, Any]:
+    result = account.close(view, confirm_email=body.confirm_email)
+    _forget_browser(response)
+    return result
 
 
 # --- Google sign-in: identity only, off by default (ADR-073) ---------------------------------------
