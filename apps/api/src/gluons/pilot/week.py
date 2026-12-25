@@ -12,7 +12,7 @@ import socket
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
@@ -28,6 +28,7 @@ from gluons.pilot import recovery, scenario
 from gluons.pilot.clock import SimClock
 from gluons.pilot.erp import ErpSimulator
 from gluons.pilot.mailbox import ACCESS_TOKEN, Mailbox
+from gluons.pilot.model_door import ModelDoor
 from gluons.pilot.people import Owner
 
 logger = logging.getLogger("gluons.pilot")
@@ -41,10 +42,11 @@ class OutsideCall(RuntimeError):
 
 
 @contextmanager
-def loopback_only(blocked: list[str]) -> Iterator[None]:
+def loopback_only(blocked: list[str]) -> Iterator[Callable[[], AbstractContextManager[None]]]:
     """No simulated run may reach a real service, whatever a connector or handler tries.
 
-    Proxy settings go too, because a proxy on this machine would look like a local call."""
+    Proxy settings go too, because a proxy on this machine would look like a local call.
+    Yields the way to lift the guard for one call. Only the model door uses it, and only in a live week."""
     original = socket.getaddrinfo
     proxies = {name: os.environ.pop(name) for name in list(os.environ) if name.lower() in PROXIES}
 
@@ -55,9 +57,20 @@ def loopback_only(blocked: list[str]) -> Iterator[None]:
             raise OutsideCall(f"The simulated pilot does not contact {name}.")
         return original(host, *args, **kwargs)
 
+    @contextmanager
+    def lifted() -> Iterator[None]:
+        socket.getaddrinfo = original
+        os.environ.update(proxies)
+        try:
+            yield
+        finally:
+            for name in proxies:
+                os.environ.pop(name, None)
+            socket.getaddrinfo = guarded
+
     socket.getaddrinfo = guarded
     try:
-        yield
+        yield lifted
     finally:
         socket.getaddrinfo = original
         os.environ.update(proxies)
@@ -75,6 +88,7 @@ class Week:
     tenant_id: str
     automation_id: str
     connections: dict[str, str]
+    door: ModelDoor
     arrivals: dict[str, datetime] = field(default_factory=dict)
     incidents: list[dict[str, Any]] = field(default_factory=list)
     blocked_calls: list[str] = field(default_factory=list)
@@ -277,6 +291,14 @@ class _Player:
         self.week.mailbox.available = True
         self._log(event)
 
+    def _model_down(self, event: dict) -> None:
+        self.week.door.available = False
+        self._log(event)
+
+    def _model_up(self, event: dict) -> None:
+        self.week.door.available = True
+        self._log(event)
+
     def _control(self, event: dict, name: str) -> None:
         from gluons.runtime import lifecycle
 
@@ -336,8 +358,10 @@ def disposable_database(folder: Path) -> Iterator[Any]:
 
 
 @contextmanager
-def simulate(*, days: int = 7, data: Path = scenario.DATA) -> Iterator[Week]:
-    """Plays the first `days` days and yields the finished week with its database still open."""
+def simulate(*, days: int = 7, data: Path = scenario.DATA, live_model: bool = False) -> Iterator[Week]:
+    """Plays the first `days` days and yields the finished week with its database still open.
+
+    `live_model` lets the reader reach a real model provider, which receives the invented emails and charges for it."""
     if get_settings().env not in ENVIRONMENTS:
         raise RuntimeError("The simulated pilot runs on a developer machine or in CI only.")
     from gluons.db import session as _session  # noqa: F401 - loads modules the clock must reach
@@ -351,22 +375,24 @@ def simulate(*, days: int = 7, data: Path = scenario.DATA) -> Iterator[Week]:
     erp, mailbox = ErpSimulator(folder), Mailbox(story.business["mailbox"])
     blocked: list[str] = []
     try:
-        with disposable_database(folder) as db, loopback_only(blocked):
+        with disposable_database(folder) as db, loopback_only(blocked) as outside:
             clock = SimClock(db.migration_url)
-            undo = _point_at_simulators(mailbox, erp)
+            door = ModelDoor(outside, live=live_model)
+            undo, close = _point_at_simulators(mailbox, erp), door.install()
             try:
                 clock.install()
                 clock.jump(begins - timedelta(hours=12))
                 erp.start()
                 principal, automation_id, accounts = _business(story, erp, mailbox)
                 owner = Owner(principal, story, lambda reference: None)
-                week = Week(story, clock, mailbox, erp, owner, principal.tenant_id, automation_id, accounts, blocked_calls=blocked, until=stop)
+                week = Week(story, clock, mailbox, erp, owner, principal.tenant_id, automation_id, accounts, door, blocked_calls=blocked, until=stop)
                 owner.message_for = week.message_for
                 started = time.monotonic()
                 _Player(week, stop).play()
                 week.seconds = round(time.monotonic() - started, 1)
                 yield week
             finally:
+                close()
                 undo()
                 clock.restore()
     finally:
