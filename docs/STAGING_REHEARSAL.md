@@ -44,21 +44,33 @@ of fictional updates to your own workspace, each marked "Demo data". Production 
 
 ## 5. Shot list for the iPhone recording
 
-1. Turn on Do Not Disturb, set the clock to 9:41 if you can, full battery, light mode.
-   Start screen recording from Control Center with the microphone off.
-2. Open ChatGPT and start a new chat. Type `@`, pick Gluons, and send
-   "build me an online tshirt store". Pause on the first Gluons card.
-3. Tap through the question chips at a steady pace. Pause half a second on each choice.
-4. Answer the four questions about you: first time, have designs, 5 to 10 hours, handle it.
-5. Hold on "Here's how we split the work" for two seconds, then tap **Sounds good**.
-6. When ChatGPT confirms, let it build the plan. Hold on "Your business is set up".
-7. Tap **Open Gluons**. Show Live, scroll once, then Feed with the amber "Needs you" post,
-   then You with the connections.
-8. Back in ChatGPT, ask "@gluons set my monthly budget to $50" to show that settings change
-   by chat. Stop the recording.
-9. Optional second take: "build me an ecom brand", stopping after the split card.
+**Before every take**, start clean, or ChatGPT will offer to continue the last take instead of showing the first question:
 
-Trim the start and end in Photos. Keep takes under 90 seconds.
+- Unfinished plan from an earlier take: send "@gluons drop the plan I haven't finished", and wait for "removed".
+- Finished plan: nothing to do. The next one starts fresh.
+- The drop request needs a deploy that includes #109. Before that, finish the open plan first.
+- Then open a new chat. Turn on Do Not Disturb, full battery, light mode, microphone off.
+
+| Shot | Do this | On screen | Hold | If it goes wrong |
+| --- | --- | --- | --- | --- |
+| 1 | New chat, type `@`, pick Gluons, send "build me an online tshirt store" | A Gluons card with its first question | 2 s | No card: answer in the chat. Every question also works as text. |
+| 2 | Tap each answer: your country, who prints, where you sell, how people pay | The next question replaces the last | half a second each | A tap does nothing: type the answer |
+| 3 | Answer the four questions about you: first time, have designs, 5 to 10 hours, handle it | "Here's how we split the work" | 2 s | |
+| 4 | Tap **Sounds good** | "Your business is set up" | 2 s | ChatGPT asks first: say "yes, create it" |
+| 5 | Tap **Open Gluons** | Live, one slow scroll, Feed with the amber "Needs you" post, then You | 1 s each | Asked to sign in: sign in, cut it in the edit |
+| 6 | Back in ChatGPT, send "@gluons what is running?" | What waits for you, then what is on | 2 s | |
+
+Keep each take under 90 seconds. Trim the start and end in Photos.
+
+**Honest on screen.** Connections and updates in this workspace are samples, and each carries "Demo data". Keep one of
+those labels in the shot. Say "sample data" in the caption. No store is live, no order is real and no money moves.
+
+**Record with the video:** the date, the phone and iOS version, the ChatGPT version, the staging commit, and which shots
+used the card and which used text. Then add the row to "Where it has been checked" in [assistant setup](ASSISTANT_SETUP.md).
+
+**A second story, once order intake is on staging.** Send "@gluons orders arrive in Gmail, put them in ERPNext". Show the
+setup question, then the review page with an unclear line, the correction, the approval, and the draft in the sample ERP.
+Label the ERP as a simulator.
 
 ## 6. Close the window
 

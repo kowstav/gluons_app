@@ -58,7 +58,8 @@ def wake_run(session: Session, tenant_id: str, run_id: str, *, run_at: datetime 
             index_elements=[Job.dedupe_key],
             index_where=text("dedupe_key is not null and status in ('queued','leased')"),
             set_={"status": "queued", "run_at": stmt.excluded.run_at, "leased_by": None, "lease_until": None},
-            where=(Job.status == "leased") & (Job.tenant_id == tenant_id) & (Job.kind == "run.advance"),
+            # A turn waiting out a backoff is brought forward when there is a reason to run now.
+            where=((Job.status == "leased") | (Job.run_at > stmt.excluded.run_at)) & (Job.tenant_id == tenant_id) & (Job.kind == "run.advance"),
         )
     )
 
@@ -109,6 +110,20 @@ def complete(claim: Job) -> None:
             job.finished_at = utcnow()
             job.leased_by = None
             job.lease_until = None
+
+
+def postpone(claim: Job, reason: str, *, delay: float, within: timedelta) -> bool:
+    """Puts work back without counting an attempt, for as long as it is young enough. Nothing is wrong with the work itself."""
+    with system_tx() as session:
+        job = _locked_claim(session, claim)
+        if job is None:
+            return True
+        if job.created_at + within <= utcnow():
+            return False
+        job.status, job.last_error, job.leased_by, job.lease_until = "queued", reason[:2000], None, None
+        job.attempts -= 1
+        job.run_at = utcnow() + timedelta(seconds=delay)
+        return True
 
 
 def fail(claim: Job, error: str, *, retry_after: float | None = None) -> str:

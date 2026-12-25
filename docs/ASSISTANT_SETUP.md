@@ -38,16 +38,37 @@ the address is enough. Google currently limits custom apps to personal accounts 
 18 or older in the US, in English. Once connected, the app is also available in the Gemini
 mobile app. [Gemini custom apps](https://support.google.com/gemini/answer/17209137)
 
+### Where it has been checked
+
+| Assistant | What was seen | When and where | Still to check |
+| --- | --- | --- | --- |
+| ChatGPT on the web | Connected, saved a setup draft, and continued it in a new chat | November 27, 2026, staging, by the owner | The in-chat card after its December changes |
+| ChatGPT on iPhone | Nothing yet | | Sign-in, the card, opening Gluons Web and coming back |
+| Claude | Nothing yet | | The same steps as ChatGPT |
+| Gemini | Nothing yet | | The same steps, for an account that Google allows custom apps on |
+| Official protocol client | Sign-in, reading open work, a refused write, and removal without touching the first assistant | December 25, 2026, on a local copy | The same against staging |
+
+Add a row only for something a person saw in that app, with the date and the app's version. The last row comes from
+`python scripts/second_assistant.py https://<staging-api-host>/mcp --label "staging, second client"`. It opens the owner's
+own consent page, asks for read access only, changes nothing, and prints a result without names or tokens.
+
 ### In-chat cards
 
-The plan tools (`match_business_goal`, `start_business_discovery`,
-`answer_business_discovery`, `get_business_discovery_state`, `get_owner_fit_questions`,
-`assess_owner_fit` and `materialize_business_blueprint`) render the Gluons card through the
+The plan tools (`start_business_discovery`, `answer_business_discovery`,
+`get_business_discovery_state`, `get_owner_fit_questions`, `assess_owner_fit` and
+`materialize_business_blueprint`) render the Gluons card through the
 MCP Apps standard (`ui://gluons/card-v1.html`, `text/html;profile=mcp-app`). ChatGPT and
 Claude show it inline: question chips, the "you decide / Gluons handles" split and the
 finished plan with an **Open Gluons** button. Hosts without MCP Apps show the same results
 as text. The card loads nothing from other sites and runs every step through the same
-authorized tools.
+authorized tools. Its metadata lets it call those tools and open Gluons Web, and nothing
+else. When a chat is reopened, the card reads the saved plan again, so it shows the current
+step rather than the first one. After a change to the card or its metadata, refresh the
+plugin in ChatGPT, which keeps the old copy until then.
+
+The card is tested in a real browser against both host bridges with a recorded plan
+(`apps/web/tests/assistant-card.spec.ts`). That is local proof. Whether each assistant's own
+app behaves the same way is checked by hand on staging, with the app version and date.
 
 ### Publishing in the ChatGPT app directory
 
@@ -57,8 +78,9 @@ production HTTPS endpoint rather than staging, published privacy terms, and tool
 that meet OpenAI's app guidelines. Check the current requirements before submitting.
 [Apps SDK](https://developers.openai.com/apps-sdk)
 
-Start the workflow in the assistant conversation after connecting. For example,
-ask Gluons to help start an online business and save the answers as a draft. The
+Start in the assistant conversation after connecting, in your own words, such as "build me an online t-shirt store" or
+"orders arrive in Gmail, put them in ERPNext". The assistant passes them to `start_here`, which names the business it
+works for, finds anything you left unfinished and returns the one next step. The
 assistant can ask the setup questions, save answers and continue the draft in chat.
 Gluons opens targeted owner pages for authorization and device verification when
 the flow requires them. The web workspace is available as an optional fallback.

@@ -239,7 +239,8 @@ def test_provider_outage_backs_off_and_never_duplicates(world, erp, sandbox_erp)
     assert len(erp.orders()) == 1
 
 
-def test_bounded_retries_end_in_failure_with_a_diagnosis(world, erp, sandbox_erp):
+def test_bounded_retries_end_in_failure_with_a_diagnosis(world, erp, sandbox_erp, monkeypatch):
+    monkeypatch.setattr(engine, "MAX_OUTAGE_ATTEMPTS", engine.MAX_STEP_ATTEMPTS)  # A day of waiting, already over.
     world.connect_erp(sandbox_erp)
     automation = world.supervised_automation()
     run = order_event(world, automation["id"], "outage-2")

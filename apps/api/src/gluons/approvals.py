@@ -28,7 +28,7 @@ from gluons.core import (
     utcnow,
     validation_failed,
 )
-from gluons.db.models import Approval, ApprovalDecision
+from gluons.db.models import Approval, ApprovalDecision, Membership
 
 ROLE_RANK = {Role.APPROVER: 1, Role.ADMIN: 2, Role.OWNER: 3}
 
@@ -146,7 +146,7 @@ def _check_authority(principal: Principal, approval: Approval, decision: str = "
         raise forbidden("This role cannot decide approvals.")
     required = Role(approval.required_role)
     if ROLE_RANK[role] < ROLE_RANK.get(required, 1):
-        raise forbidden(f"This action needs a decision from a {required.value}.")
+        raise forbidden(f"This action needs a decision from {'an' if required.value[0] in 'aeiou' else 'a'} {required.value}.")
     # Refusing can only stop an action, so tier limits and the web-only rule guard approval alone.
     if decision == "deny":
         return
@@ -244,6 +244,18 @@ def decide(
     if approval.status in ("approved", "denied") and approval.run_id:
         queue.wake_run(session, principal.tenant_id, approval.run_id)
     return approval
+
+
+def still_stands(session: Session, approval: Approval) -> bool:
+    """Whether everyone who said yes may still say it. Someone who was removed or limited since can't set off a new write."""
+    needed = ROLE_RANK.get(Role(approval.required_role), 1)
+    members = session.execute(select(Membership).join(ApprovalDecision, (ApprovalDecision.user_id == Membership.user_id)
+                                                      & (ApprovalDecision.tenant_id == Membership.tenant_id))
+                              .where(ApprovalDecision.approval_id == approval.id, ApprovalDecision.decision == "approve",
+                                     Membership.removed_at.is_(None))).scalars().all()
+    able = [m for m in members if ROLE_RANK.get(Role(m.role), 0) >= needed
+            and (not m.approval_tier_limit or risk_at_most(approval.risk_tier, m.approval_tier_limit))]
+    return len(able) >= approval.required_approvals
 
 
 def consume(session: Session, approval: Approval, payload_hash: str) -> None:

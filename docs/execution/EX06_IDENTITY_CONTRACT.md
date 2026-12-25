@@ -1,4 +1,8 @@
-# EX-06 identity contract: preparation
+# EX-06 identity contract
+
+**Status on December 25, 2026:** the browser routes, linking, unlinking and web controls now exist and are off by default ([ADR-073](../ARCHITECTURE_DECISIONS.md)). Cleanup of expired attempts already runs with the analytics jobs. Still required before anyone turns it on: account export and closure that cover linked identities, a real Google client, and one hosted sign-in. The text below is the November preparation record. Where it says no route exists, this note replaces it.
+
+## November preparation record
 
 This is schema, protocol and interface preparation, not a working Google sign-in. No login route, provider configuration or Gmail grant is added by this slice. The first assistant-host proof still needs an authorized reachable HTTPS environment; live Google acceptance needs a configured identity client and dated evidence.
 

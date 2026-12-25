@@ -1,4 +1,4 @@
-"""Google OIDC protocol primitives; these do not create sessions or link accounts."""
+"""Google OIDC settings and protocol primitives; these do not create sessions or link accounts."""
 from __future__ import annotations
 
 import base64
@@ -7,13 +7,16 @@ import json
 import re
 import secrets
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
 from pydantic import EmailStr, TypeAdapter, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from gluons.config import get_settings
 from gluons.core import GluonsError, constant_time_equals, token_hash
 from gluons.net import GuardedClient, ResponseTooLarge, write_permit
 
@@ -24,6 +27,38 @@ ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 CALLBACK_PATH = "/v1/auth/google/callback"
 _OPAQUE = re.compile(r"^[A-Za-z0-9_-]{32,200}$")
 _SUBJECT = re.compile(r"^[\x21-\x7e]{1,255}$")
+
+
+class GoogleSignInSettings(BaseSettings):
+    """Off unless switched on with its own client. The Gmail client never turns this on (ADR-073)."""
+
+    model_config = SettingsConfigDict(env_prefix="GLUONS_", env_file=".env", extra="ignore")
+
+    google_sign_in_enabled: bool = False
+    google_sign_in_client_id: str = ""
+    google_sign_in_client_secret: str = ""
+
+
+@lru_cache
+def sign_in_settings() -> GoogleSignInSettings:
+    return GoogleSignInSettings()
+
+
+@dataclass(frozen=True, repr=False)
+class SignInClient:
+    client_id: str
+    client_secret: str
+    redirect_uri: str
+    allow_loopback: bool
+
+
+def sign_in_client() -> SignInClient | None:
+    """None whenever sign-in with Google is off or not fully configured."""
+    google, settings = sign_in_settings(), get_settings()
+    if not (google.google_sign_in_enabled and google.google_sign_in_client_id and google.google_sign_in_client_secret):
+        return None
+    return SignInClient(google.google_sign_in_client_id, google.google_sign_in_client_secret,
+                        settings.public_api_url.rstrip("/") + CALLBACK_PATH, not settings.hosted)
 
 
 @dataclass(frozen=True, repr=False)

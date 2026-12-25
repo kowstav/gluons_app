@@ -92,12 +92,30 @@ def main() -> None:
         "GLUONS_ALLOWED_WEB_ORIGINS": "http://localhost:3001",
         "GLUONS_GOOGLE_CLIENT_ID": "",
         "GLUONS_GOOGLE_CLIENT_SECRET": "",
+        "GLUONS_GOOGLE_SIGN_IN_ENABLED": "true",
+        "GLUONS_GOOGLE_SIGN_IN_CLIENT_ID": "browser-test-client",
+        "GLUONS_GOOGLE_SIGN_IN_CLIENT_SECRET": "browser-test-placeholder",
     })
     devdb.migrate(db)
     get_settings.cache_clear()
     reset_engines()
 
+    from datetime import timedelta
+
+    from gluons import google_identity, second_factor
     from gluons.runtime import worker
+
+    # Account recovery waits three days. Browser tests cannot, so only this test server shortens it.
+    second_factor.RECOVERY_WAIT = timedelta(seconds=6)
+
+    # A stand-in for Google. The "code" names who signs in, and real token checks have API tests.
+    google_identity.exchange_code = lambda *, code, **_: code
+
+    def who(token: str, **_: object) -> google_identity.VerifiedIdentity:
+        subject, _separator, email = token.partition("~")
+        return google_identity.VerifiedIdentity("https://accounts.google.com", subject, email, "Synthetic Person")
+
+    google_identity.verify_id_token = who
 
     stop = threading.Event()
 
@@ -109,8 +127,10 @@ def main() -> None:
     worker_thread = threading.Thread(target=advance, daemon=True)
     worker_thread.start()
 
+    import simulated_orders
     import uvicorn
 
+    simulated_orders.add()
     server = uvicorn.Server(
         uvicorn.Config("gluons.api.app:app", host="127.0.0.1", port=8001, log_level="warning", access_log=False)
     )

@@ -26,20 +26,35 @@ from gluons.skills import releases
 from gluons.skills.registry import LoadedSkill, get_registry
 
 # Owners search by problem, not by automation name (doc 01, Explore).
-PROBLEM_SYNONYMS: dict[str, tuple[str, ...]] = {
-    "orders": ("order", "orders", "purchase", "po", "inbox", "wholesale", "distributor"),
-    "calls": ("call", "calls", "phone", "missed", "receptionist", "answer", "voice"),
-    "inventory": ("inventory", "stock", "waste", "forecast", "food cost"),
-    "dispatch": ("dispatch", "technician", "schedule", "route", "hvac", "plumbing"),
-    "returns": ("return", "returns", "refund", "exchange", "rma"),
-    "marketing": ("marketing", "ads", "seo", "social", "campaign", "creator", "post"),
-    "sales": ("lead", "leads", "crm", "outreach", "sales", "cart", "abandoned"),
-    "accounting": ("bookkeeping", "reconcile", "reconciliation", "invoice", "vat", "payroll", "tax"),
-    "documents": ("report", "inspection", "estimate", "takeoff", "appraisal", "title", "closing"),
-    "hiring": ("hiring", "candidate", "recruit", "screening", "applicant"),
-    "discovery": ("automate", "repetitive", "workflow", "what can", "find ways", "process"),
-    "commerce": ("store", "shopify", "ecommerce", "e-commerce", "shop", "fulfillment", "shipping"),
-}
+# What people say about a job, and the words in a skill's name that take that job on.
+PROBLEMS: tuple[tuple[str, str], ...] = (
+    (r"orders?|purchase orders?|po|wholesale|distributor|inbox", r"order(?:ing)?"),
+    (r"calls?|phones?|missed calls?|receptionist|answering|voice", r"voice|reception"),
+    (r"inventory|stock|reorder(?:ing)?|restock|run(?:ning)? low|waste|forecast", r"inventory|reorder"),
+    (r"dispatch|technicians?|plumb\w*|hvac|leaks?|repairs?|engineers?|call ?outs?", r"dispatch|maintenance"),
+    (r"returns?|refunds?|exchanges?|rma", r"returns"),
+    (r"marketing|ads?|adverts?|campaigns?|creators?|influencers?", r"campaigns?|creator"),
+    (r"seo|website|search ranking|google ranking", r"website"),
+    (r"social|posts?|instagram|tiktok|facebook", r"social"),
+    (r"leads?|prospects?|outreach|cold emails?", r"lead|crm"),
+    (r"abandoned|carts?", r"cart"),
+    (r"bookkeep\w*|reconcil\w*|invoices?|accounts|receipts?|expenses?", r"bookkeeping|accounting"),
+    (r"unpaid|overdue|chase|dunning|failed payments?|subscriptions?", r"dunning|accounting"),
+    (r"tax(?:es)?|vat|gst", r"tax"),
+    (r"inspections?", r"inspection"),
+    (r"estimates?|takeoffs?|construction", r"estimates"),
+    (r"hiring|hire|candidates?|recruit\w*|applicants?|cvs?|resumes?", r"candidate"),
+    (r"suppliers?|vendors?|cheaper|procurement|purchasing|quotes?", r"procurement|quote"),
+    (r"shipping|shipments?|parcels?|labels?|couriers?|deliver(?:y|ies)", r"shipping|freight"),
+    (r"freight|trucking|loads?|lorr(?:y|ies)", r"freight"),
+    (r"legal|matters?|law firm|clients? intake", r"legal"),
+    (r"dentists?|dental|patients?", r"dental"),
+    (r"restaurants?|menus?|tables?", r"restaurant"),
+    (r"catering|food", r"catering"),
+    (r"automate|repetitive|workflows?|what can|find ways|process(?:es)?", r"workflow"),
+)
+_ORDINARY = frozenset("customer customers order orders with when from that this they them then into have want need would could should every each please business "
+                      "their there what which your about some more make help".split())
 
 
 EVIDENCE_LABELS = (("live_receipt", "live"), ("sandbox_receipt", "sandbox"), ("eval_suite", "simulator"), ("draft_eval_suite", "simulator"))
@@ -164,15 +179,19 @@ def _action_view(name: str) -> dict[str, Any]:
 
 
 def _score(skill: LoadedSkill, text: str) -> int:
-    words = set(re.findall(r"[a-z0-9-]+", text.lower()))
+    """How well a skill's own words answer what was asked. The job it is named for counts most, then the tools it runs on."""
     lowered = text.lower()
-    haystack = " ".join(
-        str(skill.blueprint.get(k, "")) for k in ("title", "industry", "domain", "trigger", "owner_outcome", "description")
-    ).lower()
-    score = sum(2 for word in words if len(word) > 3 and word in haystack)
-    for group, terms in PROBLEM_SYNONYMS.items():
-        if any(term in lowered for term in terms) and (group in haystack or any(t in haystack for t in terms)):
-            score += 3
+    words = set(re.findall(r"[a-z0-9-]+", lowered))
+    title = str(skill.contract.title).lower()
+    haystack = " ".join(str(skill.blueprint.get(k, "")) for k in ("title", "industry", "domain", "trigger", "owner_outcome", "description")).lower()
+    known = set(re.findall(r"[a-z0-9-]+", haystack))
+    score = sum(1 for word in words if len(word) > 3 and word not in _ORDINARY and word in known)
+    for said, named in PROBLEMS:
+        if re.search(rf"\b(?:{said})\b", lowered) and re.search(rf"\b(?:{named})\b", title):
+            score += 6
+    score += sum(3 for provider in {name for connector in skill.contract.connectors for name in connector.providers} if provider in words)
+    if score and skill.contract.actions:
+        score += 1  # Between equals, the one that can do the work and not only draft it.
     return score
 
 

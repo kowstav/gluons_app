@@ -39,11 +39,14 @@ from gluons.oauth import service as oauth
 from gluons.runtime import lifecycle
 
 RETAINED_TABLES = {
+    "action_authorizations": "Why each action was allowed, sent for approval or refused.",
+    "automation_policies": "The signed permissions those decisions were checked against.",
+    "memberships": "Which account id held which role. The name and address belong to the person's own account.",
     "audit_events": "Immutable audit trail, kept as the record of who did what.",
     "approval_decisions": "Signed human decisions on consequential actions.",
     "run_events": "Ordered history of each run.",
     "usage_events": "Usage ledger behind charges.",
-    "action_receipts": "Evidence of external side effects that already happened.",
+    "action_receipts": "Evidence of external side effects that already happened. Customer and order details are erased with the business.",
 }
 TERMINAL_AUTOMATIONS = ("cancelled", "cancel_requested", "completed")
 
@@ -119,7 +122,7 @@ def _mark_data(principal: Principal) -> dict[str, int]:
         secrets = session.execute(select(VaultSecret.id).where(VaultSecret.destroyed_at.is_(None))).scalars().all()
         for secret_id in secrets:
             vault.destroy(session, principal.tenant_id, secret_id)
-        members = session.execute(update(Membership).where(Membership.removed_at.is_(None)).values(removed_at=now)).rowcount
+        members = session.execute(update(Membership).where(Membership.tenant_id == principal.tenant_id, Membership.removed_at.is_(None)).values(removed_at=now)).rowcount
         session.execute(update(IdentitySession).where(IdentitySession.active_tenant_id == principal.tenant_id).values(active_tenant_id=None))
         session.get(Organization, principal.tenant_id, with_for_update=True).deleted_at = now
     return {"approvals_cancelled": approvals, "customers_suppressed": customers, "documents_marked": documents,
@@ -171,10 +174,13 @@ PURGED = ("channel_messages", "channel_threads", "calls", "orders", "customers",
 SCRUBBED = {"runs": ("input", "state", "outcome", "error"),
             "approvals": ("summary", "records_before", "records_after_preview", "source_evidence", "resolution"),
             "automations": ("config", "trigger", "model_policy"),
+            # What was written stays provable by its hash, its amount and the provider's record number.
+            "action_receipts": ("receipt", "expected", "readback", "warnings"),
             "plans": ("goal", "business_context", "graph", "required_connections", "side_effects", "cost_estimate"),
             "organizations": ("business_facts", "business_passport", "passport_consents", "setup_sessions", "alert_rules")}
 # Workers may carry rows for any tenant; the app role cannot delete from them.
-SYSTEM_PURGED = ("jobs", "outbox", "webhook_inbox")
+SYSTEM_PURGED = {"jobs": "tenant_id", "outbox": "tenant_id", "webhook_inbox": "tenant_id", "oauth_authorization_requests": "tenant_id",
+                 "shopify_installs": "claimed_tenant_id"}
 
 
 def _cleared(column: Any) -> Any:
@@ -200,12 +206,16 @@ def purge(tenant_id: str) -> dict[str, int]:
             key = table.c.id if name == "organizations" else table.c.tenant_id
             counts[f"{name}_cleared"] = session.execute(table.update().where(key == tenant_id).values(
                 {column: _cleared(table.c[column]) for column in columns})).rowcount
-        organization.purged_at = utcnow()
     with system_tx() as session:
-        for name in SYSTEM_PURGED:
+        for name, owner in SYSTEM_PURGED.items():
             table = tables[name]
-            counts[name] = session.execute(table.delete().where(table.c.tenant_id == tenant_id)).rowcount
+            counts[name] = session.execute(table.delete().where(table.c[owner] == tenant_id)).rowcount
+    # Finished only once both roles are done, so an interruption between them is picked up again.
     with tenant_tx(tenant_id) as session:
+        organization = session.get(Organization, tenant_id, with_for_update=True)
+        if organization is None or organization.purged_at is not None:
+            return {}
+        organization.purged_at = utcnow()
         audit.record(session, tenant_id=tenant_id, category="data", event_type="organization.purged", actor="deletion_purge",
                      resource_type="organization", resource_id=tenant_id, data={"counts": counts, "kept": sorted(RETAINED_TABLES)})
     return counts

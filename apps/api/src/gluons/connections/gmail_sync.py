@@ -14,7 +14,7 @@ import re
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from email.utils import getaddresses
+from email.utils import getaddresses, parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -58,6 +58,7 @@ BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 MAX_MESSAGE_BYTES = 12 * 1024 * 1024
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 MAX_ATTACHMENTS = 10
+GRANT_WARNING = timedelta(days=7)
 MAX_BODY_CHARACTERS = 100_000
 MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,180}")
 SUBSCRIPTION = re.compile(r"projects/([^/]+)/subscriptions/[A-Za-z][A-Za-z0-9._~+%-]{2,254}")
@@ -109,6 +110,48 @@ def _grants(session, connection: Connection, *, watch_only: bool = False) -> lis
     return result
 
 
+def _signed_grants(session, connection: Connection) -> list[tuple[Automation, dict]]:
+    """Every intake grant the owner signed for this mailbox, whether or not it has run out."""
+    rows = session.execute(select(Automation).where(Automation.status.in_(("active", "trial_shadow")))).scalars()
+    records = [(row, row.config.get("gmail_ingestion") or {}) for row in rows]
+    return [(row, record["grant"]) for row, record in records
+            if isinstance(record.get("grant"), dict) and isinstance(record.get("signature"), str)
+            and constant_time_equals(record["signature"], _sign(record["grant"])) and record["grant"].get("connection_id") == connection.id]
+
+
+def _warn_once(session, connection: Connection, kind: str, key: str, title: str, body: str) -> None:
+    events.notify_once(session, connection.tenant_id, kind=kind, resource_id=key, every=timedelta(days=7), title=title, body=body,
+                       link="/connections", resource_type="mailbox_permission")
+
+
+def _warn_before_grants_end(session, connection: Connection) -> None:
+    now = utcnow()
+    for automation, grant in _signed_grants(session, connection):
+        ends = datetime.fromisoformat(grant["expires_at"])
+        if ends > now + GRANT_WARNING:
+            continue
+        over = ends <= now
+        _warn_once(session, connection, "gmail_permission_ended" if over else "gmail_permission_ending", f"{automation.id}:{ends:%Y%m%d}",
+                   f"{automation.name} has stopped reading new mail" if over else f"{automation.name} stops reading mail on {ends:%d %b %Y}",
+                   f"Your permission to read {connection.account_display} lasts 90 days"
+                   + (" and has ended. New orders wait in the mailbox until you renew it." if over else ". Renew it so no order is missed."))
+
+
+def _warn_about_missing_labels(tenant_id: str, connection_id: str, labels: list[str], *, transport: Any = None) -> None:
+    """A label removed in Gmail makes intake go quiet without an error, so look for it once a day."""
+    with tenant_tx(tenant_id) as session:
+        checked = session.get(Connection, connection_id).metadata_json.get("labels_checked_at")
+    if checked and datetime.fromisoformat(checked) > utcnow() - timedelta(days=1):
+        return
+    present = {str(item.get("id")) for item in _request(tenant_id, connection_id, "/labels", transport=transport).get("labels", []) if isinstance(item, dict)}
+    with tenant_tx(tenant_id) as session:
+        connection = session.get(Connection, connection_id, with_for_update=True)
+        connection.metadata_json = {**connection.metadata_json, "labels_checked_at": utcnow().isoformat()}
+        if present and not set(labels) <= present:
+            _warn_once(session, connection, "gmail_label_missing", connection_id, f"A label Gluons reads is gone from {connection.account_display}",
+                       "Mail that used to carry it no longer reaches your automation. Put the label back, or choose another one.")
+
+
 def _request(tenant_id: str, connection_id: str, path: str, *, method: str = "GET", params: dict | None = None,
              body: dict | None = None, transport: Any = None, permit: bool = False) -> dict:
     with tenant_tx(tenant_id) as session:
@@ -133,8 +176,10 @@ def _request(tenant_id: str, connection_id: str, path: str, *, method: str = "GE
             raise _error("GMAIL_NOT_FOUND", "The Gmail history cursor or message is no longer available.", 404)
         if response.status_code in (401, 403):
             raise _error("GMAIL_RECONNECT_REQUIRED", "Google refused mailbox access. Reconnect in Gluons.")
+        if response.status_code == 429 or response.status_code >= 500:
+            raise _error("GMAIL_UNAVAILABLE", "Gmail is unavailable; durable intake will retry.", 502)
         if response.status_code >= 400:
-            raise _error("GMAIL_UNAVAILABLE", "Gmail rejected the request; durable intake will retry.", 502)
+            raise _error("GMAIL_REJECTED", "Gmail did not accept the request.", 502)
         if len(response.content) > MAX_MESSAGE_BYTES:
             raise _error("GMAIL_MESSAGE_LIMIT", "The Gmail response exceeds intake limits.", 422)
         try:
@@ -423,6 +468,67 @@ def _parts(part: dict, *, depth: int = 0) -> list[dict]:
     return result
 
 
+def _written_at(headers: dict[str, str]) -> str | None:
+    """When the sender's mail program says it was written. Only used to notice that "tomorrow" may have moved."""
+    try:
+        written = parsedate_to_datetime(headers["date"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    return (written if written.tzinfo else written.replace(tzinfo=UTC)).isoformat()
+
+
+def _sent_at(document: dict) -> str | None:
+    """Gmail's own receipt time. The Date header is written by the sender, so it isn't used."""
+    try:
+        return datetime.fromtimestamp(int(document["internalDate"]) / 1000, UTC).isoformat()
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _in_scope(document: dict, automations: list[Automation]) -> bool:
+    labels = set(document.get("labelIds", []))
+    allowed = any(labels.intersection(a.config["gmail_ingestion"]["grant"]["labels"]) for a in automations)
+    return allowed and not labels.intersection({"SENT", "DRAFT", "SPAM", "TRASH"})
+
+
+UNREADABLE = frozenset({"GMAIL_INVALID_CONTENT", "GMAIL_CONTENT_LIMIT", "GMAIL_MESSAGE_LIMIT"})
+
+
+def ingest_or_hold(tenant_id: str, connection_id: str, message_id: str, *, transport: Any = None) -> dict:
+    """An email that can't be read safely will not become readable. Hand it to a person instead of retrying."""
+    try:
+        return ingest_message(tenant_id, connection_id, message_id, transport=transport)
+    except GluonsError as exc:
+        if exc.code not in UNREADABLE:
+            raise
+        return _hold_unreadable(tenant_id, connection_id, message_id, exc.message)
+
+
+def _hold_unreadable(tenant_id: str, connection_id: str, message_id: str, reason: str) -> dict:
+    external_id = f"{connection_id}:{message_id}"
+    with tenant_tx(tenant_id) as session:
+        connection = _connection(session, connection_id)
+        held = session.execute(select(ChannelMessage.id).where(
+            ChannelMessage.channel == "email", ChannelMessage.external_message_id == external_id)).first()
+        if held is None:
+            thread = ChannelThread(id=new_id("thr"), tenant_id=tenant_id, channel="email", connection_id=connection_id,
+                                   external_thread_id=f"{external_id}:unread", counterparty="", last_message_at=utcnow())
+            session.add(thread)
+            session.flush()
+            message = ChannelMessage(id=new_id("msg"), tenant_id=tenant_id, thread_id=thread.id, channel="email", direction="inbound",
+                                     external_message_id=external_id, sender="", recipient=connection.account_display, subject="",
+                                     body=f"[Gluons could not read this email: {reason} Open it in Gmail.]", attachments=[],
+                                     classification="human_review_required", status="needs_review",
+                                     metadata_json={"attachment_review_required": True, "unreadable": reason})
+            session.add(message)
+            session.flush()
+            events.notify(session, tenant_id, kind="gmail_message_unreadable", title="An incoming email could not be read",
+                          body=f"{reason} No order was started. Open the email in Gmail and enter the order yourself if it is one.",
+                          severity="action", link="/connections", resource_type="channel_message", resource_id=message.id,
+                          recipient_role=Role.OPERATOR, escalate_after=utcnow() + timedelta(minutes=20))
+    return {"status": "needs_review", "runs": [], "message_id": message_id}
+
+
 def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, transport: Any = None) -> dict:
     if not MESSAGE_ID.fullmatch(message_id):
         raise validation_failed("Invalid Gmail message identifier.")
@@ -439,23 +545,29 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
             stored = {"text": saved.body, "sender": saved.sender, "thread_id": saved.metadata_json.get("provider_thread_id"),
                       "labels": saved.metadata_json.get("gmail_labels", []),
                       "attachment_review_required": saved.metadata_json.get("attachment_review_required", True),
-                      "attachment_ids": [a["artifact_id"] for a in saved.attachments if a.get("artifact_id")]} if saved else None
+                      "attachment_ids": [a["artifact_id"] for a in saved.attachments if a.get("artifact_id")],
+                      **{key: saved.metadata_json[key] for key in ("sent_at", "written_at", "sender_name") if saved.metadata_json.get(key)},
+                      **({"subject": saved.subject} if saved.subject else {})} if saved else None
         if stored is None:
             try:
+                # Labels first. Mail outside the labels the owner chose is never downloaded.
+                outline = _request(tenant_id, connection_id, f"/messages/{message_id}", params={"format": "minimal", "fields": "id,labelIds"},
+                                   transport=transport)
+                if not _in_scope(outline, automations):
+                    return {"status": "outside_owner_label_scope"}
                 document = _request(tenant_id, connection_id, f"/messages/{message_id}", params={"format": "full"}, transport=transport)
             except GluonsError as exc:
                 if exc.code == "GMAIL_NOT_FOUND":
                     return {"status": "deleted_before_ingestion"}
                 raise
             labels = set(document.get("labelIds", []))
-            allowed = [a for a in automations if labels.intersection(a.config["gmail_ingestion"]["grant"]["labels"])]
-            if not allowed or labels.intersection({"SENT", "DRAFT", "SPAM", "TRASH"}):
+            if not _in_scope(document, automations):  # The owner may have moved it between the two reads.
                 return {"status": "outside_owner_label_scope"}
             headers = {str(h.get("name", "")).lower(): str(h.get("value", "")) for h in document.get("payload", {}).get("headers", [])}
-            sender = next((address for _, address in getaddresses([headers.get("from", "")]) if address), "")
+            sender_name, sender = next(((name, address) for name, address in getaddresses([headers.get("from", "")]) if address), ("", ""))
             if len(sender) > 320:
                 raise _error("GMAIL_INVALID_CONTENT", "The sender address exceeds intake limits.", 422)
-            text_parts, html_parts, attachments = [], [], []
+            text_parts, html_parts, attachments, attached_parts = [], [], [], []
             total_bytes = 0
             for part in _parts(document.get("payload", {})):
                 body = part.get("body") or {}
@@ -485,7 +597,7 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                             "size_bytes": len(data), "sha256": sha256_hex(data), "status": "stored_for_review"}
                     try:
                         extracted = extract_bytes(data, filename=filename, limits=ExtractionLimits(max_bytes=MAX_ATTACHMENT_BYTES, max_pages=30, max_characters=MAX_BODY_CHARACTERS))
-                        text_parts.append(extracted["text"])
+                        attached_parts += [f"[Attachment: {re.sub(r'[^\w. -]', '_', filename)}]", extracted["text"]]
                         item.update(status="extracted_untrusted", extractor=extracted["extractor"], warnings=extracted["warnings"])
                     except GluonsError as exc:
                         item["extraction_status"] = exc.code
@@ -498,13 +610,17 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                             text_parts.append(extracted["text"])
                     except GluonsError:
                         continue
-            text = "\n".join(text_parts)
+            text = "\n".join([*text_parts, *attached_parts])
             if len(text) > MAX_BODY_CHARACTERS:
                 raise _error("GMAIL_CONTENT_LIMIT", "The extracted message exceeds intake limits.", 422)
             review_required = any(item.get("status") != "extracted_untrusted" for item in attachments)
             if review_required:
                 # Never silently process only part of a customer's order.
                 text = "[Attachment requires human review; automatic order submission is not permitted.]\n" + text
+            # What the order reader needs besides the text: when it was written, and by whom.
+            about = {"sent_at": _sent_at(document), "written_at": _written_at(headers), "sender_name": sender_name[:200]}
+            about = {key: value for key, value in about.items() if value}
+            subject = headers.get("subject", "")[:2000]
             thread_id = str(document.get("threadId") or message_id)
             if not MESSAGE_ID.fullmatch(thread_id):
                 raise _error("GMAIL_INVALID_CONTENT", "Invalid Gmail thread identifier.", 422)
@@ -530,9 +646,9 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                         item["artifact_id"] = artifact.id
                     saved_attachments.append(item)
                 saved = ChannelMessage(id=new_id("msg"), tenant_id=tenant_id, thread_id=thread.id, channel="email", direction="inbound",
-                                       external_message_id=external_id, sender=sender, recipient=connection.account_display, subject=headers.get("subject", "")[:2000],
+                                       external_message_id=external_id, sender=sender, recipient=connection.account_display, subject=subject,
                                        body=text, attachments=saved_attachments, classification="order_candidate", status="needs_review" if review_required else "received",
-                                       metadata_json={"gmail_labels": sorted(labels), "provider_thread_id": thread_id, "attachment_review_required": review_required})
+                                       metadata_json={"gmail_labels": sorted(labels), "provider_thread_id": thread_id, "attachment_review_required": review_required, **about})
                 session.add(saved)
                 if review_required:
                     events.notify(session, tenant_id, kind="gmail_attachment_review", title="An incoming order email needs attachment review",
@@ -542,7 +658,8 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                 thread.last_message_at = utcnow()
                 connection.last_event_at = utcnow()
                 stored = {"text": text, "sender": sender, "thread_id": thread_id, "labels": sorted(labels), "attachment_review_required": review_required,
-                          "attachment_ids": [item["artifact_id"] for item in saved_attachments if item.get("artifact_id")]}
+                          "attachment_ids": [item["artifact_id"] for item in saved_attachments if item.get("artifact_id")],
+                          **about, **({"subject": subject} if subject else {})}
         with tenant_tx(tenant_id) as session:
             connection = _connection(session, connection_id)
             eligible = _grants(session, connection)
@@ -668,6 +785,7 @@ def maintain(*, transport: Any = None) -> dict:
                 connection = session.get(Connection, connection_id)
                 if connection is None or connection.provider != "gmail" or connection.status != "connected" or connection.disconnected_at:
                     continue
+                _warn_before_grants_end(session, connection)
                 automations = _grants(session, connection)
                 if not automations:
                     continue
@@ -679,6 +797,7 @@ def maintain(*, transport: Any = None) -> dict:
                 labels = json.loads(row.cursor or "{}").get("labels", [])
                 queue.enqueue(session, "gmail.sync", {"connection_id": connection_id}, tenant_id=tenant_id, dedupe_key=f"gmail.sync:{connection_id}")
                 scheduled += 1
+            _warn_about_missing_labels(tenant_id, connection_id, labels, transport=transport)
             if renew and watchers:
                 result = _request(tenant_id, connection_id, "/watch", method="POST", permit=True,
                                   body={"topicName": get_settings().gmail_pubsub_topic, "labelIds": labels, "labelFilterBehavior": "INCLUDE"}, transport=transport)

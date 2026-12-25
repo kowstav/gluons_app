@@ -1,35 +1,8 @@
 import { expect, test, Page } from "@playwright/test";
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
+import { signInAsNewOwner } from "./sign-in";
 
 // Runs against the real API, PostgreSQL and worker started by tests/start_api.py. Provider steps use
 // the offline simulator only; nothing here reaches a real provider.
-
-async function mailBody(email: string, subject: string): Promise<string> {
-  const directory = path.resolve(".e2e-mail");
-  let latest: { at: string; body: string } | undefined;
-  for (const name of await readdir(directory)) {
-    const letter = JSON.parse(await readFile(path.join(directory, name), "utf8"));
-    if (letter.to === email && letter.subject === subject && (!latest || letter.at > latest.at)) latest = letter;
-  }
-  if (latest) return latest.body;
-  throw new Error("The real API did not deliver the sign-in email to its local outbox.");
-}
-
-async function signInAsNewOwner(page: Page, business: string) {
-  const email = `discover-${crypto.randomUUID()}@example.com`;
-  await page.goto("/login");
-  await page.getByLabel("Email address", { exact: true }).fill(email);
-  await page.getByRole("button", { name: "Email me a code", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Check your email for an 8-digit code");
-  const code = (await mailBody(email, "Your Gluons sign-in code")).match(/code is ([0-9]{8})/)?.[1];
-  if (!code) throw new Error("The sign-in email did not contain a code");
-  await page.getByLabel("Email code", { exact: true }).fill(code);
-  await page.getByRole("button", { name: "Verify and sign in", exact: true }).click();
-  await page.getByLabel("Business name", { exact: true }).fill(business);
-  await page.getByRole("button", { name: "Create business workspace" }).click();
-  await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
-}
 
 async function openAdvanced(page: Page, name: string) {
   const account = page.locator("details.account-menu");
@@ -186,4 +159,6 @@ test("only the owner sees discovery and a member is told why", async ({ page }) 
   await page.goto("/discover");
   await expect(page.getByRole("heading", { name: "Owner only" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start discovery" })).toHaveCount(0);
+  // A page still loading when the test ends would otherwise fail whichever test runs next.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

@@ -10,7 +10,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from gluons import audit, billing, events, model_gateway, policy
+from gluons import audit, billing, events, model_gateway, policy, recovery
 from gluons.actions import get_action
 from gluons.authz import Principal
 from gluons.config import get_settings
@@ -228,6 +228,9 @@ def set_budget(principal: Principal, monthly_budget_usd: Decimal | float | int |
                                        "web_url": _web(review_path)})
         row.monthly_budget_usd = amount
         row.version += 1
+        if before is not None and amount > before:
+            session.flush()
+            recovery.wake_waiting(session, principal.tenant_id, reason="budget_raised", automation_id=automation_id, budget=True)
         audit.record(session, tenant_id=principal.tenant_id, category="permission", event_type="budget.changed", actor=principal,
                      resource_type="automation" if automation_id else "organization",
                      resource_id=automation_id or principal.tenant_id,

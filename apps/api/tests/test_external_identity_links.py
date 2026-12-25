@@ -6,6 +6,7 @@ import pytest
 from gluons import external_identity_intents as intents
 from gluons import external_identity_links as links
 from gluons import google_identity, identity
+from gluons.config import get_settings
 from gluons.core import GluonsError, new_id, utcnow
 from gluons.db.models import User
 from gluons.db.session import public_tx
@@ -44,7 +45,7 @@ def test_matching_email_never_implicitly_links_and_subject_is_unique(world):
     assert mfa_session.mfa_required and identity.resolve_session(mfa_session.token).active_tenant_id is None
 
 
-def test_revoked_session_and_last_login_protection(world):
+def test_revoked_session_and_last_login_protection(world, monkeypatch):
     issued = identity.login(world.email, PASSWORD)
     intent = linking_intent(issued.token)
     identity.logout(issued.token)
@@ -56,8 +57,11 @@ def test_revoked_session_and_last_login_protection(world):
     with public_tx() as session:
         user = session.get(User, world.user_id)
         saved_hash, user.password_hash = user.password_hash, None
-    with pytest.raises(GluonsError):
+    # No password, no passkey and no way to receive an email code: Google is the last way in.
+    monkeypatch.setattr(get_settings(), "mail_allowed_recipients", "someone-else@example.com")
+    with pytest.raises(GluonsError, match="only way to sign in"):
         links.unlink(session_token=fresh.token)
+    monkeypatch.setattr(get_settings(), "mail_allowed_recipients", "")
     with public_tx() as session:
         session.get(User, world.user_id).password_hash = saved_hash
     links.unlink(session_token=fresh.token)
