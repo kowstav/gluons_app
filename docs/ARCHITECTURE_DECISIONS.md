@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## ADR-075 Owners read words first, and the stored record is one tap away
+
+Requests, receipts, permissions, run history and the savings report were shown to owners as raw JSON. An owner cannot give informed approval to something they cannot read.
+
+- **One module turns records into words** (`apps/web/src/components/readable.tsx`): amounts in their currency, dates in the reader's zone, items as a table, and only the fields that change. Empty fields are left out.
+- **The exact record stays available** under a closed heading on the same card, unchanged, because it is what the approval covers. An unknown field is shown under its own name, never dropped.
+- **A receipt says how Gluons knows.** Confirmed means the provider was read back. Anything else says it is not confirmed. Simulator, test account and live account are always named.
+- **Measured, estimated and unchecked savings never share a line,** and a missing figure says what it needs instead of showing zero.
+- **A decision names its business.** The approval page now sends the business it was opened for, so an old tab cannot decide after a switch, and says that nothing was decided.
+- **Expected trial results are a form.** Each case has a name, and the same name can be given to a test input, so a labelled comparison can be made without writing JSON.
+
+Skill configuration is still edited as structured text under its own tab. It is meant to be set by asking in chat.
+
 ## ADR-074 Every record is offered or named, and a person can close their own account
 
 The export and the erasure each kept a list of tables by hand, and nothing noticed what was missing. Nine kinds of owner record, including invitations and signed permissions, were in no download. Four tables were in no erasure list. There was no way for a person to get a copy of their own account or to close it.

@@ -127,8 +127,10 @@ def main() -> None:
     worker_thread = threading.Thread(target=advance, daemon=True)
     worker_thread.start()
 
+    import simulated_orders
     import uvicorn
 
+    simulated_orders.add()
     server = uvicorn.Server(
         uvicorn.Config("gluons.api.app:app", host="127.0.0.1", port=8001, log_level="warning", access_log=False)
     )
