@@ -29,17 +29,36 @@ variable "gmail_push_endpoint" {
   default = ""
 }
 variable "gmail_push_audience" { type = string }
+variable "enable_business_engine_infra" {
+  type    = bool
+  default = false
+}
 
 locals {
-  queues = {
+  baseline_queues = {
     model-work          = { max_concurrent = 10, per_second = 5 }
     connector-actions   = { max_concurrent = 5, per_second = 5 }
     scheduled-followups = { max_concurrent = 5, per_second = 2 }
   }
-  topics = ["incoming-events", "state-events", "automation-alerts", "dead-letters"]
+  business_engine_queues = {
+    marketplace-sync      = { max_concurrent = 4, per_second = 2 }
+    creator-campaign-sync = { max_concurrent = 5, per_second = 5 }
+    logistics-labels      = { max_concurrent = 5, per_second = 5 }
+  }
+  queues = var.enable_business_engine_infra ? merge(local.baseline_queues, local.business_engine_queues) : local.baseline_queues
+
+  baseline_topics = ["incoming-events", "state-events", "automation-alerts", "dead-letters"]
+  webhook_topics = var.enable_business_engine_infra ? toset([
+    "webhooks-payments",
+    "webhooks-commerce",
+    "webhooks-creator",
+    "webhooks-logistics",
+    "webhooks-marketplaces",
+  ]) : toset([])
+  topics = concat(local.baseline_topics, sort(tolist(local.webhook_topics)))
 
   # Least privilege by queue and topic, not across the project.
-  enqueuers = {
+  baseline_enqueuers = {
     "model-work:api"             = { queue = "model-work", account = "api" }
     "model-work:worker"          = { queue = "model-work", account = "worker" }
     "model-work:evaluator"       = { queue = "model-work", account = "evaluator" }
@@ -49,13 +68,32 @@ locals {
     "connector-actions:worker"   = { queue = "connector-actions", account = "worker" }
     "scheduled-followups:worker" = { queue = "scheduled-followups", account = "worker" }
   }
-  publishers = {
+  business_engine_enqueuers = {
+    "marketplace-sync:api"         = { queue = "marketplace-sync", account = "api" }
+    "marketplace-sync:worker"      = { queue = "marketplace-sync", account = "worker" }
+    "marketplace-sync:webhooks"    = { queue = "marketplace-sync", account = "webhooks" }
+    "creator-campaign-sync:api"    = { queue = "creator-campaign-sync", account = "api" }
+    "creator-campaign-sync:worker" = { queue = "creator-campaign-sync", account = "worker" }
+    "logistics-labels:api"         = { queue = "logistics-labels", account = "api" }
+    "logistics-labels:worker"      = { queue = "logistics-labels", account = "worker" }
+  }
+  enqueuers = var.enable_business_engine_infra ? merge(local.baseline_enqueuers, local.business_engine_enqueuers) : local.baseline_enqueuers
+
+  baseline_publishers = {
     "incoming-events:webhooks"  = { topic = "incoming-events", account = "webhooks" }
     "state-events:worker"       = { topic = "state-events", account = "worker" }
     "automation-alerts:worker"  = { topic = "automation-alerts", account = "worker" }
     "automation-alerts:billing" = { topic = "automation-alerts", account = "billing" }
     "dead-letters:worker"       = { topic = "dead-letters", account = "worker" }
   }
+  business_engine_publishers = {
+    "webhooks-payments:webhooks"     = { topic = "webhooks-payments", account = "webhooks" }
+    "webhooks-commerce:webhooks"     = { topic = "webhooks-commerce", account = "webhooks" }
+    "webhooks-creator:webhooks"      = { topic = "webhooks-creator", account = "webhooks" }
+    "webhooks-logistics:webhooks"    = { topic = "webhooks-logistics", account = "webhooks" }
+    "webhooks-marketplaces:webhooks" = { topic = "webhooks-marketplaces", account = "webhooks" }
+  }
+  publishers   = var.enable_business_engine_infra ? merge(local.baseline_publishers, local.business_engine_publishers) : local.baseline_publishers
   pubsub_agent = "serviceAccount:service-${var.project_number}@gcp-sa-pubsub.iam.gserviceaccount.com"
   tasks_agent  = "serviceAccount:service-${var.project_number}@gcp-sa-cloudtasks.iam.gserviceaccount.com"
 }
@@ -190,10 +228,52 @@ resource "google_pubsub_subscription_iam_member" "agent_forwards_dead_letters" {
   member       = local.pubsub_agent
 }
 
+resource "google_pubsub_subscription" "webhook_worker" {
+  for_each                   = local.webhook_topics
+  name                       = "${var.prefix}-${each.key}-worker"
+  topic                      = google_pubsub_topic.event[each.key].id
+  ack_deadline_seconds       = 60
+  message_retention_duration = "604800s"
+
+  expiration_policy {
+    ttl = ""
+  }
+
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.event["dead-letters"].id
+    max_delivery_attempts = 5
+  }
+
+  retry_policy {
+    minimum_backoff = "10s"
+    maximum_backoff = "600s"
+  }
+}
+
+resource "google_pubsub_subscription_iam_member" "webhook_worker_subscriber" {
+  for_each     = local.webhook_topics
+  subscription = google_pubsub_subscription.webhook_worker[each.key].name
+  role         = "roles/pubsub.subscriber"
+  member       = "serviceAccount:${var.service_accounts["worker"]}"
+}
+
+resource "google_pubsub_subscription_iam_member" "agent_forwards_webhook_dead_letters" {
+  for_each     = local.webhook_topics
+  subscription = google_pubsub_subscription.webhook_worker[each.key].name
+  role         = "roles/pubsub.subscriber"
+  member       = local.pubsub_agent
+}
+
 output "queue_ids" {
   value = { for name, queue in google_cloud_tasks_queue.queue : name => queue.id }
 }
 output "topic_ids" {
   value = { for name, topic in google_pubsub_topic.event : name => topic.id }
+}
+output "webhook_subscription_names" {
+  value = { for name, sub in google_pubsub_subscription.webhook_worker : name => sub.name }
+}
+output "webhook_dead_letter_max_attempts" {
+  value = 5
 }
 output "gmail_topic_id" { value = google_pubsub_topic.gmail.id }

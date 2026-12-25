@@ -70,6 +70,23 @@ variable "rate_limit_per_minute" {
   default = 600
 }
 
+variable "webhook_rate_limit_per_minute" {
+  type    = number
+  default = 1200
+}
+
+variable "enable_static_egress" {
+  type        = bool
+  default     = false
+  description = "Allocate a static egress NAT IP for outbound webhook/provider allowlisting."
+}
+
+variable "enable_business_engine_infra" {
+  type        = bool
+  default     = false
+  description = "Provision business-engine provider secrets, webhook Pub/Sub topics/subscriptions, extra Cloud Tasks queues, KMS media staging bucket, and webhook alerts. Keep false on baseline production pilot until verified in staging."
+}
+
 variable "plain_env" {
   type        = map(string)
   default     = {}
@@ -128,6 +145,11 @@ variable "evidence_retention_days" {
 }
 
 variable "export_retention_days" {
+  type    = number
+  default = 30
+}
+
+variable "media_staging_retention_days" {
   type    = number
   default = 30
 }

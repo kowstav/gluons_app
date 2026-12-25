@@ -34,6 +34,8 @@ Every one rejects an unsigned body before touching tenant data.
 | ElevenLabs tools | `/v1/voice/{route_id}/...` | Per-route `X-Gluons-Voice-Secret`, plus a read back of the conversation |
 | Gmail | `/v1/webhooks/gmail` | Google-signed OIDC token for the configured audience and service account |
 | Shopify | `/v1/commerce/shopify/webhooks/{connection_id}` | `X-Shopify-Hmac-SHA256` over the raw body |
+| Paddle / Lemon Squeezy / Razorpay / Stripe Connect | `/v1/webhooks/providers/{provider}` | Raw-body HMAC (`Paddle-Signature`, `X-Signature`, `X-Razorpay-Signature`, `Stripe-Signature`) matching `gluons/providers/webhooks.py` |
+| Cal.com / Klaviyo / Printful / Printify / Loop / Shiprocket / Shippo / Teachable / Circle / Beehiiv / Etsy / TikTok Shop / Skool bridge | `/v1/webhooks/providers/{provider}` | Provider-native HMAC / Svix / `Shippo-Auth-Signature` / `X-Pfy-Signature` / `Authorization` / `x-api-key` / `X-Gluons-Webhook-Token` before JSON parsing (Release 1 excludes live Amazon notifications; Amazon marketplace events simulate on GitHub Actions only) |
 
 A signature proves who sent an event, not that its content is safe. Inbound content stays untrusted data.
 

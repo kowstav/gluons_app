@@ -21,6 +21,10 @@ variable "service_names" {
   description = "Cloud Run service name for api, mcp, webhooks and web."
 }
 variable "rate_limit_per_minute" { type = number }
+variable "webhook_rate_limit_per_minute" {
+  type    = number
+  default = 1200
+}
 
 resource "google_compute_security_policy" "edge" {
   name        = "${var.prefix}-edge"
@@ -34,6 +38,41 @@ resource "google_compute_security_policy" "edge" {
     match {
       expr {
         expression = "request.path.startsWith('/internal')"
+      }
+    }
+  }
+
+  rule {
+    action      = "deny(403)"
+    priority    = 200
+    description = "Provider webhooks only accept POST callbacks or verification GET handshakes."
+
+    match {
+      expr {
+        expression = "request.path.startsWith('/v1/webhooks/') && request.method != 'POST' && request.method != 'GET'"
+      }
+    }
+  }
+
+  rule {
+    action      = "throttle"
+    priority    = 500
+    description = "Dedicated burst ceiling on provider webhook ingress before application signature verification."
+
+    match {
+      expr {
+        expression = "request.path.startsWith('/v1/webhooks/')"
+      }
+    }
+
+    rate_limit_options {
+      conform_action = "allow"
+      exceed_action  = "deny(429)"
+      enforce_on_key = "IP"
+
+      rate_limit_threshold {
+        count        = var.webhook_rate_limit_per_minute
+        interval_sec = 60
       }
     }
   }

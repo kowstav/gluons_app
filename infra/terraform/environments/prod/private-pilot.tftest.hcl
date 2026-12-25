@@ -37,9 +37,12 @@ run "private_pilot_starts_paused" {
       output.deployment_profile.log_retention_days == 2 &&
       output.deployment_profile.min_api_instances == 0 &&
       output.deployment_profile.max_instances == 1 &&
-      output.deployment_profile.use_run_app_origins
+      output.deployment_profile.use_run_app_origins &&
+      output.gluons.media_staging_bucket == null &&
+      length(output.gluons.webhook_subscription_names) == 0 &&
+      !contains(output.gluons.secret_ids, "gluons-paddle-api-key")
     )
-    error_message = "The private profile must start with a paused small database, retained backups and scale-to-zero services."
+    error_message = "The private profile must start with a paused small database, retained backups, scale-to-zero services, and zero business-engine infrastructure delta."
   }
 }
 
@@ -63,6 +66,17 @@ run "stopped_database_rejects_worker_schedule" {
   variables {
     private_pilot       = true
     worker_wake_enabled = true
+  }
+
+  expect_failures = [var.private_pilot]
+}
+
+run "private_pilot_rejects_static_egress" {
+  command = plan
+
+  variables {
+    private_pilot        = true
+    enable_static_egress = true
   }
 
   expect_failures = [var.private_pilot]

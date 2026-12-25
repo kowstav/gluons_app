@@ -7,6 +7,9 @@ on:
       - 'apps/api/src/gluons/**'
       - 'apps/api/tests/**'
       - 'packages/skills/**'
+      - 'packages/business_archetypes/**'
+      - 'packages/question_chains/**'
+      - 'scripts/evidence_gate.py'
       - 'requirements.lock'
   workflow_dispatch:
 
@@ -45,8 +48,47 @@ jobs:
             tests/test_supplier_payout_simulation.py tests/test_alert_simulation.py \
             tests/test_business_rehearsal.py tests/test_digital_course_simulation.py \
             tests/test_service_business_simulation.py tests/test_checkout_delivery_simulation.py \
-            tests/test_cms_publication_simulation.py tests/test_assistant_guidance.py \
+            tests/test_cms_publication_simulation.py tests/test_amazon_marketplace_simulation.py \
+            tests/test_assistant_guidance.py \
             tests/test_mcp_tools_contract.py::test_chat_service_dispatch_rehearses_a_schedule_and_escalates_an_emergency
+      - name: Stamp and validate simulation-only evidence manifest
+        if: always()
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "fictional-business.xml"
+          out = Path(os.environ["RUNNER_TEMP"]) / "simulation-evidence.json"
+          passed, failed = 0, 0
+          if report.is_file():
+              root = ElementTree.parse(report).getroot()
+              suites = root.findall(".//testsuite")
+              total = sum(int(s.get("tests", "0")) for s in suites)
+              failed = sum(int(s.get("failures", "0")) + int(s.get("errors", "0")) for s in suites)
+              passed = max(0, total - failed)
+          subprocess.run(
+              [
+                  "python", "scripts/evidence_gate.py", "record-simulation",
+                  "--commit-sha", os.environ["SOURCE_COMMIT"],
+                  "--suites", "fictional_business_suite", "amazon_marketplace_simulation",
+                  "--tests-passed", str(passed),
+                  "--tests-failed", str(failed),
+                  "--out", str(out),
+              ],
+              check=True,
+          )
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: simulation-evidence
+          path: ${{ runner.temp }}/simulation-evidence.json
+          retention-days: 14
       - name: Record simulator evidence and totals
         if: always()
         env:

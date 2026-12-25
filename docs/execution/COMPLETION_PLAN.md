@@ -66,7 +66,7 @@ Status on December 25, 2026. All of it is local and simulator proof. No live gat
 | 8 | A run in `reconciliation_required` has no exit. No route, tool or button checks the provider again. | `runtime/engine.py`, `gateway.py` | One uncertain write needs a database edit | R-3 |
 | 9 | When retries run out on a write whose result is unknown, the run is marked failed. | `runtime/engine.py` | The owner may enter the order again and duplicate it | R-3 |
 | 10 | A dead background job opens an incident with no retry. | `runtime/worker.py`, incidents route | An outage longer than the retries loses the email | R-4 |
-| 11 | In #79, provider messages pulled from the cloud queue become `webhook.process` jobs, and no code handles that kind. | `runtime/managed_queues.py` | Every such event would dead-letter. The feature is off by default and must stay off. | P0-01 |
+| 11 | In #79, provider messages pulled from the cloud queue became `webhook.process` jobs, and no code handled that kind. They also skipped the signature check that #82's webhook path does. | `runtime/managed_queues.py` | Every such event would dead-letter. **Closed December 25:** the bridge was taken out of #79 before it merged. Its Terraform (topics, worker subscriptions, queues) stays behind `enable_business_engine_infra = false`. The bridge comes back only once a pulled message goes through the same verified path as #82, `provider_webhooks.receive`: raw signed body, per-endpoint secret, one `provider_webhook_events` row and the `provider_webhook.process` job. Until then nothing reads the subscriptions, so leave the flag off. | P0-01 |
 
 ## 2. Rules for evidence
 

@@ -53,6 +53,14 @@ variable "enable_load_balancer" {
   type    = bool
   default = false
 }
+variable "enable_static_egress" {
+  type    = bool
+  default = false
+}
+variable "enable_business_engine_infra" {
+  type    = bool
+  default = false
+}
 variable "private_pilot" {
   type        = bool
   default     = false
@@ -60,11 +68,11 @@ variable "private_pilot" {
 
   validation {
     condition = !var.private_pilot || (
-      !var.enable_load_balancer && var.api_host == "" && var.web_host == "" &&
+      !var.enable_load_balancer && !var.enable_static_egress && var.api_host == "" && var.web_host == "" &&
       var.billing_account == "" && var.worker_invoker_iam_check &&
       (var.pilot_database_running || !var.worker_wake_enabled)
     )
-    error_message = "The private pilot uses Cloud Run origins, owner-managed billing alerts, and IAM on the worker. Turn off the schedule before stopping the database."
+    error_message = "The private pilot keeps load balancer, Cloud Armor and static NAT out, and uses Cloud Run origins, owner-managed billing alerts, and IAM on the worker. Turn off the schedule before stopping the database."
   }
 }
 variable "pilot_database_running" {
@@ -140,21 +148,23 @@ module "gluons" {
   plain_env         = var.plain_env
   populated_secrets = var.populated_secrets
 
-  database_tier              = local.deployment_profile.database_tier
-  database_high_availability = local.deployment_profile.database_high_availability
-  database_disk_size_gb      = local.deployment_profile.database_disk_size_gb
-  database_disk_autoresize   = local.deployment_profile.database_disk_autoresize
-  database_activation_policy = local.deployment_profile.database_activation
-  backup_retained_count      = local.deployment_profile.backup_retained_count
-  log_retention_days         = local.deployment_profile.log_retention_days
-  deletion_protection        = true
-  evidence_retention_days    = 365
-  export_retention_days      = 30
-  max_instances              = local.deployment_profile.max_instances
-  min_api_instances          = local.deployment_profile.min_api_instances
-  use_run_app_origins        = local.deployment_profile.use_run_app_origins
-  enable_load_balancer       = var.enable_load_balancer
-  worker_invoker_iam_check   = var.worker_invoker_iam_check
+  database_tier                = local.deployment_profile.database_tier
+  database_high_availability   = local.deployment_profile.database_high_availability
+  database_disk_size_gb        = local.deployment_profile.database_disk_size_gb
+  database_disk_autoresize     = local.deployment_profile.database_disk_autoresize
+  database_activation_policy   = local.deployment_profile.database_activation
+  backup_retained_count        = local.deployment_profile.backup_retained_count
+  log_retention_days           = local.deployment_profile.log_retention_days
+  deletion_protection          = true
+  evidence_retention_days      = 365
+  export_retention_days        = 30
+  max_instances                = local.deployment_profile.max_instances
+  min_api_instances            = local.deployment_profile.min_api_instances
+  use_run_app_origins          = local.deployment_profile.use_run_app_origins
+  enable_load_balancer         = var.enable_load_balancer
+  enable_static_egress         = var.enable_static_egress
+  enable_business_engine_infra = var.enable_business_engine_infra
+  worker_invoker_iam_check     = var.worker_invoker_iam_check
 
   github_repository     = var.github_repository
   alert_email           = var.alert_email
