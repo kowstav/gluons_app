@@ -109,6 +109,10 @@ class Host {
   }
 
   read<T>(name: string) { return this.page.evaluate(key => (window as unknown as Record<string, unknown>)[key], name) as Promise<T>; }
+  /** Waits until the app has stored the card's place. The card tells it by message, so a redraw must not overtake it. */
+  keeps(place: Record<string, unknown>) {
+    return expect.poll(async () => (await this.read<{ privateContent?: Record<string, unknown> } | null>("widgetState"))?.privateContent).toMatchObject(place);
+  }
   asks(prompt: string | RegExp) { return expect(this.card.getByRole("heading", { name: prompt })).toBeVisible(); }
   tap(name: string | RegExp) { return this.card.getByRole("button", { name, exact: typeof name === "string" }).click(); }
   async type(text: string) { await this.card.getByRole("textbox").fill(text); await this.tap("Answer"); }
@@ -157,7 +161,7 @@ for (const bridge of ["standard", "chatgpt"] as const) {
     await host.page.locator("iframe").screenshot({ path: testInfo.outputPath("split.png") });
     await host.tap("Sounds good");
     await expect(host.card.getByRole("button", { name: "✓ Agreed" })).toBeDisabled();
-    expect(await host.read<string[]>("sent")).toEqual(["Sounds good. Build it."]);
+    await expect.poll(() => host.read<string[]>("sent")).toEqual(["Sounds good. Build it."]);
 
     // The assistant builds the plan, and the app draws a new card with the result.
     const built = await host.tool("materialize_business_blueprint", { discovery_session_id: first.discovery_session_id });
@@ -166,8 +170,8 @@ for (const bridge of ["standard", "chatgpt"] as const) {
     await host.asks("Your plan is set up");
     await expect(host.card.getByText(/paused until you approve/)).toBeVisible();
     await host.tap("Open Gluons");
-    const [opened] = await host.read<string[]>("opened");
-    expect(new URL(opened).pathname).toBe("/live");
+    await expect.poll(() => host.read<string[]>("opened")).toHaveLength(1);
+    expect(new URL((await host.read<string[]>("opened"))[0]).pathname).toBe("/live");
     expect(problems).toEqual([]);
   });
 
@@ -178,6 +182,7 @@ for (const bridge of ["standard", "chatgpt"] as const) {
     await host.asks(PARTNER);
 
     // Reopening the chat draws the card again with its first result.
+    if (bridge === "chatgpt") await host.keeps({ version: first.version + 2 });
     await host.draw(first);
     if (bridge === "standard") {
       await expect(host.card.getByText("US", { exact: true })).toBeVisible();
@@ -197,6 +202,7 @@ test("the owner's place survives a reopened chat while they answer the questions
   await host.tap("Continue");
   await host.asks("A bit about you");
   await host.tap("Never, this is my first time");
+  await host.keeps({ fit: { selling_experience: "never" } });
   await host.draw(first);
   await host.asks("A bit about you");
   await expect(host.card.getByRole("button", { name: "Never, this is my first time" })).toHaveAttribute("aria-pressed", "true");
@@ -205,6 +211,7 @@ test("the owner's place survives a reopened chat while they answer the questions
   await host.asks("Here’s how we split the work");
   await host.tap("Sounds good");
   await expect(host.card.getByRole("button", { name: "✓ Agreed" })).toBeVisible();
+  await host.keeps({ agreed: true });
   await host.draw(first);
   await expect(host.card.getByRole("button", { name: "✓ Agreed" })).toBeDisabled();
   expect(await host.read<string[]>("sent")).toHaveLength(1);
