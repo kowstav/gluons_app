@@ -88,8 +88,8 @@ def _open_incident(session, run: Run, kind: str, summary: str, diagnosis: dict[s
         run.tenant_id,
         kind=kind,
         title=summary,
-        severity="warning" if severity == "warning" else "critical",
-        link=f"/tasks/{run.automation_id}/runs/{run.id}",
+        severity="action",
+        link="/incidents" if kind == "reconciliation_required" else f"/tasks/{run.automation_id}/runs/{run.id}",
         resource_type="run",
         resource_id=run.id,
     )

@@ -48,6 +48,9 @@ Provider = Literal["gmail", "whatsapp_business", "shopify", "elevenlabs", "erpne
                    "circle", "loop_returns", "beehiiv", "etsy"]
 
 
+Capability = Literal["read_order_messages", "read_messages", "send_order_confirmations", "send_messages", "read_sales_orders"]
+
+
 class TokenVerifier:
     async def verify_token(self, token: str) -> AccessToken | None:
         try:
@@ -548,7 +551,7 @@ def create_server() -> MCPServer:
         return _call(lambda p: {"connections": service.list_connections(p)})
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False})
-    def connect_service(provider: Provider, capabilities: list[str], idempotency_key: Key) -> dict[str, Any]:
+    def connect_service(provider: Provider, capabilities: list[Capability], idempotency_key: Key) -> dict[str, Any]:
         """Open a secure onboarding session; visiting its URL grants no provider or operating authority.
 
         Gmail capabilities: read_order_messages, read_messages, send_order_confirmations, send_messages.
@@ -580,7 +583,7 @@ def create_server() -> MCPServer:
         return _call(lambda p: {"connections": service.list_connections(p)})
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False})
-    def connection_begin(provider: Provider, requested_capabilities: list[str], idempotency_key: Key,
+    def connection_begin(provider: Provider, requested_capabilities: list[Capability], idempotency_key: Key,
                          automation_plan_id: str | None = None) -> dict[str, Any]:
         """Return a setup link for the owner's browser. The link grants nothing until provider consent completes.
 

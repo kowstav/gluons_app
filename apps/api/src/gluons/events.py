@@ -1,7 +1,7 @@
 """Transactional outbox and owner notifications."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
@@ -16,6 +16,10 @@ from gluons.db.session import system_tx
 
 URGENT_WINDOW = timedelta(days=1)
 TRIAL_SAFETY_ALERT = "trial_safety_escalation"
+# After this many emails about one kind of thing in an hour, the rest wait in the feed. Safety alerts are never held back.
+STORM_LIMIT, STORM_WINDOW, GROUPED = 5, timedelta(hours=1), "alerts_grouped"
+IN_FEED_ONLY = datetime(9999, 1, 1, tzinfo=UTC)
+NEVER_GROUPED = frozenset({TRIAL_SAFETY_ALERT, "safety_escalation", GROUPED})
 
 
 def emit(session: Session, tenant_id: str | None, topic: str, payload: dict[str, Any]) -> None:
@@ -46,6 +50,8 @@ def notify(
         or (deliver_after is not None and escalate_after <= deliver_after)
     ):
         raise ValueError("Escalation requires a non-owner action alert and a deadline after scheduled delivery")
+    if severity == "action" and escalate_after is None and kind not in NEVER_GROUPED and _too_many(session, tenant_id, kind):
+        deliver_after = IN_FEED_ONLY
     session.add(
         Notification(
             id=new_id("ntf"),
@@ -62,6 +68,40 @@ def notify(
             escalate_after=escalate_after,
         )
     )
+
+
+def _too_many(session: Session, tenant_id: str, kind: str) -> bool:
+    """An outage can stop a hundred tasks at once. The owner needs to know that, not a hundred emails."""
+    since = utcnow() - STORM_WINDOW
+    recent = session.scalar(select(func.count()).select_from(Notification).where(
+        Notification.tenant_id == tenant_id, Notification.kind == kind, Notification.severity == "action", Notification.created_at > since))
+    if recent < STORM_LIMIT:
+        return False
+    told = session.scalar(select(Notification.id).where(Notification.tenant_id == tenant_id, Notification.kind == GROUPED,
+                                                        Notification.resource_id == kind, Notification.created_at > since).limit(1))
+    if told is None:
+        notify(session, tenant_id, kind=GROUPED, title=f"Several alerts at once: {kind.replace('_', ' ').replace('.', ' ')}", severity="action", link="/",
+               body=f"More than {STORM_LIMIT} came in within an hour. The rest are in your feed, without an email each.",
+               resource_type="alert_kind", resource_id=kind)
+        session.flush()
+    return True
+
+
+def email_state(row: Notification) -> str | None:
+    """What became of an alert's email, so a missing one is visible where the owner looks."""
+    if row.severity != "action" or row.kind == TRIAL_SAFETY_ALERT:
+        return None
+    if row.delivered_at is not None or row.escalated_at is not None:
+        return "sent"
+    if row.deliver_after == IN_FEED_ONLY:
+        return "grouped"
+    now = utcnow()
+    due = row.deliver_after or row.created_at
+    if due > now:
+        return "scheduled"
+    if row.acknowledged_at is not None:
+        return None
+    return "sending" if now - due < timedelta(minutes=15) else "not_sent"
 
 
 def deliver_urgent(*, limit: int = 50) -> int:
