@@ -133,3 +133,34 @@ def test_the_connector_never_picks_a_delivery_day():
     object.__setattr__(context, "environment", "simulator")
     with pytest.raises(ProviderError, match="no delivery day"):
         ErpOrderConnector().prepare(context, payload)
+
+
+def test_the_reviewer_sees_the_message_beside_what_was_read(world, erp, orders_task):
+    from gluons import orders as order_records
+    from gluons.core import GluonsError
+
+    run = send(world, orders_task, "see-both", "2 cases FISH-1\n3 oil")
+    drain()
+    review = pending_approval(world, run)
+    with tenant_tx(world.tenant_id, world.user_id) as session:
+        shown = order_records.under_review(session, review.id)
+    assert shown["message"] == "2 cases FISH-1\n3 oil" and shown["trust"] == "untrusted_customer_input"
+    assert [line["problems"] for line in shown["lines"]] == [[], ["ambiguous_sku"]] and len(shown["lines"][1]["candidates"]) == 2
+    assert {"sku", "name", "unit"} == set(shown["items"][0]) and not shown["duplicate"]
+    decide(world, run, resolution={"lines": [{"item_text": "FISH-1", "quantity": 2}, {"item_text": "OIL-A", "quantity": 3}]})
+    write = pending_approval(world, run)
+    with tenant_tx(world.tenant_id, world.user_id) as session, pytest.raises(GluonsError):
+        order_records.under_review(session, write.id)  # A write approval is not a review.
+
+
+@pytest.mark.parametrize("answer", [
+    {"lines": []}, {"lines": [{"item_text": "OIL-A"}]}, {"lines": [{"item_text": "OIL-A", "quantity": 0}]},
+    {"lines": [{"item_text": "OIL-A", "quantity": 1.5}]}, {"lines": [{"item_text": "", "quantity": 1}]}, {"delivery_date": "Friday"},
+])
+def test_a_correction_that_makes_no_sense_never_reaches_the_order(answer):
+    from pydantic import ValidationError
+
+    from gluons.api.routes.oversight import Decide
+
+    with pytest.raises(ValidationError):
+        Decide(decision="approve", resolution=answer)

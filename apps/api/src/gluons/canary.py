@@ -94,8 +94,11 @@ def report(principal: Principal, automation_id: str, *, since: datetime, until: 
             Incident.created_at >= since, Incident.created_at < end, (Incident.automation_id == automation_id) | Incident.run_id.in_(ids))
             .group_by(Incident.kind, Incident.status)).all()
 
-    events = [{"id": run.id, "at": run.created_at, "outcome": _outcome(run, receipts.get(run.id, []), approvals.get(run.id, []))} for run in runs]
-    events += [{"id": message.id, "at": message.created_at, "outcome": "unreadable"} for message in held]
+    events = [{"id": run.id, "at": run.created_at, "outcome": _outcome(run, receipts.get(run.id, []), approvals.get(run.id, [])),
+               "message": run.input.get("text"), "result": run.state.get("order_summary"),
+               "record": next((r.provider_object_id for r in receipts.get(run.id, []) if r.provider_object_id), None)} for run in runs]
+    events += [{"id": message.id, "at": message.created_at, "outcome": "unreadable", "message": message.body,
+                "result": "Held for a person, because of an attachment", "record": None} for message in held]
     for event in events:
         event["verdict"] = verdicts.get(event["id"])
     total = len(events)
@@ -130,6 +133,11 @@ def report(principal: Principal, automation_id: str, *, since: datetime, until: 
         "costs_usd_by_basis": {basis: str(amount) for basis, amount in costs},
         "incidents": [{"kind": kind, "status": status, "count": count} for kind, status, count in incidents],
         "gate": {"passed": not misses, "misses": misses, "requires": {**GATE, "correct_share": str(GATE["correct_share"])}},
+        # Newest first. Only someone who can judge an event sees what the customer wrote.
+        "recent_events": [{"id": e["id"], "at": e["at"].isoformat(), "outcome": e["outcome"], "verdict": e["verdict"],
+                           **({"message": str(e["message"] or "")[:1000], "result": e["result"], "record": e["record"]}
+                              if principal.can("approvals:decide") else {})}
+                          for e in sorted(events, key=lambda e: e["at"], reverse=True)[:200]],
         "not_judged": [event["id"] for event in events if not event["verdict"]][:200],
     }
 
