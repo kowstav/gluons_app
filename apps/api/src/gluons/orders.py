@@ -13,8 +13,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from gluons.core import fingerprint
-from gluons.db.models import CatalogItem, Customer
+from gluons.core import fingerprint, not_found
+from gluons.db.models import Approval, CatalogItem, Customer, Run
 from gluons.order_reader import RequestedLine
 
 
@@ -131,4 +131,21 @@ def erp_payload(
             {"sku": line.sku, "quantity": int(line.quantity), "unit_price_minor": line.unit_price_minor}
             for line in lines
         ],
+    }
+
+
+def under_review(session: Session, approval_id: str) -> dict[str, Any]:
+    approval = session.get(Approval, approval_id)
+    run = session.get(Run, approval.run_id) if approval is not None and approval.kind == "review" and approval.run_id else None
+    if run is None or not isinstance(run.state.get("lines"), list):
+        raise not_found("Order under review")
+    items = session.execute(select(CatalogItem.sku, CatalogItem.name, CatalogItem.unit).order_by(CatalogItem.name).limit(2000)).all()
+    return {
+        "approval_id": approval.id, "trust": "untrusted_customer_input", "message": str(run.input.get("text") or "")[:20_000],
+        "subject": run.input.get("subject"), "customer": (run.state.get("customer") or {}).get("name"),
+        "delivery_date": run.state.get("delivery_date"), "reasons": run.state.get("review_reasons", []),
+        "duplicate": bool(run.state.get("duplicate_of")),
+        "lines": [{key: line.get(key) for key in ("raw", "quantity", "unit", "item_text", "sku", "name", "problems", "candidates")}
+                  for line in run.state["lines"]],
+        "items": [{"sku": sku, "name": name, "unit": unit} for sku, name, unit in items],
     }
