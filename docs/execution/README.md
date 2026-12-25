@@ -6,7 +6,9 @@ The next outcome is **one repeatable, owner-authorized business workflow with a 
 
 When Codex and Gemini share the repository, check the [active work tracker](ACTIVE_WORK.md) before changing files or operating staging.
 
-## Read in this order
+> **Start here:** the [completion plan](COMPLETION_PLAN.md) of December 25, 2026 orders all remaining work, with build tracks, file ownership and the proof that closes each item.
+
+
 
 Publication is complete in [kowstav/gluons_app](https://github.com/kowstav/gluons_app); the owner made the repository public on November 9. EX-00 security fixes were merged into main at `cf5a383`. See the [verification ledger](06_VERIFICATION_AND_RELEASE.md) for dated evidence and remaining hosted and provider gates.
 
