@@ -1,0 +1,32 @@
+# SIMULATED. What goes wrong in the invented week, when the invented owner looks at Gluons, and
+# the minutes assumed for each thing a person does. Fixed before any run.
+week: {starts: 2027-02-01 00:00, ends: 2027-02-08 06:00}
+poll_minutes: {day: 5, night: 15}   # day is 06:00 to 21:00
+owner_checks:
+  weekday: ["07:30", "09:15", "10:30", "13:00", "15:30", "17:30", "20:00"]
+  weekend: ["09:00", "14:00", "19:30"]
+events:
+  - {at: 2027-02-02 10:20, do: lose_next_erp_reply, what: The ERP saves the next order and its reply never arrives.}
+  - {at: 2027-02-03 10:00, do: erp_down, what: The ERP stops answering.}
+  - {at: 2027-02-03 14:10, do: erp_up, what: The ERP is back.}
+  - {at: 2027-02-04 09:00, do: revoke_erp_key, what: The ERP administrator replaces the key Gluons uses.}
+  - {at: 2027-02-04 12:30, do: replace_erp_key, what: The owner gives Gluons the new key for the same account.}
+  - {at: 2027-02-04 13:00, do: mail_down, what: The mail provider answers 503.}
+  - {at: 2027-02-04 14:30, do: mail_up, what: Mail can be read again.}
+  - {at: 2027-02-05 10:00, do: pause, what: The owner pauses the automation.}
+  - {at: 2027-02-05 11:00, do: replace_worker, what: The worker process is stopped and another one takes over.}
+  - {at: 2027-02-05 12:00, do: resume, what: The owner resumes it.}
+  - {at: 2027-02-06 02:00, do: expire_mail_history, what: The provider forgets old change history and the mailbox is read again in full.}
+service_window_minutes:
+  person_can_see_it: 30       # from arrival in the mailbox to an approval, a review or an alert
+  order_recorded: 30          # from the owner's yes to a verified ERP record
+assumed_minutes:              # assumptions for arithmetic. Nobody timed a person.
+  approve_an_order: 0.5
+  correct_an_exception: 4
+  dismiss_an_exception: 2
+  read_a_held_attachment: 5
+  enter_an_order_by_hand: 6
+  close_an_uncertain_write: 4
+  retry_a_stopped_job: 2
+  replace_a_key: 5
+  pause_or_resume: 1
