@@ -121,4 +121,5 @@ test("a deployment that requires a second step sends the owner to set one up, no
   await page.screenshot({ path: testInfo.outputPath("gate.png"), fullPage: true });
   await setUpAuthenticator(page);
   await expect(page.getByRole("heading", { name: "Nothing waiting on you.", exact: true })).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
