@@ -204,3 +204,22 @@ def test_switch_to_unverified_candidate_fails_and_prose_fixtures_do_not_certify_
     with pytest.raises(GluonsError) as error:
         model_gateway.evaluate_candidate(world.owner, "multichannel_order_entry", "openai", "not-certified")
     assert error.value.code == "MODEL_EVALUATION_REQUIRED" and error.value.details["status"] == "requires_domain_evaluation"
+
+
+@pytest.mark.parametrize("location, host, path_location", [
+    (None, "us-central1-aiplatform.googleapis.com", "us-central1"),
+    ("global", "aiplatform.googleapis.com", "global"),
+])
+def test_gemini_runs_where_the_operator_chose(configured, monkeypatch, location, host, path_location):
+    monkeypatch.setenv("GLUONS_GCP_REGION", "us-central1")
+    if location:
+        monkeypatch.setenv("GLUONS_GOOGLE_GENAI_LOCATION", location)
+    get_settings.cache_clear()
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json=response("google"))
+    providers.infer(provider="google", model_id="test-model", schema=Answer.model_json_schema(), system="Extract only.",
+                    user="Input", transport=httpx.MockTransport(handler))
+    assert requests[0].url.host == host and f"/locations/{path_location}/" in requests[0].url.path

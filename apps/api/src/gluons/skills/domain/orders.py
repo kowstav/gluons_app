@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from gluons import orders
+from gluons import order_model, orders
 from gluons.core import utcnow
 from gluons.db.models import ActionReceipt, Customer, Order, Organization, Run
 from gluons.db.session import tenant_tx
@@ -68,7 +68,13 @@ def extract(ctx: StepContext, node: Node) -> StepOutcome:
              "names": [(ctx.state.get("customer") or {}).get("name", ""), sender.partition("@")[0], str(ctx.input.get("sender_name") or "")]}
     text = str(ctx.input.get("text", ""))
     reading = read_order(text, sent_at=sent, **about)
-    reasons = list(reading.questions)
+    checked = order_model.Checked(reading)
+    if ctx.config.get("read_with_model", True):
+        # Only when this business has an evaluated model for the purpose. It proposes; the rules decide.
+        checked = order_model.read(reading, tenant_id=ctx.tenant_id, text=text, subject=about["subject"], sent_at=sent,
+                                   names=about["names"], units=list(units), run_id=ctx.run_id, step_id=ctx.step_id,
+                                   transport=ctx.transport)
+    reasons = [*reading.questions, *checked.questions]
     written = _clock(ctx, "written_at")
     if written is not None and written.date() != sent.date() and abs(sent - written) < timedelta(days=30):
         # A message that was held up on the way: "tomorrow" meant the day after it was written.
@@ -99,8 +105,9 @@ def extract(ctx: StepContext, node: Node) -> StepOutcome:
             "order_notes": reading.notes,
             "closed_days": reading.closed,
             "review_reasons": reasons,
+            "read_by_model": checked.used,
         },
-        model_identifier="deterministic:order-parser-v2",
+        model_identifier="deterministic:order-parser-v2" + (f"+{checked.model_identifier}" if checked.used else ""),
     )
 
 
@@ -224,6 +231,9 @@ def build_draft(ctx: StepContext, node: Node) -> StepOutcome:
                 reasons.append(f"{seen}. Check whether the customer wants both.")
             elif "erp_payload" in state:
                 state["order_summary"] += f". {seen}"
+    if ctx.state.get("read_by_model") and ctx.mode == "live" and not settled and not reasons:
+        # A model helped read this order, so the owner approves it even where the policy would write it alone.
+        reasons.append("Gluons' model helped read this order, so a person checks it before it is written.")
     state["review_reasons"] = reasons
     return StepOutcome(
         output={"total_minor": total, "reasons": reasons},

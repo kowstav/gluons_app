@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## ADR-076 A language model may read order emails, and the fixed rules check every line it reads
+
+The fixed order reader only reads lines written in shapes it knows, so many real emails went to a person. The owner chose to add a language model (December 25, 2026). Its answers are proposals, never decisions (`apps/api/src/gluons/order_model.py`).
+
+- **Judged by meaning.** The held-out runner judges this purpose with `order_model.same_reading`: lines by quantity, unit and item in any order, each quote checked against the email, and the delivery day as the rules read it. A wrong quantity, unit or item, or a missing or extra line, still fails.
+- **Off until proven.** The model runs only for a business with a configured provider, a registered price and a passing held-out evaluation for the purpose `order_email_reading` (ADR-020). Each case's input is `order_model.user_message(text, subject)`, exactly what the product sends. Without all of that the fixed rules work alone, as before. An automation can also keep it out with `read_with_model: false`.
+- **The rules check every line.** A line must quote the email word for word, and its quantity, unit and item must appear in that quote. Every line the rules read must be read the same way by the model. A line only the model read is accepted only for text the rules marked "could not read". Every other question the rules raise, such as an inexact quantity or a change to an earlier order, stays for a person.
+- **The model never dates a delivery.** It may point at the words, and the rules read the day from them.
+- **Doubt goes to a person.** A failed, refused or unavailable call, an over-long email, a disagreement, a quote that isn't in the email, or anything the model marks unclear makes the order a review, as before.
+- **The owner approves each order it helped read.** Supervised mode already asks for approval. In live mode a model-read order goes to review even where the policy would let it write alone.
+- **Untrusted data.** The email is data. The system prompt says so, the gateway adds its untrusted-content notice, and nothing the model returns can approve, write, send or change a permission.
+- **Only the customer's own words leave Gluons.** The subject and the email body go to the provider. Quoted earlier mail and the text of attachments are removed first. A line the rules read from an attachment stands on the rules alone, as before, and an attachment they can't read still goes to a person. The provider, model, token counts, cost and request id are recorded in `usage_events`, never the text. A business can limit providers with `allowed_model_providers`.
+
 ## ADR-075 Owners read words first, and the stored record is one tap away
 
 Requests, receipts, permissions, run history and the savings report were shown to owners as raw JSON. An owner cannot give informed approval to something they cannot read.
