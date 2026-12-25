@@ -6,14 +6,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from gluons import gateway
+from gluons.core import utcnow
 from provider_flow import approve_and_run, automation, request
 
 CREATE, STOCK = "erp.order.create", "erp.stock.read"
 ORDER = {"customer": "Harbor Bistro", "reference": "PO-77", "currency": "USD",
-         "items": [{"sku": "FISH-1", "quantity": 2, "unit_price_minor": 8_900}, {"sku": "RICE-2", "quantity": 1, "unit_price_minor": 3_100}]}
+         "items": [{"sku": "FISH-1", "quantity": 2, "unit_price_minor": 8_900}, {"sku": "RICE-2", "quantity": 1, "unit_price_minor": 3_100}],
+         "delivery_date": (utcnow().date() + timedelta(days=3)).isoformat()}
 
 
 @dataclass(frozen=True)
