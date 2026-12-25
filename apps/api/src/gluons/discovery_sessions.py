@@ -159,7 +159,7 @@ def render(session: Session, principal: Principal, row: DiscoverySession) -> dic
     question = chain.question(row.current_question_id) if row.current_question_id and status == "in_progress" else None
     known = facts(row)
     result: dict[str, Any] = {
-        "discovery_session_id": row.id, "status": status, "stage": row.stage, "version": row.version,
+        "discovery_session_id": row.id, "business": {"id": principal.tenant_id, "name": session.get(Organization, principal.tenant_id).name}, "status": status, "stage": row.stage, "version": row.version,
         "chain": {"id": chain.chain_id, "version": chain.version, "title": chain.title, "summary": chain.summary},
         "archetype_id": row.archetype_id,
         "question": _question_view(session, principal, row, question) if question is not None else None,

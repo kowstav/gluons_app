@@ -113,7 +113,9 @@ def _card_resource() -> dict[str, Any]:
 def create_server() -> MCPServer:
     server = MCPServer(
         "Gluons", version="0.1.0", token_verifier=TokenVerifier(),
-        instructions="For a first-time, broad or unusual request, read get_assistant_guide with first_request. "
+        instructions="When the owner opens Gluons or says what they want, call start_here with their words and follow its next_step. "
+                     "Name the returned business once, so the owner knows which one this is. "
+                     "For a broad or unusual request, also read get_assistant_guide with first_request. "
                      "For advanced settings or configuration changes, use the change_settings guide and make the change through a supported tool. "
                      "Find the user's business outcome and ask only the question that changes the next step. "
                      "Use inspect_automation to check the skill, then take the supported step the user requested, such as saving a draft or running a shadow trial. "
@@ -139,6 +141,16 @@ def create_server() -> MCPServer:
                      meta=_card_resource())
     def gluons_card() -> str:
         return (Path(__file__).parent / "widgets" / "card.html").read_text(encoding="utf-8")
+
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
+    def start_here(request: Annotated[str, Field(min_length=2, max_length=1000)]) -> dict[str, Any]:
+        """Call this first when the owner opens Gluons or says what they want, with their own words.
+
+        It names the business this chat works for, finds setup they already started and returns the one next step.
+        Then call next_step.tool with next_step.arguments. When question is set, ask it instead.
+        """
+        from gluons import entry
+        return _call(lambda p: entry.begin(p, request))
 
     @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
     def get_assistant_guide(guide_id: assistant_guides.GuideId) -> dict[str, str]:
