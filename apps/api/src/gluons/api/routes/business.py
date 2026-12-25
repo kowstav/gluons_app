@@ -1,12 +1,13 @@
 """Knowledge, trials, and evidence-based reports for owner and supported assistants."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from gluons import knowledge, reports, trials
+from gluons import canary, knowledge, reports, trials
 from gluons.api.deps import PrincipalDep
 from gluons.mcp import operations
 
@@ -79,6 +80,33 @@ def anomalies(principal: PrincipalDep) -> dict:
 @router.post("/reports/anomalies/scan")
 def scan_anomalies(principal: PrincipalDep) -> dict:
     return reports.scan_anomalies(principal)
+
+
+class Verdict(BaseModel):
+    event_id: str = Field(min_length=1, max_length=40)
+    verdict: Literal["correct", "wrong"]
+    note: str = Field(min_length=3, max_length=1000)
+
+
+class SupportTime(BaseModel):
+    automation_id: str = Field(min_length=1, max_length=40)
+    minutes: int = Field(ge=1, le=1440)
+    note: str = Field(min_length=3, max_length=1000)
+
+
+@router.get("/reports/pilot")
+def pilot(principal: PrincipalDep, automation_id: str, since: datetime, until: datetime | None = None) -> dict:
+    return canary.report(principal, automation_id, since=since, until=until)
+
+
+@router.post("/reports/pilot/verdicts", status_code=201)
+def judge_event(body: Verdict, principal: PrincipalDep) -> dict:
+    return canary.judge(principal, body.event_id, body.verdict, body.note)
+
+
+@router.post("/reports/pilot/support-time", status_code=201)
+def support_time(body: SupportTime, principal: PrincipalDep) -> dict:
+    return canary.record_support(principal, body.automation_id, body.minutes, body.note)
 
 
 @router.get("/trials")
