@@ -85,22 +85,25 @@ def deliver_urgent(*, limit: int = 50) -> int:
         or_(Notification.deliver_after.is_(None), Notification.deliver_after <= now),
         or_(Notification.delivered_at.is_(None), Notification.escalate_after <= now),
     )
+    if allowed is not None:
+        recipients = recipients.where(User.email.in_(allowed))
+    # An alert nobody can receive yet must not hold a place in the batch, and neither may one business's backlog.
+    reachable = recipients.where(
+        Membership.tenant_id == Notification.tenant_id,
+        or_(
+            Membership.role == func.coalesce(Notification.recipient_role, Role.OWNER),
+            and_(Membership.role == Role.OWNER, Notification.escalate_after.is_not(None)),
+        ),
+    ).exists()
+    turn = func.row_number().over(partition_by=Notification.tenant_id, order_by=(Notification.created_at, Notification.id))
     pending_query = (
         select(Notification.id)
         .join(Organization, Organization.id == Notification.tenant_id)
-        .where(Organization.deleted_at.is_(None), *pending)
+        .where(Organization.deleted_at.is_(None), reachable, *pending)
+        .order_by(turn, Notification.created_at)
     )
-    if allowed is not None:
-        recipients = recipients.where(User.email.in_(allowed))
-        pending_query = pending_query.where(recipients.where(
-            Membership.tenant_id == Notification.tenant_id,
-            or_(
-                Membership.role == func.coalesce(Notification.recipient_role, Role.OWNER),
-                and_(Membership.role == Role.OWNER, Notification.escalate_after.is_not(None)),
-            ),
-        ).exists())
     with system_tx() as session:
-        notification_ids = session.scalars(pending_query.order_by(Notification.created_at).limit(limit)).all()
+        notification_ids = session.scalars(pending_query.limit(limit)).all()
     sent = 0
     failures: list[Exception] = []
     for notification_id in notification_ids:

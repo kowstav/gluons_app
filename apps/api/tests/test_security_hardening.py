@@ -124,7 +124,14 @@ def owner_email(world) -> str:
         return session.get(User, world.user_id).email
 
 
+def deliver_backlog() -> None:
+    """Other tests share this database and leave alerts of their own."""
+    while events.deliver_urgent():
+        pass
+
+
 def test_urgent_notifications_reach_the_owner_once_and_info_stays_in_the_app(world):
+    deliver_backlog()
     user_id, _ = make_user()
     add_member(world.tenant_id, user_id, "viewer")
     address = owner_email(world)
@@ -142,7 +149,34 @@ def test_urgent_notifications_reach_the_owner_once_and_info_stays_in_the_app(wor
     assert [m for m in mail_for(owner_email(other)) if "Urgent" in m["subject"]] == []
 
 
+def test_alerts_nobody_can_receive_do_not_hold_back_another_business(world):
+    deliver_backlog()
+    unverified = World.create("Owner never confirmed the address")
+    with public_tx() as session:
+        session.get(User, unverified.user_id).email_verified_at = None
+    for _ in range(3):
+        notify(unverified)
+    notify(world)
+    assert events.deliver_urgent(limit=1) == 1
+    assert len([m for m in mail_for(owner_email(world)) if "Urgent" in m["subject"]]) == 1
+    with public_tx() as session:
+        session.get(User, unverified.user_id).email_verified_at = utcnow()
+    assert events.deliver_urgent() == 3  # They wait, and go out once somebody can receive them.
+
+
+def test_one_business_with_many_alerts_does_not_delay_the_others(world):
+    deliver_backlog()
+    busy = World.create("Busy Business")
+    for _ in range(5):
+        notify(busy)
+    notify(world)
+    assert events.deliver_urgent(limit=2) == 2
+    assert len([m for m in mail_for(owner_email(world)) if "Urgent" in m["subject"]]) == 1
+    deliver_backlog()
+
+
 def test_a_failed_send_stays_pending_and_later_rows_are_not_lost(world, monkeypatch):
+    deliver_backlog()
     notification_id = notify(world)
     monkeypatch.setattr(events.mail, "send", lambda *a, **k: (_ for _ in ()).throw(OSError("smtp down")))
     with pytest.raises(OSError):
@@ -154,6 +188,7 @@ def test_a_failed_send_stays_pending_and_later_rows_are_not_lost(world, monkeypa
 
 
 def test_pilot_notifications_reach_approved_owners_with_an_excluded_backlog(world, monkeypatch):
+    deliver_backlog()
     blocked_id = notify(world)
     pilot = World.create("Staging mail pilot")
     pilot_id = notify(pilot)
