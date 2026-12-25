@@ -6,6 +6,8 @@ shows in the report and is never hidden behind a red build or tuned away.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import httpx
 import pytest
 
@@ -33,6 +35,8 @@ def test_the_mailbox_double_answers_like_a_mailbox():
     added = [row["messagesAdded"][0]["message"]["id"] for row in _get(mailbox, "/history", startHistoryId=start).json()["history"]]
     assert added == ["sim-mon-06", "sim-mon-06", "sim-wed-15"]
     assert [m["id"] for m in _get(mailbox, "/messages", labelIds="Label_orders").json()["messages"]] == ["sim-mon-06"]
+    assert set(_get(mailbox, "/messages/sim-wed-15", format="minimal").json()) == {"id", "labelIds"} and mailbox.downloaded == []
+    assert _get(mailbox, "/messages/sim-mon-06", format="full").json()["payload"]["parts"] and mailbox.downloaded == ["sim-mon-06"]
     mailbox.expire_history()
     assert _get(mailbox, "/history", startHistoryId=start).status_code == 404
     mailbox.available = False
@@ -74,7 +78,14 @@ def test_nothing_beyond_this_machine_can_be_reached():
     assert blocked == ["gmail.googleapis.com"]
 
 
-def test_one_simulated_day_is_counted_honestly_and_safely(database):
+TROUBLE = [{"at": "2027-02-01 08:30", "do": "lose_next_erp_reply", "what": "A reply is lost."},
+           {"at": "2027-02-01 09:00", "do": "revoke_erp_key", "what": "The key is replaced."},
+           {"at": "2027-02-01 12:30", "do": "replace_erp_key", "what": "Gluons gets the new key."}]
+
+
+def test_one_simulated_day_is_counted_honestly_and_safely(database, monkeypatch):
+    # The week keeps Monday quiet. This test moves a lost reply and a replaced key into it.
+    monkeypatch.setattr(scenario, "load", lambda: replace(STORY, schedule={**STORY.schedule, "events": TROUBLE}))
     # The simulation starts a cluster of its own and restores this one's settings afterwards.
     with simulate(days=1) as week:
         result = score.score(week)
@@ -89,7 +100,12 @@ def test_one_simulated_day_is_counted_honestly_and_safely(database):
     assert result["safety"]["orders_in_erp"] == len(records) > 0
     assert all(row["customer"].endswith("(simulated)") for row in records)
     assert result["safety"]["provider_writes_attempted_outside_this_machine"] == 0
-    assert result["left_no_trace"] == {"mon-16": True}
+    assert result["left_no_trace"] == {"mon-16": True} and result["mail_downloaded_outside_the_label"] == 0
+    assert result["incidents_played"][-1]["result"].startswith("Gluons took the new key for the same account")
+    assert result["safety"]["work_that_never_ended"] == [] and "waiting_external" not in result["safety"]["runs_by_status"]
+    own = result["gluons_own_report"]
+    assert own["events"] == own["judged"]["count"] == len(expected) and own["correct"]["count"] == result["correct_inside_window"]["count"]
+    assert own["evidence"] == "simulated or sandbox" and not own["gate"]["passed"], "a simulated week can never open the real gate"
     page = report.markdown(result, STORY)
     assert page.splitlines()[2].startswith("> **SIMULATED.**") and "Gate missed" in page
 
