@@ -129,7 +129,7 @@ def infer(*, provider: str, model_id: str, schema: dict[str, Any], system: str, 
                 "max_tokens": max_output_tokens, "output_config": {"format": {"type": "json_schema", "schema": schema}}}
     elif provider == "google":
         project = settings.google_genai_project or ""
-        region = settings.gcp_region
+        region = settings.google_genai_location or settings.gcp_region
         if not re.fullmatch(r"[a-z][a-z0-9-]{4,62}", project) or not re.fullmatch(r"[a-z0-9-]+", region):
             raise GluonsError("MODEL_UNAVAILABLE", "Configure a valid Google project and region.")
         host = "aiplatform.googleapis.com" if region == "global" else f"{region}-aiplatform.googleapis.com"
