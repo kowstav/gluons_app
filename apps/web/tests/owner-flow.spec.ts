@@ -88,7 +88,8 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
   });
   await navigate(page, "Live");
   await page.getByRole("button", { name: "Stop new work for Order intake" }).click();
-  await expect(page.getByRole("status")).toContainText("Order intake paused.");
+  // Live reloads after the pause, so its own "Checking active work" status can briefly show too.
+  await expect(page.getByRole("status").filter({ hasText: "Order intake paused." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No work running" })).toBeVisible();
 
   await page.route("**/v1/reports/operational?*", route => route.fulfill({ json: {
