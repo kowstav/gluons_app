@@ -439,6 +439,10 @@ class RazorpaySimulator:
             return _bad_request()
         if path == "/v1/settlements/recon/combined":
             return self._recon(request.url.params, state)
+        if path == "/v1/disputes":
+            count, skip = int(request.url.params.get("count", 10)), int(request.url.params.get("skip", 0))
+            rows = sorted(self._all(state, "disp"), key=lambda row: row["created_at"], reverse=True)
+            return simulator.json_response(200, {"entity": "collection", "has_more": len(rows) > skip + count, "items": rows[skip:skip + count]})
         if path == "/v1/payment_links":
             reference = request.url.params.get("reference_id")
             rows = [row for row in self._all(state, "plink") if not reference or row["reference_id"] == reference]
@@ -549,7 +553,18 @@ class RazorpaySimulator:
         return simulator.json_response(200, {"entity": "collection", "count": len(rows), "items": rows})
 
 
-def simulate_customer_payment(tenant_id: str, link_id: str, *, method: str = "upi") -> dict[str, Any]:
+def simulate_dispute(tenant_id: str, payment_id: str, *, status: str = "open", phase: str = "chargeback") -> str:
+    """Play the customer's bank raising a dispute. Tests and demos only; no API path."""
+    with simulator._LOCK:
+        state = simulator.state(PROVIDER, tenant_id)
+        payment, dispute_id = state.objects[f"pay:{payment_id}"], state.next_id("disp").replace("_sim", "_Sim")
+        state.objects[f"disp:{dispute_id}"] = {
+            "id": dispute_id, "entity": "dispute", "payment_id": payment_id, "amount": payment["amount"], "currency": payment["currency"],
+            "status": status, "phase": phase, "created_at": _tick(state)}
+        return dispute_id
+
+
+def simulate_customer_payment(tenant_id: str, link_id: str, *, method: str = "upi", email: str = "buyer@example.test") -> dict[str, Any]:
     """Play the customer who pays a simulated payment link. Tests and demos only; no API path."""
     with simulator._LOCK:
         state = simulator.state(PROVIDER, tenant_id)
@@ -559,7 +574,7 @@ def simulate_customer_payment(tenant_id: str, link_id: str, *, method: str = "up
         payment_id = state.next_id("pay").replace("_sim", "_Sim")
         payment = {"id": payment_id, "entity": "payment", "amount": link["amount"], "currency": link["currency"],
                    "status": "captured", "captured": True, "method": method, "amount_refunded": 0, "refund_status": None,
-                   "notes": {}, "created_at": _tick(state)}
+                   "email": email, "notes": {}, "created_at": _tick(state)}
         state.objects[f"pay:{payment_id}"] = payment
         link.update(status="paid", amount_paid=link["amount"],
                     payments=[{"payment_id": payment_id, "amount": link["amount"], "status": "captured", "method": method}])

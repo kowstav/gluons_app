@@ -329,6 +329,9 @@ class StripeSimulator:
                 return _missing()
             return _listing([row for row in self._all(state, "re") if not intent or row["payment_intent"] == intent],
                             request.url.params)
+        if path == "/v1/disputes":
+            intent = request.url.params.get("payment_intent")
+            return _listing([row for row in self._all(state, "du") if not intent or row["payment_intent"] == intent], request.url.params)
         for prefix, kind in (("/v1/checkout/sessions/", "cs"), ("/v1/payment_intents/", "pi"), ("/v1/refunds/", "re")):
             if path.startswith(prefix):
                 row = state.objects.get(f"{kind}:{path[len(prefix):]}")
@@ -414,7 +417,7 @@ class StripeSimulator:
         return simulator.json_response(200, refund)
 
 
-def simulate_customer_payment(tenant_id: str, session_id: str) -> dict[str, Any]:
+def simulate_customer_payment(tenant_id: str, session_id: str, *, email: str = "buyer@example.test", name: str = "Simulated buyer") -> dict[str, Any]:
     """Play the customer who pays a simulated checkout page. Tests and demos only; no API path."""
     with simulator._LOCK:
         state = simulator.state(PROVIDER, tenant_id)
@@ -423,12 +426,44 @@ def simulate_customer_payment(tenant_id: str, session_id: str) -> dict[str, Any]
             raise ValueError("That simulated checkout session is not open.")
         intent_id = state.next_id("pi")
         state.counters["clock"] = state.counters.get("clock", 0) + 1
-        intent = {"id": intent_id, "object": "payment_intent", "status": "succeeded", "amount": session["amount_total"],
-                  "amount_received": session["amount_total"], "currency": session["currency"], "livemode": False,
-                  "metadata": {}, "created": state.counters["clock"]}
+        total, fee = session["amount_total"], session["amount_total"] * 29 // 1_000 + 30
+        intent = {"id": intent_id, "object": "payment_intent", "status": "succeeded", "amount": total,
+                  "amount_received": total, "currency": session["currency"], "livemode": False,
+                  "metadata": {}, "created": state.counters["clock"],
+                  # Shown expanded, as Gluons asks for it.
+                  "latest_charge": {"id": intent_id.replace("pi_", "ch_"), "object": "charge", "amount_captured": total, "balance_transaction": {
+                      "id": intent_id.replace("pi_", "txn_"), "amount": total, "fee": fee, "net": total - fee,
+                      "currency": session["currency"], "status": "pending"}}}
         state.objects[f"pi:{intent_id}"] = intent
-        session.update(status="complete", payment_status="paid", payment_intent=intent_id)
+        session.update(status="complete", payment_status="paid", payment_intent=intent_id,
+                       customer_details={"email": email, "name": name})
         return json.loads(json.dumps(session))
+
+
+def simulate_dispute(tenant_id: str, payment_intent: str, *, status: str = "needs_response", amount: int | None = None) -> str:
+    """Play the customer's bank opening a dispute. Tests and demos only; no API path."""
+    with simulator._LOCK:
+        state = simulator.state(PROVIDER, tenant_id)
+        intent = state.objects[f"pi:{payment_intent}"]
+        dispute_id = state.next_id("du")
+        state.counters["clock"] = state.counters.get("clock", 0) + 1
+        state.objects[f"du:{dispute_id}"] = {
+            "id": dispute_id, "object": "dispute", "amount": amount or intent["amount_received"], "currency": intent["currency"],
+            "payment_intent": payment_intent, "status": status, "reason": "product_not_received", "livemode": False,
+            "created": state.counters["clock"]}
+        return dispute_id
+
+
+def set_simulated(tenant_id: str, kind: str, object_id: str, **values: Any) -> None:
+    """Play Stripe changing an object later: a refund that fails, a dispute that ends. No API path."""
+    simulator.state(PROVIDER, tenant_id).objects[f"{kind}:{object_id}"].update(values)
+
+
+def release_funds(tenant_id: str) -> None:
+    """Play Stripe making earlier payments available in the balance. Tests and demos only; no API path."""
+    for key, row in simulator.state(PROVIDER, tenant_id).objects.items():
+        if key.startswith("pi:"):
+            row["latest_charge"]["balance_transaction"]["status"] = "available"
 
 
 simulator.register(PROVIDER, StripeSimulator)

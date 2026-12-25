@@ -15,7 +15,9 @@ def database():
     yield
 
 
-def test_gmail_send_requires_permit_and_verifies_independent_sent_readback():
+def test_gmail_send_requires_permit_and_verifies_independent_sent_readback(monkeypatch):
+    # The opt-out list needs the database. test_contact_rules.py covers that check.
+    monkeypatch.setattr("gluons.connectors.gmail.assert_may_contact", lambda tenant_id, address: None)
     writes = []
     def provider(request):
         if request.method == "POST":

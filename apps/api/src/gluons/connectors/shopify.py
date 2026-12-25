@@ -216,6 +216,19 @@ class FulfillmentConnector(ProductDraftConnector):
                     or (receipt.readback or {}).get("physical_handoff_verified") is not True
                     or receipt.environment != ctx.environment):
                 raise ProviderError("permanent", "A verified shipment dispatch receipt bound to this order and tracking reference is required.")
+            session.expunge(receipt)
+        if receipt.provider == "shippo":
+            # Read the carrier again through the account that bought the label. The receipt may be days old,
+            # and the label may have been refunded or the parcel returned since.
+            from gluons.connectors import shipping
+            try:
+                return {**shipping.recheck(ctx.tenant_id, receipt), "shipment_receipt_id": payload.shipment_receipt_id}
+            except ProviderError as exc:
+                if exc.kind == "auth":
+                    # The rejected key is Shippo's. Asking the owner to reconnect the store would not help.
+                    raise ProviderError("permanent", "Shippo rejected its stored key. Reconnect Shippo, then try again.",
+                                        status=exc.status) from exc
+                raise
         token = getattr(get_settings(), "shippo_api_token", None)
         if not token:
             raise ProviderError("auth", "Configure the authorized Shippo tracking credential before fulfillment verification.")

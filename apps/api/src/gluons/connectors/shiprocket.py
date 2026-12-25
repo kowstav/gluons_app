@@ -17,6 +17,10 @@ rate exceeds the approved amount, and it never asks Shiprocket to reassign a cou
 the AWB is on the shipment, never that the wallet was charged a given amount or that a pickup
 happened. Rates are Shiprocket's quotes, labelled estimated.
 
+Tracking is read, never pushed: Shiprocket documents no webhook Gluons could verify (ADR-057). Its help
+page names the tracking address but not the reply, so the reply shape here is UNCONFIRMED. A status counts
+only when it is one of the exact words below; anything else proves nothing.
+
 Real Shiprocket accounts cannot be connected yet, so these actions run only against the offline
 simulator below. Facts checked 2026-12-11 against Shiprocket's API collection at apidocs.shiprocket.in
 and its API helpsheet. Some response fields (the login token field, order show, assign AWB) are
@@ -28,7 +32,7 @@ import dataclasses
 import re
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,6 +47,8 @@ from gluons.actions import (
     register_connector,
 )
 from gluons.core import sha256_hex
+from gluons.db.models import ActionReceipt
+from gluons.db.session import tenant_tx
 from gluons.net import GuardedClient
 from gluons.providers import simulator
 from gluons.providers.http import ProviderAPI
@@ -51,6 +57,9 @@ from gluons.providers.money import to_minor
 PROVIDER = "shiprocket"
 ORDER = "shiprocket.order.create"
 AWB = "shiprocket.awb.assign"
+TRACK = "shiprocket.shipment.track"
+MOVING = ("PICKED UP", "SHIPPED", "IN TRANSIT", "REACHED AT DESTINATION HUB", "OUT FOR DELIVERY")
+RETURNING = ("RTO INITIATED", "RTO IN TRANSIT", "RTO DELIVERED", "UNDELIVERED", "LOST", "DAMAGED")
 BASE = "https://apiv2.shiprocket.in"
 PREFIX = "/v1/external"
 _LINE = r"^[^\r\n]+$"
@@ -322,6 +331,62 @@ register_action(ActionSpec(
 register_connector(PROVIDER, AWB, AssignCourierConnector())
 
 
+ParcelState = Literal["moving", "delivered", "problem"]
+
+
+class Track(BaseModel):
+    """Confirm one parcel state from the carrier status Shiprocket shows. The AWB comes from its receipt."""
+
+    model_config = ConfigDict(extra="forbid")
+    awb_receipt_id: str = Field(min_length=5, max_length=40)
+    state: ParcelState
+
+
+def read_parcel(ctx: ConnectorContext, awb_receipt_id: str) -> tuple[str, ParcelState | None, str]:
+    """The AWB, its state if Gluons knows the word, and the word itself."""
+    with tenant_tx(ctx.tenant_id) as db:
+        receipt = db.get(ActionReceipt, awb_receipt_id)
+        awb = receipt.provider_object_id if receipt is not None and receipt.action == AWB and receipt.verified and (
+            receipt.connection_id == ctx.connection_id and receipt.environment == ctx.environment) else None
+    if not awb or not re.fullmatch(r"[A-Za-z0-9\-]{4,60}", awb):
+        raise ProviderError("permanent", "A verified courier receipt from this same Shiprocket account is required.")
+    body = _call(_session(ctx), "GET", f"/courier/track/awb/{awb}", allow_404=True) or {}
+    rows = (body.get("tracking_data") or {}).get("shipment_track") if isinstance(body.get("tracking_data"), dict) else None
+    row = next((row for row in rows or [] if isinstance(row, dict) and str(row.get("awb_code")) == awb), {})
+    word = " ".join(str(row.get("current_status") or "").upper().split())[:60]
+    state: ParcelState | None = "delivered" if word == "DELIVERED" else "moving" if word in MOVING else "problem" if word in RETURNING else None
+    return awb, state, word
+
+
+class TrackConnector(_ShiprocketConnector):
+    def prepare(self, ctx: ConnectorContext, payload: Track) -> dict:
+        return {"would_check": payload.awb_receipt_id, "notice": "This only reads the carrier status Shiprocket shows."}
+
+    def _seen(self, ctx: ConnectorContext, payload: Track) -> tuple[str, str]:
+        awb, state, word = read_parcel(ctx, payload.awb_receipt_id)
+        if state != payload.state:
+            raise ProviderError("retryable", "Shiprocket does not show this parcel state now.")
+        return awb, word
+
+    def execute(self, ctx: ConnectorContext, payload: Track, idempotency_key: str) -> ProviderResult:
+        awb, word = self._seen(ctx, payload)
+        return ProviderResult(awb, {"state": payload.state, "carrier_status": word})
+
+    def lookup(self, ctx: ConnectorContext, payload: Track, idempotency_key: str) -> ProviderResult | None:
+        return None  # A read changes nothing, so reading again is always safe.
+
+    def verify(self, ctx: ConnectorContext, payload: Track, result: ProviderResult) -> Readback:
+        awb, word = self._seen(ctx, payload)
+        return Readback(found=True, matches=awb == result.provider_object_id, record={
+            "awb": awb, "state": payload.state, "carrier_status": word, "awb_receipt_id": payload.awb_receipt_id})
+
+
+register_action(ActionSpec(
+    name=TRACK, permission="read", risk_tier="R0", capability="shipping", input_model=Track, is_write=False,
+    description="Confirm one parcel state from the carrier status Shiprocket shows", resources=lambda payload: {"awb_receipt": payload.awb_receipt_id}))
+register_connector(PROVIDER, TRACK, TrackConnector())
+
+
 # ---------------------------------------------------------------------------------------------
 # Offline simulator. It answers the paths above with Shiprocket's shapes: the adhoc order reply,
 # `data`/`meta` order lists, the serviceability courier list and the assign-AWB envelope, and its
@@ -359,6 +424,11 @@ class ShiprocketSimulator:
             return self._list(request.url.params, state)
         if method == "GET" and path == "/courier/serviceability":
             return self._serviceability(request.url.params)
+        tracked = re.fullmatch(r"/courier/track/awb/([A-Za-z0-9\-]+)", path)
+        if method == "GET" and tracked:
+            word = (state.objects.get(f"track:{tracked.group(1)}") or {}).get("status")
+            return simulator.json_response(200, {"tracking_data": {"track_status": int(word is not None), "shipment_track": [
+                {"awb_code": tracked.group(1), "current_status": word or ""}]}})
         match = re.fullmatch(r"/orders/show/(\d+)", path)
         if method == "GET" and match:
             order = state.objects.get(f"order:{match.group(1)}")
@@ -451,6 +521,11 @@ def seed_pickup_location(tenant_id: str, name: str, pincode: str = "110001") -> 
     """Add a pickup location to a simulated Shiprocket account. Tests and demos only."""
     with simulator._LOCK:
         simulator.state(PROVIDER, tenant_id).objects[f"pickup:{name}"] = {"name": name, "pincode": pincode}
+
+
+def simulate_status(tenant_id: str, awb: str, status: str) -> None:
+    """Play the courier updating a parcel. Tests and demos only; no API path."""
+    simulator.state(PROVIDER, tenant_id).objects[f"track:{awb}"] = {"status": status}
 
 
 simulator.register(PROVIDER, ShiprocketSimulator)

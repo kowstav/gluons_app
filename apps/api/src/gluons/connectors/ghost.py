@@ -44,6 +44,7 @@ from gluons.actions import (
     register_action,
     register_connector,
 )
+from gluons.contact_rules import assert_audience_clear
 from gluons.core import sha256_hex
 from gluons.net import GuardedClient, HostNotAllowed, assert_safe_customer_url
 from gluons.providers import simulator
@@ -56,6 +57,7 @@ ACCEPT_VERSION = "v5.0"
 ADMIN_PATH = "/ghost/api/admin"
 SIMULATOR_ORIGIN = "https://ghost-simulator.gluons.invalid"
 TOKEN_SECONDS = 240
+MEMBER_PAGES = 20
 _POST_ID = r"^[a-f0-9]{24}$"
 _LINE = r"^[^\r\n]+$"
 
@@ -224,6 +226,16 @@ class PublishPost(BaseModel):
         return self
 
 
+def _readers(ctx: ConnectorContext, found: set[str]) -> set[str]:
+    """Every member who gets some newsletter. Ghost documents no filter by email, so the list is read once, in pages."""
+    for page in range(1, MEMBER_PAGES + 1):
+        body = _call(ctx, "GET", "/members/", params={"limit": 100, "page": page}) or {}
+        found.update(str(row.get("email", "")).lower() for row in body.get("members") or [] if row.get("subscribed") is not False)
+        if not ((body.get("meta") or {}).get("pagination") or {}).get("next"):
+            return found
+    raise ProviderError("permanent", "This site has too many members to check against your opt-outs. Compare the lists in Ghost first.")
+
+
 class PublishPostConnector(_GhostConnector):
     def _check(self, ctx: ConnectorContext, payload: PublishPost) -> dict[str, Any]:
         found = _post(ctx, payload.post_id)
@@ -249,6 +261,9 @@ class PublishPostConnector(_GhostConnector):
         check = self._check(ctx, payload)
         if check["problems"]:
             raise ProviderError("permanent", "Ghost publish refused before sending: " + ", ".join(check["problems"]) + ".")
+        if payload.send_email:
+            readers: set[str] = set()
+            assert_audience_clear(ctx.tenant_id, lambda email: email in (readers or _readers(ctx, readers)))
         params = {"newsletter": payload.newsletter_slug, "email_segment": payload.email_segment} if payload.send_email else None
         updated = _call(ctx, "PUT", f"/posts/{payload.post_id}/", params=params,
                         json={"posts": [{"status": "published", "updated_at": check["updated_at"]}]})
@@ -331,6 +346,11 @@ class GhostSimulator:
     def handle(self, request: httpx.Request, state: simulator.SimState) -> httpx.Response:
         if not _jwt_ok(request):
             return _error(401, "UnauthorizedError", "Invalid token")
+        if request.url.host == urlsplit(SIMULATOR_ORIGIN).hostname and request.method == "GET" and request.url.path == ADMIN_PATH + "/members/":
+            rows = [row for key, row in state.objects.items() if key.startswith("member:")]
+            page, limit = int(request.url.params.get("page", 1)), int(request.url.params.get("limit", 15))
+            return simulator.json_response(200, {"members": rows[(page - 1) * limit:page * limit], "meta": {"pagination": {
+                "page": page, "limit": limit, "next": page + 1 if len(rows) > page * limit else None}}})
         match = re.fullmatch(ADMIN_PATH + r"/posts/(?:([a-f0-9]{24})/)?", request.url.path)
         if request.url.host != urlsplit(SIMULATOR_ORIGIN).hostname or not match:
             return _error(404, "NotFoundError", "Resource not found")
@@ -421,6 +441,11 @@ def seed_newsletter(tenant_id: str, slug: str = "default-newsletter", *, members
     with simulator._LOCK:
         simulator.state(PROVIDER, tenant_id).objects[f"newsletter:{slug}"] = {
             "slug": slug, "name": slug.replace("-", " ").title(), "members": members, "status": status}
+
+
+def seed_member(tenant_id: str, email: str, *, subscribed: bool = True) -> None:
+    """Add one simulated Ghost member. Tests and demos only."""
+    simulator.state(PROVIDER, tenant_id).objects[f"member:{email.lower()}"] = {"email": email.lower(), "subscribed": subscribed}
 
 
 simulator.register(PROVIDER, GhostSimulator)

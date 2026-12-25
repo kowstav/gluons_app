@@ -146,7 +146,14 @@ def project(session: Session, plan: LaunchPlan) -> dict[str, Any]:
         observation = _payment_observation(session, plan, connection, now)
         if observation is not None:
             checks["payment_eligibility"]["provider_observation"] = observation
-    return {"plan_id": plan.id, "plan_version": plan.version, "store_live": False, "payment_verified": False,
-            "status": "blocked", "checks": checks,
+        from gluons.commerce import golive
+
+        for key, detail in golive.project(session, plan, connection, checks["publication"].get("recent_individual_receipts", []), now).items():
+            checks[key] = {**checks[key], **detail}
+    complete = all(check["status"] == "verified" for check in checks.values())
+    production = connection is not None and connection.environment == "production"
+    return {"plan_id": plan.id, "plan_version": plan.version, "store_live": complete and production, "payment_verified": False,
+            "rehearsal_complete": complete and not production,
+            "status": "blocked" if not complete else "live" if production else "rehearsed", "checks": checks,
             "limitations": ["Historical observations without current plan, resource and version linkage do not establish launch readiness.",
                             "A test checkout or a fulfillment record does not establish production payment or physical delivery."]}

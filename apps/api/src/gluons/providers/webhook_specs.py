@@ -57,7 +57,7 @@ def _now() -> str:
 
 def _stripe_summary(event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
     obj = _dict(_dict(payload.get("data")).get("object"))
-    return {**_pick(obj), "livemode": bool(payload.get("livemode"))}
+    return {**_pick(obj, payment="payment_intent"), "livemode": bool(payload.get("livemode"))}
 
 
 register(WebhookSpec(
@@ -67,7 +67,7 @@ register(WebhookSpec(
     account_id=lambda payload, headers: payload.get("account"),
     summarize=_stripe_summary,
     recommended_events=("checkout.session.completed", "payment_intent.succeeded", "payment_intent.payment_failed",
-                        "invoice.payment_failed", "charge.refunded", "charge.dispute.created",
+                        "invoice.payment_failed", "charge.refunded", "charge.dispute.created", "charge.dispute.closed",
                         "customer.subscription.updated", "customer.subscription.deleted"),
     instructions="In Stripe Workbench, add this URL as an event destination for the listed events, then paste its whsec_ signing secret here.",
     sample=lambda event_type, obj: ({"id": _sim_id("evt", event_type, obj), "object": "event", "type": event_type,
@@ -81,7 +81,7 @@ register(WebhookSpec(
 def _paddle_summary(event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
     data = _dict(payload.get("data"))
     totals = _dict(_dict(data.get("details")).get("totals"))
-    summary = _pick(data, currency="currency_code")
+    summary = _pick(data, currency="currency_code", payment="transaction_id")
     if "total" in totals:
         summary["amount"] = _scalar(totals["total"])
     return summary
@@ -93,7 +93,7 @@ register(WebhookSpec(
     event_id=lambda payload, headers: payload.get("event_id"),
     summarize=_paddle_summary,
     recommended_events=("transaction.completed", "transaction.payment_failed", "subscription.updated",
-                        "subscription.past_due", "subscription.canceled", "adjustment.created"),
+                        "subscription.past_due", "subscription.canceled", "adjustment.created", "adjustment.updated"),
     instructions="In Paddle, create a notification destination with this URL for the listed events, then paste its secret key here.",
     sample=lambda event_type, obj: ({"event_id": _sim_id("evt", event_type, obj), "event_type": event_type,
                                      "occurred_at": _now(), "notification_id": _sim_id("ntf", event_type, obj),
@@ -130,7 +130,7 @@ register(WebhookSpec(
 
 # --- Razorpay --------------------------------------------------------------------------------
 
-_RAZORPAY_ENTITIES = ("payment_link", "refund", "subscription", "payment", "order", "settlement")
+_RAZORPAY_ENTITIES = ("payment_link", "refund", "dispute", "subscription", "payment", "order", "settlement")
 
 
 def _razorpay_summary(event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -138,7 +138,7 @@ def _razorpay_summary(event_type: str, payload: dict[str, Any]) -> dict[str, Any
     for key in _RAZORPAY_ENTITIES:
         entity = _dict(_dict(inner.get(key)).get("entity"))
         if entity:
-            return {**_pick(entity), "object": key}
+            return {**_pick(entity, payment="payment_id"), "object": key}
     return {}
 
 
@@ -147,7 +147,7 @@ register(WebhookSpec(
     event_type=lambda payload, headers: str(payload.get("event", "")),
     account_id=lambda payload, headers: payload.get("account_id"),
     summarize=_razorpay_summary,
-    recommended_events=("payment.captured", "payment.failed", "payment_link.paid", "refund.processed",
+    recommended_events=("payment.captured", "payment.failed", "payment_link.paid", "refund.processed", "payment.dispute.created", "payment.dispute.lost",
                         "subscription.charged", "subscription.halted", "settlement.processed"),
     instructions="In the Razorpay Dashboard, add a webhook with this URL and the secret shown once below, for the listed events.",
     sample=lambda event_type, obj: ({"entity": "event", "event": event_type, "contains": [event_type.split(".")[0]],

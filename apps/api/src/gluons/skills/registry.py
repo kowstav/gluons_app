@@ -19,6 +19,7 @@ from jsonschema.exceptions import SchemaError
 from gluons.actions import get_action
 from gluons.config import get_settings
 from gluons.core import fingerprint, not_found
+from gluons.skills import releases
 from gluons.skills.contract import SkillContract
 
 
@@ -165,6 +166,10 @@ def load(skills_dir: Path, blueprint_dir: Path) -> SkillRegistry:
             skill_md=(folder / "SKILL.md").read_text(encoding="utf-8"),
             fixtures=fixtures.get("fixtures", fixtures.get("cases", [])),
         )
+    decisions = releases.read(skills_dir / releases.FILE)
+    found = releases.problems(decisions, {slug: skill.contract for slug, skill in skills.items()}) if decisions else []
+    if found:
+        raise SkillValidationError("release decisions: " + "; ".join(found))
     return SkillRegistry(skills)
 
 

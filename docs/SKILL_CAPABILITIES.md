@@ -2,6 +2,14 @@
 
 All 31 blueprint skills are registered. Registration is not proof that a business workflow is implemented. The original order skill has an executable provider-action graph tested against the labelled local ERP simulator. The other 30 skills currently execute preparation and validation only; their entire external workflow remains blocked. No skill has been verified with a real provider sandbox or production account in this stage.
 
+## Release decisions
+
+`packages/skills/releases.yaml` holds one decision, a reason and what is still needed for each of the 45 skills. The skills refuse to load when a decision is missing or contradicts its contract. `multichannel_order_entry` may write after approval and `inventory_reorder` may read; both have a [promotion record](execution/skills/TEMPLATE.md). `outbound_shipping_management` and `ecommerce_returns` come next. The other 41 are draft only.
+
+The eight regulated skills, and two more that touch hiring and export rules, name the qualified person whose written review they need. No review has happened. A review covers one version, and alone it unlocks nothing.
+
+The catalog shows where the strongest evidence came from: `none`, `simulator`, `sandbox` or `live`. No skill is past `simulator`. A newer failure withdraws an older pass.
+
 ## What executes locally
 
 - The inventory reorder playbook (1.1.0) supplements the historical catalog. From saved item rules and a stock position, it calculates pack quantities and prepares supplier-grouped drafts. Threshold, quantity, and price exceptions stay visible for review. The stock position is either supplied counts or, when the rules name the connected ERPNext, a read of its stock bins through the gateway (`erp.stock.read`, read-only, R0): on hand less reserved, plus open purchase orders. In supervised runs a second independent read must agree, so stock that moves between reads stops the run for review; replay and shadow read once and label the result `provider_read_unverified`. It still writes nothing: no purchase order, supplier message or payment. Evidence is the labelled sandbox ERP only (`apps/api/tests/test_inventory_reorder.py`).
