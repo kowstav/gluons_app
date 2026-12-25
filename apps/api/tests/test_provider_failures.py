@@ -63,10 +63,11 @@ def test_a_busy_or_silent_provider_gets_one_write_in_the_end(world, scenario):
     action = kit.request(payload)
     kit.fail("rate_limited")
     limited = approve_and_run(world, action)
-    assert limited.status == "retry" and limited.reasons == ("PROVIDER_UNAVAILABLE",)
+    # The provider answered with a refusal to process, so it is also counted as unreachable for the outage alert.
+    assert limited.status == "retry" and limited.reasons == ("PROVIDER_UNAVAILABLE", gateway.PROVIDER_UNREACHABLE)
     assert _receipt(kit, limited).status == "not_applied"
     kit.fail("unavailable")
-    assert gateway.execute(action).reasons == ("PROVIDER_UNAVAILABLE",)
+    assert gateway.execute(action).reasons == ("PROVIDER_UNAVAILABLE", gateway.PROVIDER_UNREACHABLE)
     kit.fail("lost_request")
     lost = gateway.execute(action)
     assert lost.status == "retry" and lost.reasons == ("OUTCOME_UNCERTAIN",) and kit.writes() == 0
@@ -115,7 +116,8 @@ def test_removed_access_stops_work_before_the_write(world, scenario):
     assert _connection_status(kit) == "needs_reauth"
     simulator.revoke_key(scenario.provider, kit.tenant, False)
     again = gateway.execute(action)
-    assert again.status == "denied" and "CONNECTION_NOT_HEALTHY" in again.reasons and kit.writes() == 0
+    # Nobody refused the work, so it waits for the owner to reconnect instead of failing. Nothing is written meanwhile.
+    assert again.status == "waiting_external" and "CONNECTION_NOT_HEALTHY" in again.reasons and kit.writes() == 0
 
 
 @every_write

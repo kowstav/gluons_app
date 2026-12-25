@@ -32,6 +32,12 @@ ALERTS: dict[str, Alert] = {
     "gmail_label_missing": Alert(True, "A label that Gluons reads no longer exists.", "Put the label back in Gmail, or choose another label."),
     "gmail_message_unreadable": Alert(True, "An email could not be read safely.", "Open it in Gmail and enter the order by hand if it is one."),
     "gmail_attachment_review": Alert(True, "An order email has an attachment Gluons won't read.", "Open the email and enter the order by hand."),
+    "connection_changed": Alert(True, "A store took back something it let Gluons do.", "Allow it again in the store. Work that needs it waits until then."),
+    # Money and parcels
+    "payment_dispute": Alert(True, "A customer's bank opened a dispute, or a dispute was lost.",
+                             "Answer it at the payment provider before its deadline. Gluons never answers a dispute for you."),
+    "parcel_needs_you": Alert(True, "Gluons stopped tracking a parcel: the courier returned or lost it, it showed no delivery for 30 days, or the account can't be read.",
+                              "Follow the parcel with the courier, then settle it with the customer."),
     # Unusual activity
     "anomaly_spend_spike": Alert(True, "Recorded spending is far above the week before.", "Open Costs, then pause the automation or lower its budget."),
     "anomaly_token_loop": Alert(True, "One task used far more model calls than usual.", "Open the task and cancel it if it is going in circles."),
