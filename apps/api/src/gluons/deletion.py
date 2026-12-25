@@ -39,14 +39,14 @@ from gluons.oauth import service as oauth
 from gluons.runtime import lifecycle
 
 RETAINED_TABLES = {
+    "action_authorizations": "Why each action was allowed, sent for approval or refused.",
+    "automation_policies": "The signed permissions those decisions were checked against.",
+    "memberships": "Which account id held which role. The name and address belong to the person's own account.",
     "audit_events": "Immutable audit trail, kept as the record of who did what.",
     "approval_decisions": "Signed human decisions on consequential actions.",
     "run_events": "Ordered history of each run.",
     "usage_events": "Usage ledger behind charges.",
     "action_receipts": "Evidence of external side effects that already happened.",
-    "action_authorizations": "Why each action was allowed, sent for approval or refused.",
-    "automation_policies": "The signed permissions those decisions were checked against.",
-    "memberships": "Which account id held which role. The name and address belong to the person's own account.",
 }
 TERMINAL_AUTOMATIONS = ("cancelled", "cancel_requested", "completed")
 
