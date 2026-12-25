@@ -23,6 +23,8 @@ ALERTS: dict[str, Alert] = {
     "trial_safety_escalation": Alert(True, "A draft trial met an emergency.", "Act on the case yourself now. Gluons never contacts emergency services."),
     # Accounts
     "connection_needs_reauth": Alert(True, "A connected account refused Gluons.", "Reconnect it. The work that waited then continues by itself."),
+    "provider_unreachable": Alert(True, "A connected service has not answered for several minutes.",
+                                  "Check whether it is down. Work continues by itself for a day, so enter nothing by hand meanwhile."),
     "connection_token_expiring": Alert(True, "An account's access ends soon.", "Reconnect it before the date in the alert."),
     "connection_removed": Alert(True, "A store removed the Gluons app.", "Install the app again if that was a mistake."),
     "gmail_permission_ending": Alert(True, "Permission to read a mailbox ends within seven days.", "Renew it on the Connections page."),

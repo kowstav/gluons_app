@@ -14,7 +14,7 @@ import re
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from email.utils import getaddresses
+from email.utils import getaddresses, parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -45,7 +45,6 @@ from gluons.db.models import (
     ChannelMessage,
     ChannelThread,
     Connection,
-    Notification,
     Organization,
     ProviderEventSubscription,
     WebhookInbox,
@@ -121,12 +120,8 @@ def _signed_grants(session, connection: Connection) -> list[tuple[Automation, di
 
 
 def _warn_once(session, connection: Connection, kind: str, key: str, title: str, body: str) -> None:
-    """The same warning repeats weekly at most."""
-    seen = session.scalar(select(Notification.id).where(Notification.kind == kind, Notification.resource_id == key,
-                                                        Notification.created_at > utcnow() - timedelta(days=7)).limit(1))
-    if seen is None:
-        events.notify(session, connection.tenant_id, kind=kind, severity="action", title=title, body=body, link="/connections",
-                      resource_type="mailbox_permission", resource_id=key)
+    events.notify_once(session, connection.tenant_id, kind=kind, resource_id=key, every=timedelta(days=7), title=title, body=body,
+                       link="/connections", resource_type="mailbox_permission")
 
 
 def _warn_before_grants_end(session, connection: Connection) -> None:
@@ -181,8 +176,10 @@ def _request(tenant_id: str, connection_id: str, path: str, *, method: str = "GE
             raise _error("GMAIL_NOT_FOUND", "The Gmail history cursor or message is no longer available.", 404)
         if response.status_code in (401, 403):
             raise _error("GMAIL_RECONNECT_REQUIRED", "Google refused mailbox access. Reconnect in Gluons.")
+        if response.status_code == 429 or response.status_code >= 500:
+            raise _error("GMAIL_UNAVAILABLE", "Gmail is unavailable; durable intake will retry.", 502)
         if response.status_code >= 400:
-            raise _error("GMAIL_UNAVAILABLE", "Gmail rejected the request; durable intake will retry.", 502)
+            raise _error("GMAIL_REJECTED", "Gmail did not accept the request.", 502)
         if len(response.content) > MAX_MESSAGE_BYTES:
             raise _error("GMAIL_MESSAGE_LIMIT", "The Gmail response exceeds intake limits.", 422)
         try:
@@ -471,6 +468,15 @@ def _parts(part: dict, *, depth: int = 0) -> list[dict]:
     return result
 
 
+def _written_at(headers: dict[str, str]) -> str | None:
+    """When the sender's mail program says it was written. Only used to notice that "tomorrow" may have moved."""
+    try:
+        written = parsedate_to_datetime(headers["date"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    return (written if written.tzinfo else written.replace(tzinfo=UTC)).isoformat()
+
+
 def _sent_at(document: dict) -> str | None:
     """Gmail's own receipt time. The Date header is written by the sender, so it isn't used."""
     try:
@@ -540,7 +546,7 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                       "labels": saved.metadata_json.get("gmail_labels", []),
                       "attachment_review_required": saved.metadata_json.get("attachment_review_required", True),
                       "attachment_ids": [a["artifact_id"] for a in saved.attachments if a.get("artifact_id")],
-                      **{key: saved.metadata_json[key] for key in ("sent_at", "sender_name") if saved.metadata_json.get(key)},
+                      **{key: saved.metadata_json[key] for key in ("sent_at", "written_at", "sender_name") if saved.metadata_json.get(key)},
                       **({"subject": saved.subject} if saved.subject else {})} if saved else None
         if stored is None:
             try:
@@ -561,7 +567,7 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
             sender_name, sender = next(((name, address) for name, address in getaddresses([headers.get("from", "")]) if address), ("", ""))
             if len(sender) > 320:
                 raise _error("GMAIL_INVALID_CONTENT", "The sender address exceeds intake limits.", 422)
-            text_parts, html_parts, attachments = [], [], []
+            text_parts, html_parts, attachments, attached_parts = [], [], [], []
             total_bytes = 0
             for part in _parts(document.get("payload", {})):
                 body = part.get("body") or {}
@@ -591,7 +597,7 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                             "size_bytes": len(data), "sha256": sha256_hex(data), "status": "stored_for_review"}
                     try:
                         extracted = extract_bytes(data, filename=filename, limits=ExtractionLimits(max_bytes=MAX_ATTACHMENT_BYTES, max_pages=30, max_characters=MAX_BODY_CHARACTERS))
-                        text_parts.append(extracted["text"])
+                        attached_parts += [f"[Attachment: {re.sub(r'[^\w. -]', '_', filename)}]", extracted["text"]]
                         item.update(status="extracted_untrusted", extractor=extracted["extractor"], warnings=extracted["warnings"])
                     except GluonsError as exc:
                         item["extraction_status"] = exc.code
@@ -604,7 +610,7 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                             text_parts.append(extracted["text"])
                     except GluonsError:
                         continue
-            text = "\n".join(text_parts)
+            text = "\n".join([*text_parts, *attached_parts])
             if len(text) > MAX_BODY_CHARACTERS:
                 raise _error("GMAIL_CONTENT_LIMIT", "The extracted message exceeds intake limits.", 422)
             review_required = any(item.get("status") != "extracted_untrusted" for item in attachments)
@@ -612,7 +618,7 @@ def ingest_message(tenant_id: str, connection_id: str, message_id: str, *, trans
                 # Never silently process only part of a customer's order.
                 text = "[Attachment requires human review; automatic order submission is not permitted.]\n" + text
             # What the order reader needs besides the text: when it was written, and by whom.
-            about = {"sent_at": _sent_at(document), "sender_name": sender_name[:200]}
+            about = {"sent_at": _sent_at(document), "written_at": _written_at(headers), "sender_name": sender_name[:200]}
             about = {key: value for key, value in about.items() if value}
             subject = headers.get("subject", "")[:2000]
             thread_id = str(document.get("threadId") or message_id)

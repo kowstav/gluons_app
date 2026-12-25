@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 
 UNIT_ALIASES = {
     "kg": "kg", "kgs": "kg", "kilo": "kg", "kilos": "kg",
@@ -19,6 +20,13 @@ UNIT_ALIASES = {
     "bag": "bag", "bags": "bag",
     "each": "each", "ea": "each", "unit": "each", "units": "each", "pc": "each", "pcs": "each",
 }
+# Containers people order by. They are units of the business only when its own product list uses them,
+# so "1 tub" is compared with how the product is sold and never read as part of its name.
+CONTAINERS = ("tub", "tray", "pack", "packet", "carton", "crate", "bottle", "jar", "sack", "can", "tin", "roll", "pallet", "bunch", "punnet", "keg",
+              "drum", "pair", "set", "bucket", "tube", "sleeve", "loaf", "wheel", "block", "slab", "bundle", "barrel", "jug", "pot",
+              "g", "gram", "oz", "ounce", "l", "litre", "liter", "ml", "gallon", "gal")
+_IRREGULAR = {"loaf": "loaves", "g": "g", "l": "l", "oz": "oz", "ml": "ml"}
+ATTACHMENT_MARK = re.compile(r"^\[Attachment: .{0,300}\]$")
 NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
     "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "a": 1, "an": 1,
@@ -26,8 +34,24 @@ NUMBER_WORDS = {
 _QTY = r"(?:\d+(?:\.\d+)?|" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")"
 _UNIT = "|".join(sorted(UNIT_ALIASES, key=len, reverse=True))
 _ITEM = r"[A-Za-z0-9][\w\s\-/&']*?"
-_LINE = re.compile(rf"^(?P<qty>{_QTY})(?:\s*x(?=\s)|(?=\s)|(?=(?:{_UNIT})\b))\s*(?:(?P<unit>{_UNIT})\b\.?\s*)?(?:of\s+)?(?P<item>{_ITEM})$", re.I)
-_ITEM_FIRST = re.compile(rf"^(?P<item>[A-Za-z][\w\-/&' ]*?)(?:\s*:\s*|\s+[x×–—-]\s+)(?P<qty>\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT})?$", re.I)
+
+
+def _plural(word: str) -> str:
+    return _IRREGULAR.get(word) or word + ("es" if word.endswith(("s", "x", "ch", "sh")) else "s")
+
+
+@lru_cache(maxsize=256)
+def _grammar(sold_by: tuple[str, ...]) -> tuple[dict[str, str], re.Pattern[str], re.Pattern[str]]:
+    """The unit words of one business, and the two ways people write a line."""
+    units = {form: name for name in (*CONTAINERS, *sold_by) for form in (name, _plural(name))} | UNIT_ALIASES
+    # A business that sells by "cs" or "pcs" is asked for in those words, so its own unit names win.
+    units |= {name: name for name in sold_by}
+    unit = "|".join(re.escape(name) for name in sorted(units, key=len, reverse=True))
+    line = re.compile(rf"^(?P<qty>{_QTY})(?:\s*x(?=\s)|(?=\s)|(?=(?:{unit})\b))\s*(?:(?P<unit>{unit})\b\.?\s*)?(?:of\s+)?(?P<item>{_ITEM})$", re.I)
+    item_first = re.compile(rf"^(?P<item>[A-Za-z][\w\-/&' ]*?)(?:\s*:\s*|\s+[x×–—-]\s+)(?P<qty>\d+(?:\.\d+)?)\s*(?P<unit>{unit})?$", re.I)
+    return units, line, item_first
+
+
 _NOT_ITEMS = re.compile(r"^(?:tel|telephone|phone|mobile|cell|fax|ref|reference|po|p\.o|purchase order|invoice|order|account|acct|total|subtotal|vat|tax|zip|postcode)\b", re.I)
 
 _WEEKDAYS = {name: index for index, names in enumerate((
@@ -68,11 +92,27 @@ _SIGN_OFF = re.compile(
 _COURTESY = re.compile(
     r"^(?:(?:i )?hope (?:you(?:'re| are)|all is|this finds you|everyone is|you had).{0,40}|have a (?:great|good|nice|lovely) \w+(?: ahead)?|"
     r"please confirm(?: (?:receipt|the order|this order|this|by email|when received))*|(?:please )?let (?:me|us) know if (?:you have |there are )?any (?:questions|problems|issues)|"
+    r"(?:(?:please |kindly )?(?:find|see|check|refer to|per|as per|pfa))? ?(?:(?:our|my|the|this|today's|this week's|weekly|new|full|completed) ){0,3}(?:order|purchase order|po|list|order form|order sheet|details|file|spreadsheet|pdf|attachment|attached)?"
+    r"(?: (?:is|are))?(?: (?:attached|in the attachment|in the attached (?:file|sheet|spreadsheet|pdf|form)|enclosed))(?: (?:here|below|to this email|as (?:a )?(?:pdf|csv|file)))?|"
+    r"(?:please |kindly )?(?:see|check|find|refer to) (?:the |our |my )?(?:attachment|attached(?: \w+)?)|attached (?:is|are|please find)(?: (?:our|my|the|this week's|today's|a|new|weekly))*(?: (?:order|purchase order|list|order form|items|products))?|"
+    r"enjoy (?:your|the) \w+(?: \w+)?|(?:speak|talk|chat|catch up)(?: (?:to|with) you)? (?:on )?(?:later|soon|tomorrow|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"(?:many |so many )?thanks for (?:the |your |last |this )?(?:\w+'?s? ){0,2}(?:delivery|order|help|service|chat|call|visit)|"
     r"(?:much|really|greatly) appreciated|(?:i )?appreciate it|looking forward to (?:it|hearing from you|your reply)|merry christmas|happy (?:new year|holidays|friday|monday)|"
     r"(?:here is|here's|this is|please find|find|see|below is|attached is|please see)?\s*(?:below |attached )?(?:our|my|the|a|this|today's|this week's|next)?\s*"
     r"(?:new |weekly |daily |latest |next |standard )?(?:order|purchase order|items?|list|products?)(?: (?:below|attached|for you|for this week|as follows|is as follows|from us))*|"
     r"(?:we|i)(?:'d| would) like to (?:place|order|make)(?: (?:an|a|the|our))?(?: new)?(?: order)?(?: for)?(?: the)?(?: following)?|(?:please )?(?:send|order|supply|deliver)(?: us| me)?(?: the)?(?: following)?|"
     r"(?:we|i) need(?: the following)?|the following|as follows|sent from my \w+(?: \w+)?|get outlook for \w+|yes|ok|okay|please)$", re.I)
+_MENTIONS_ATTACHMENT = re.compile(r"\b(?:attach(?:ed|ment)|enclosed|pfa)\b", re.I)
+# When the customer is away or shut. It matters only if the delivery falls on that day.
+_CLOSED = re.compile(rf"\b(?:closed|shut|not open|nobody (?:is )?(?:here|in)|no one (?:is )?(?:here|in))\b(?P<days>(?:\s+(?:on|all day|every|and|&|(?:{_DAY})s?))+)$", re.I)
+_WITH_DAY = re.compile(rf"\b(?:tomorrow|{_DAY})\b", re.I)
+_SEE_YOU = re.compile(rf"^(?:see you|see ya|until|till)(?: (?:on|again|all|then|this))* (?P<day>{_DAY})$", re.I)
+_COLUMNS = {
+    "code": re.compile(r"^(?:sku|item code|product code|code|item no\.?|item number|article(?: no\.?| number)?|part(?: no\.?| number)?|ref)$", re.I),
+    "item": re.compile(r"^(?:items?|products?|product name|item name|description|goods|name)$", re.I),
+    "qty": re.compile(r"^(?:qty\.?|quantity|quantities|amount|count|order(?:ed)? qty|qty ordered|how many|no\.? of units|#)$", re.I),
+    "unit": re.compile(r"^(?:units?|uom|unit of measure|measure|pack(?:aging)?|size)$", re.I),
+}
 _HEADER = re.compile(r"^(?:from|to|cc|date|sent|subject|attn|attention)\s*:", re.I)
 _REFERENCE = re.compile(r"^(?:(?:our|your|customer|my)\s+)?(?:po|p\.o\.?|purchase order|order (?:no|number|ref)|reference|ref)\b\.?\s*(?:no\.?|number|ref|#|:)*\s*(?P<ref>#?[A-Za-z0-9][\w\-/]*\d[\w\-/]*)$", re.I)
 _QUOTE_START = re.compile(r"^(?:on .{4,120} wrote:?|-{2,}\s*(?:original|forwarded) message\s*-*|begin forwarded message:?|_{10,})$", re.I)
@@ -104,6 +144,7 @@ class RequestedLine:
     quantity: float
     unit: str | None
     item_text: str
+    whole: str | None = None  # Every word after the quantity. "2 roll cakes" could be a product, not a unit.
 
 
 @dataclass
@@ -115,6 +156,8 @@ class Reading:
     questions: list[str] = field(default_factory=list)  # A person has to settle these first.
     unread: list[str] = field(default_factory=list)     # The text behind the questions, as the customer wrote it.
     ignored: list[str] = field(default_factory=list)    # Courtesies, signatures and quoted mail, kept for the record.
+    closed: list[int] = field(default_factory=list)     # Weekdays the customer says nobody can take a delivery.
+    mentions_attachment: bool = False
 
     def ask(self, text: str, why: str | None = None) -> None:
         if text not in self.unread:
@@ -144,6 +187,66 @@ def _without_quote(lines: list[str]) -> tuple[list[str], list[str]]:
         if _QUOTE_START.match(line) and any(item.strip() for item in lines[:index]):
             return lines[:index], [item for item in lines[index:] if item]
     return [item for item in lines if not item.startswith(">")], [item for item in lines if item.startswith(">")]
+
+
+@dataclass
+class _Row:
+    raw: str
+    cells: dict[str, str]
+    extra: list[str]
+
+
+def _columns(line: str, pattern: str) -> list[str] | None:
+    """The meaning of each column, when a line is the heading of an order table."""
+    cells = [cell.strip(" *_") for cell in re.split(pattern, line.strip().strip("|"))]
+    names = [next((name for name, words in _COLUMNS.items() if words.match(cell)), "") for cell in cells]
+    known = [name for name in names if name]
+    return names if len(cells) > 1 and "qty" in known and {"item", "code"} & set(known) and len(known) == len(set(known)) else None
+
+
+_TOTAL = re.compile(r"^(?:grand |sub ?|order )?total\b", re.I)
+_SEPARATORS = (r"\s*\|\s*", r"\t+", r"\s{2,}", r"\s*,\s*", r"\s*;\s*", r"\s+")
+
+
+def _tables(lines: list[str]) -> list[str | _Row]:
+    """Turns rows under a heading like "Item | Qty" into lines. Without a heading, nothing is assumed about columns."""
+    result: list[str | _Row] = []
+    names: list[str] | None = None
+    pattern = ""
+    for line in lines:
+        if not line.strip():
+            result.append(line)
+            continue
+        found = next(((heading, sep) for sep in _SEPARATORS if (heading := _columns(line, sep)) is not None), None)
+        if found is not None and (names is None or found[0] != names):
+            names, pattern = found
+            result.append(_Row(line, {}, []))
+            continue
+        if names is not None:
+            if re.fullmatch(r"[\s|:+=-]+", line) or (_TOTAL.match(line.strip(" |")) and not re.search(r"[$€£₹¥]", line)):
+                result.append(_Row(line, {}, []))
+                continue
+            limit = 0
+            if pattern == r"\s+":  # Only spaces: the item is whatever the other columns leave.
+                words = line.split()
+                spare = len(words) - len(names)
+                at = next(index for index, name in enumerate(names) if name in ("item", "code"))
+                cells = words[:at] + [" ".join(words[at:at + spare + 1])] + words[at + spare + 1:] if spare >= 0 else []
+            else:
+                cells = [cell.strip() for cell in re.split(pattern, line.strip().removeprefix("|").removesuffix("|").strip() if "|" in pattern else line.strip(), maxsplit=limit)]
+            if 1 < len(cells) <= len(names):
+                row = _Row(re.sub(r"\s+", " ", line).strip(), {}, [])
+                for name, cell in zip(names, cells, strict=False):
+                    if name:
+                        row.cells[name] = cell
+                    elif cell:
+                        row.extra.append(cell)
+                if re.match(rf"^{_QTY}\b", row.cells.get("qty", ""), re.I) or not row.cells.get("qty"):
+                    result.append(row)
+                    continue
+            names = None  # The table is over.
+        result.append(line)
+    return result
 
 
 def _resolve_date(match: re.Match[str], sent: date) -> tuple[date | None, str | None]:
@@ -192,7 +295,7 @@ def _is_signature(text: str) -> bool:
 
 
 def read_order(text: str, *, subject: str = "", sent_at: datetime | None = None, today: date | None = None,
-               names: Iterable[str] = ()) -> Reading:
+               names: Iterable[str] = (), units: Iterable[str] = ()) -> Reading:
     """Reads one message. `sent_at` is in the business's time zone, so "tomorrow" is the customer's tomorrow."""
     from gluons.core import utcnow
 
@@ -200,17 +303,53 @@ def read_order(text: str, *, subject: str = "", sent_at: datetime | None = None,
     sent = sent_at.date() if sent_at is not None else today or utcnow().date()
     known = {word for name in names for word in re.findall(r"[^\W\d_]+", name.casefold()) if len(word) > 1}
     dates: dict[date, str] = {}
-    raw_lines = [re.sub(r"\s+", " ", line.replace("’", "'")).strip() for line in re.split(r"\r\n|\r|\n", text)]
-    lines, quoted = _without_quote(raw_lines)
-    reading.ignored += quoted
+    unit_names, as_line, as_item_first = _grammar(tuple(sorted({unit.strip().lower() for unit in units if unit.strip()})))
+    lines: list[str | _Row] = []
+    # Each attachment is read by itself, so quoted mail in the message never hides the order that came with it.
+    part: list[str] = []
+    for line in [*re.split(r"\r\n|\r|\n", text), None]:
+        if line is not None and not ATTACHMENT_MARK.match(line.strip()):
+            part.append(line.replace("’", "'"))
+            continue
+        kept, quoted = _without_quote([re.sub(r"[ \xa0]+$", "", item) for item in part])
+        reading.ignored += [re.sub(r"\s+", " ", item).strip() for item in quoted]
+        lines += [item if isinstance(item, _Row) else re.sub(r"\s+", " ", item).strip() for item in _tables(kept)]
+        part = []
+        if line is not None:
+            reading.ignored.append(line.strip())
+            lines.append(ATTACHMENT_MARK)  # type: ignore[arg-type]
 
     def take_line(clause: str, match: re.Match[str]) -> None:
         quantity = match.group("qty").lower()
-        reading.lines.append(RequestedLine(clause, float(NUMBER_WORDS.get(quantity, quantity)),
-                                           UNIT_ALIASES.get((match.group("unit") or "").lower()), match.group("item").strip()))
+        said = (match.group("unit") or "").lower()
+        whole = f"{match.group('unit')} {match.group('item')}".strip() if said and said not in UNIT_ALIASES else None
+        reading.lines.append(RequestedLine(clause, float(NUMBER_WORDS.get(quantity, quantity)), unit_names.get(said), match.group("item").strip(), whole))
+
+    def take_row(row: _Row) -> None:
+        item = row.cells.get("code") or row.cells.get("item") or ""
+        quantity = row.cells.get("qty", "")
+        if not row.cells:
+            reading.ignored.append(row.raw)
+            return
+        if row.extra:
+            # A price or a remark in its own column could change what is wanted.
+            reading.ask(row.raw, _topic(" ".join(row.extra)) or "has a column that Gluons doesn't use")
+        exact = re.fullmatch(rf"{_QTY}(?:\s*(?:{'|'.join(map(re.escape, unit_names))}))?", quantity, re.I)
+        match = as_line.match(re.sub(r"\s+", " ", f"{quantity} {row.cells.get('unit', '')} {item}")) if item and exact else None
+        if match is None:
+            reading.ask(row.raw, None if row.raw in reading.unread else _topic(quantity) or None)
+            return
+        take_line(row.raw, match)
 
     signature = False
+    farewells: list[tuple[int, str]] = []
     for line in lines:
+        if line is ATTACHMENT_MARK:
+            signature = False
+            continue
+        if isinstance(line, _Row):
+            take_row(line)
+            continue
         if not line:
             continue
         if line in {"--", "__", "- -", "***"}:
@@ -229,6 +368,19 @@ def read_order(text: str, *, subject: str = "", sent_at: datetime | None = None,
         for clause in _clauses(body):
             rest = clause.strip(" :-")
             if not rest:
+                continue
+            if _COURTESY.match(rest) and _WITH_DAY.search(rest) and not _ASKING.search(rest):
+                reading.ignored.append(rest)  # "Have a good Friday" names a day and asks for nothing.
+                continue
+            reading.mentions_attachment = reading.mentions_attachment or _MENTIONS_ATTACHMENT.search(rest) is not None
+            closed = _CLOSED.search(rest)
+            if closed and _topic(rest[:closed.start()]) is None:
+                reading.closed += [_WEEKDAYS[day.lower()] for day in re.findall(rf"\b({_DAY})s?\b", closed.group("days"), re.I)]
+                reading.notes.append(f"The customer says: '{rest}'.")
+                continue
+            see_you = _SEE_YOU.match(rest)
+            if see_you:
+                farewells.append((_WEEKDAYS[see_you.group("day").lower()], clause))
                 continue
             reference = _REFERENCE.match(rest)
             if reference:
@@ -281,7 +433,7 @@ def read_order(text: str, *, subject: str = "", sent_at: datetime | None = None,
                 amended = amended or lead.group(0).strip().lower() == "add"
                 core = core[lead.end():]
             core = _TRAIL.sub("", core).strip(" :-")
-            match = _LINE.match(core) or (None if _NOT_ITEMS.match(core) else _ITEM_FIRST.match(core))
+            match = as_line.match(core) or (None if _NOT_ITEMS.match(core) else as_item_first.match(core))
             if match:
                 if signature and not match.group("unit") and (_CONTACT.search(core) or float(NUMBER_WORDS.get(match.group("qty").lower(), 0) or match.group("qty")) > 9999):
                     reading.ignored.append(rest)
@@ -307,6 +459,12 @@ def read_order(text: str, *, subject: str = "", sent_at: datetime | None = None,
             concern = "mentions a delivery day only in the subject"
         if concern:
             reading.ask(f"Subject: {subject}", concern)
+    for weekday, clause in farewells:
+        # "See you Friday" is only a farewell once the delivery day is known. Alone, it may be the delivery day.
+        if any(day.weekday() == weekday for day in dates):
+            reading.ignored.append(clause)
+        else:
+            reading.ask(clause, "mentions a delivery day that isn't clear")
     if len(dates) > 1:
         reading.ask(" / ".join(dates.values()), "asks for more than one delivery day")
     elif dates:

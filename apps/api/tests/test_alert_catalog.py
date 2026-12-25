@@ -20,6 +20,7 @@ from test_security_hardening import deliver_backlog, mail_for, owner_email
 
 SOURCE = Path(gluons.__file__).parent
 # Calls whose alert kind is an argument of a helper: function name, then where the kind sits and what goes in front of it.
+# `notify_once` takes its kind by keyword, like `notify`.
 HELPERS = {"_open_incident": (2, ""), "_notify_once": (2, "connection_"), "_warn_once": (2, "")}
 # Kinds that pass through a variable. Each helper above, or a constant, supplies them.
 PASSED_ON = {"kind", "events.TRIAL_SAFETY_ALERT", "GROUPED", "f'connection_{notice}'", "post['kind']"}
@@ -40,7 +41,7 @@ def raised() -> set[str]:
                 kinds |= {prefix + value for value in constants(call.args[position])}
             elif name == "_open" and kind is not None and path.name == "reports.py":
                 kinds |= {ANOMALY_PREFIX + value for value in constants(kind)}
-            elif name == "notify" and kind is not None and path.name != "demo.py":
+            elif name in ("notify", "notify_once") and kind is not None and path.name != "demo.py":
                 found = constants(kind)
                 assert ast.unparse(kind) in PASSED_ON or found, f"{path.name}:{call.lineno} raises an alert this test can't follow"
                 if ast.unparse(kind) not in PASSED_ON:
