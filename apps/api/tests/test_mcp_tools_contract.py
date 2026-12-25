@@ -1282,6 +1282,15 @@ def test_mutating_tools_replay_idempotently(mcp_url, world):
 
 
 
+def test_every_tool_says_whether_it_can_reach_outside_gluons(mcp_url, world):
+    listed, _ = session(mcp_url, world)
+    hints = {tool.name: tool.annotations.open_world_hint for tool in listed.tools}
+    assert None not in hints.values(), [name for name, hint in hints.items() if hint is None]
+    assert {name for name, hint in hints.items() if hint} == {
+        "activate_automation", "resume_task", "approve_action", "check_unresolved_action", "connection_disconnect",
+        "start_business_launch_plan", "resume_business_launch_plan"}
+
+
 def test_plan_tools_render_the_gluons_card_in_mcp_app_hosts(mcp_url, world):
     listed, _ = session(mcp_url, world)
     tools = {tool.name: tool for tool in listed.tools}

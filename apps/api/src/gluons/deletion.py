@@ -43,7 +43,7 @@ RETAINED_TABLES = {
     "approval_decisions": "Signed human decisions on consequential actions.",
     "run_events": "Ordered history of each run.",
     "usage_events": "Usage ledger behind charges.",
-    "action_receipts": "Evidence of external side effects that already happened.",
+    "action_receipts": "Evidence of external side effects that already happened. Customer and order details are erased with the business.",
 }
 TERMINAL_AUTOMATIONS = ("cancelled", "cancel_requested", "completed")
 
@@ -171,6 +171,8 @@ PURGED = ("channel_messages", "channel_threads", "calls", "orders", "customers",
 SCRUBBED = {"runs": ("input", "state", "outcome", "error"),
             "approvals": ("summary", "records_before", "records_after_preview", "source_evidence", "resolution"),
             "automations": ("config", "trigger", "model_policy"),
+            # What was written stays provable by its hash, its amount and the provider's record number.
+            "action_receipts": ("receipt", "expected", "readback", "warnings"),
             "plans": ("goal", "business_context", "graph", "required_connections", "side_effects", "cost_estimate"),
             "organizations": ("business_facts", "business_passport", "passport_consents", "setup_sessions", "alert_rules")}
 # Workers may carry rows for any tenant; the app role cannot delete from them.
