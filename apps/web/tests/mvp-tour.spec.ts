@@ -79,5 +79,5 @@ test("a first-time seller builds a t-shirt store from chat and runs it from thre
   await expect(page.getByLabel("Connections")).toContainText("Printful");
   await shot(page, "09-you");
   await page.getByRole("button", { name: /Advanced settings/ }).click();
-  await expect(page.getByRole("link", { name: "Insights" })).toBeVisible();
+  await expect(page.locator(".g-advanced-list").getByRole("link", { name: "Insights" })).toBeVisible();
 });
