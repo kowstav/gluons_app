@@ -238,6 +238,11 @@ def _resolve_approval(
         if answered:
             session.flush()
             found = None
+    if found is not None and found.status == "approved" and found.consumed_at is None and not approvals.still_stands(session, found):
+        found.status = "expired"
+        found.version += 1
+        session.flush()
+        found = None
     if found is not None and found.status in ("denied", "expired", "cancelled"):
         outcome = deny(f"APPROVAL_{found.status.upper()}")
         _log_authorization(session, request, outcome, payload_hash, amount, found.id)
