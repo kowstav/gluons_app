@@ -1,4 +1,4 @@
-"""Worker handler for verified provider webhooks. Imported by the worker at startup."""
+"""Worker handlers for verified provider webhooks and for carriers that send none. Imported by the worker at startup."""
 from __future__ import annotations
 
 from gluons import provider_webhooks
@@ -14,6 +14,11 @@ def _process(job: Job, worker_id: str) -> None:
     provider_webhooks.process(job.tenant_id, job.payload["event_id"])
     _follow_parcel(job.tenant_id, job.payload["event_id"])
     _follow_payment(job.tenant_id, job.payload["event_id"])
+
+
+@worker.handler(shipping.POLL_JOB)
+def _poll_parcel(job: Job, worker_id: str) -> None:
+    shipping.poll(job.tenant_id, job.payload["awb_receipt_id"], job.payload["number"])
 
 
 def _follow_parcel(tenant_id: str, event_id: str) -> None:

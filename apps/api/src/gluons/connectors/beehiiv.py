@@ -27,6 +27,7 @@ import re
 import time
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -40,6 +41,7 @@ from gluons.actions import (
     register_action,
     register_connector,
 )
+from gluons.contact_rules import assert_audience_clear
 from gluons.net import GuardedClient
 from gluons.providers import simulator
 from gluons.providers.http import ProviderAPI
@@ -167,6 +169,12 @@ def _schedule(payload: PublishPost) -> int | None:
     return int(moment.timestamp())
 
 
+def _subscribed(ctx: ConnectorContext, publication_id: str, email: str) -> bool:
+    """beehiiv does not list its subscription states, so only a missing or inactive one counts as gone."""
+    found = _call(ctx, "GET", f"/publications/{publication_id}/subscriptions/by_email/{quote(email, safe='')}", allow_404=True)
+    return found is not None and (found.get("data") or {}).get("status") != "inactive"
+
+
 class PublishPostConnector(_BeehiivConnector):
     def _check(self, ctx: ConnectorContext, payload: PublishPost) -> dict[str, Any]:
         found = _post(ctx, payload.publication_id, payload.post_id)
@@ -192,6 +200,7 @@ class PublishPostConnector(_BeehiivConnector):
         check = self._check(ctx, payload)
         if check["problems"]:
             raise ProviderError("permanent", "beehiiv publish refused before sending: " + ", ".join(check["problems"]) + ".")
+        assert_audience_clear(ctx.tenant_id, lambda email: _subscribed(ctx, payload.publication_id, email))
         body: dict[str, Any] = {"status": "confirmed"}
         if payload.scheduled_at is not None:
             body["scheduled_at"] = datetime.fromtimestamp(_schedule(payload) or 0, UTC).isoformat().replace("+00:00", "Z")
@@ -235,7 +244,7 @@ register_connector(PROVIDER, DRAFT, DraftPostConnector())
 register_action(ActionSpec(
     name=PUBLISH, permission="publish", risk_tier="R3", capability="email_marketing", input_model=PublishPost,
     description="Publish one reviewed beehiiv draft to its web and email audiences, now or at a set time",
-    required_scopes={PROVIDER: ("posts:read", "posts:write")}, irreversible=True,
+    required_scopes={PROVIDER: ("posts:read", "posts:write", "subscriptions:read")}, irreversible=True,
     resources=lambda payload: {"publication": payload.publication_id, "post": payload.post_id}))
 register_connector(PROVIDER, PUBLISH, PublishPostConnector())
 
@@ -264,6 +273,10 @@ class BeehiivSimulator:
     provider = PROVIDER
 
     def handle(self, request: httpx.Request, state: simulator.SimState) -> httpx.Response:
+        listed = re.fullmatch(r"/v2/publications/([^/]+)/subscriptions/by_email/(.+)", request.url.path)
+        if listed and request.method == "GET":
+            row = state.objects.get(f"subscription:{listed.group(1)}:{listed.group(2).lower()}")
+            return simulator.json_response(200, {"data": row}) if row else _error(404, "Not found.", "simulator_subscription_not_found")
         match = re.fullmatch(r"/v2/publications/([^/]+)/posts(?:/([^/]+))?", request.url.path)
         if not match:
             return _error(404, "Not found.", "simulator_unknown_path")
@@ -347,6 +360,11 @@ def seed_publication(tenant_id: str, *, plan: str = "pro", subscribers: int = 12
         sim.objects[f"publication:{publication_id}"] = {"id": publication_id, "plan": plan, "subscribers": subscribers,
                                                         "slow": slow}
         return publication_id
+
+
+def seed_subscriber(tenant_id: str, publication_id: str, email: str, status: str = "active") -> None:
+    """Add one reader to a simulated publication. Tests and demos only."""
+    simulator.state(PROVIDER, tenant_id).objects[f"subscription:{publication_id}:{email.lower()}"] = {"email": email.lower(), "status": status}
 
 
 def finish_building(tenant_id: str) -> int:

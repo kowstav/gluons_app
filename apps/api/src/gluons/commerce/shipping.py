@@ -7,22 +7,26 @@ receipt per parcel.
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
 
-from gluons import gateway
+from gluons import events, gateway, queue
+from gluons.actions import ProviderError
 from gluons.authz import Principal
-from gluons.connectors import shipping, shippo
-from gluons.core import GluonsError, not_found
+from gluons.connectors import shipping, shippo, shiprocket
+from gluons.core import GluonsError, not_found, utcnow
 from gluons.db.models import ActionReceipt, Automation, Connection
 from gluons.db.session import tenant_tx
 
 SKILL = "outbound_shipping_management"
 TITLES = {shippo.SHIPMENT: "Get carrier rates", shippo.LABEL: "Approve this shipping label",
-          shippo.LABEL_REFUND: "Approve giving this label back"}
+          shippo.LABEL_REFUND: "Approve giving this label back", shiprocket.AWB: "Approve this courier"}
 ACTING_MODES = ("supervised", "live")
 MAX_PARCELS = 100
+CARRIER_PROVIDERS = (shippo.PROVIDER, shiprocket.PROVIDER)
+POLL_JOB, POLL_EVERY, MAX_POLLS = "shipping.shiprocket_poll", timedelta(hours=6), 120
 
 
 def execute(principal: Principal, *, action: str, automation_id: str, connection_id: str, payload: dict[str, Any],
@@ -31,10 +35,13 @@ def execute(principal: Principal, *, action: str, automation_id: str, connection
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         automation = session.get(Automation, automation_id)
         connection = session.get(Connection, connection_id)
-        if automation is None or connection is None or connection.provider != shippo.PROVIDER:
-            raise not_found("Automation or Shippo connection")
+        if automation is None or connection is None or connection.provider not in CARRIER_PROVIDERS:
+            raise not_found("Automation or shipping connection")
         mode = automation.mode
-    return _run(principal.tenant_id, principal.actor_id, action, automation_id, connection_id, mode, payload, idempotency_key)
+    result = _run(principal.tenant_id, principal.actor_id, action, automation_id, connection_id, mode, payload, idempotency_key)
+    if action == shiprocket.AWB and result.verified and result.receipt_id and not result.duplicate:
+        _poll_later(principal.tenant_id, result.receipt_id, 1)
+    return result
 
 
 def _run(tenant_id: str, actor: str, action: str, automation_id: str | None, connection_id: str | None, mode: str,
@@ -166,3 +173,47 @@ def on_tracking_event(tenant_id: str, connection_id: str, summary: dict[str, Any
 
 class CarrierNotReady(RuntimeError):
     """The worker's normal backoff applies."""
+
+
+# --- Shiprocket --------------------------------------------------------------------------------------
+# Shiprocket documents no webhook Gluons could verify, so its parcels are looked up a limited number of times.
+
+def _poll_later(tenant_id: str, awb_receipt_id: str, number: int) -> None:
+    with tenant_tx(tenant_id) as session:
+        queue.enqueue(session, POLL_JOB, {"awb_receipt_id": awb_receipt_id, "number": number}, tenant_id=tenant_id,
+                      run_at=utcnow() + POLL_EVERY, dedupe_key=f"{POLL_JOB}:{awb_receipt_id}:{number}")
+
+
+def poll(tenant_id: str, awb_receipt_id: str, number: int) -> str:
+    """One look. Ends at delivery, at a problem, when the account is gone, or after 30 days."""
+    with tenant_tx(tenant_id) as session:
+        awb = session.get(ActionReceipt, awb_receipt_id)
+        if awb is None:
+            return "stopped"
+        mode, automation_id, connection_id = _mode(session, awb), awb.automation_id, awb.connection_id
+    try:
+        ctx = shipping.connection_context(tenant_id, connection_id, provider=shiprocket.PROVIDER, account="Shiprocket account")
+        _, state, _ = shiprocket.read_parcel(ctx, awb_receipt_id)
+    except ProviderError as exc:
+        if exc.kind in ("auth", "permanent"):
+            _stopped(tenant_id, awb_receipt_id, "Gluons can no longer read this parcel at Shiprocket. Check the connection, or follow it there.")
+            return "stopped"
+        state = None
+    if state is not None:
+        _run(tenant_id, "carrier_poll", shiprocket.TRACK, automation_id, connection_id, mode, {"awb_receipt_id": awb_receipt_id, "state": state},
+             f"track:{awb_receipt_id}:{state}")
+    if state == "problem":
+        _stopped(tenant_id, awb_receipt_id, "The courier reports this parcel as returned, lost or undelivered. Follow it at Shiprocket.")
+    if state in ("delivered", "problem"):
+        return state
+    if number >= MAX_POLLS:
+        _stopped(tenant_id, awb_receipt_id, "The courier showed no delivery for 30 days, so Gluons stopped looking.")
+        return "stopped"
+    _poll_later(tenant_id, awb_receipt_id, number + 1)
+    return state or "unknown"
+
+
+def _stopped(tenant_id: str, awb_receipt_id: str, body: str) -> None:
+    with tenant_tx(tenant_id) as session:
+        events.notify(session, tenant_id, kind="parcel_needs_you", severity="action", link="/connections", title="A parcel needs a look", body=body,
+                      resource_type="action_receipt", resource_id=awb_receipt_id)

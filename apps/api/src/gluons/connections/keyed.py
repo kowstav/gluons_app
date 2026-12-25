@@ -374,7 +374,8 @@ def _printful(values: dict[str, str], ctx: ConnectorContext) -> Identity:
         raise _unverified("Printful did not return any store for this token.")
     chosen = values.get("store_id")
     if chosen is None and len(stores) > 1:
-        raise validation_failed("This token reaches several Printful stores. Enter the store id to connect.", field="store_id")
+        choices = ", ".join(f"{s['id']} ({_short(s.get('name')) or 'unnamed'})" for s in stores[:20])
+        raise validation_failed(f"This token reaches several Printful stores. Enter the id of the one to connect: {choices}.", field="store_id")
     store = next((s for s in stores if chosen is None or str(s["id"]) == chosen), None)
     if store is None:
         raise validation_failed("This token cannot reach that Printful store.", field="store_id")

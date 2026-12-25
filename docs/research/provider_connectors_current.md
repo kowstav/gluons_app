@@ -231,3 +231,14 @@ Each row is the read-only request ADR-058 makes before a key is stored, and what
   - The 200 reply is an array of the same disposition objects. 403 means a line item does not belong to the shop; 422 has `message` and `errors`.
   - The page does not say that this `line_item_id` is the return details' `line_item_id`, though both describe the Loop line item. It does not say what a second assessment of the same item does, or whether `back_to_stock` restocks the store.
 - Idempotency is not stated for `process`, `close` or `assess`.
+
+## Payment states, opt-outs and tracking (checked 2026-12-25)
+
+| Provider | What Gluons reads | Source |
+|---|---|---|
+| Stripe | Disputes by `payment_intent`, with ten documented states. A balance transaction is `pending` or `available`, which describes the Stripe balance and not a bank payout. | [Disputes](https://docs.stripe.com/api/disputes/object), [balance transactions](https://docs.stripe.com/api/balance_transactions/object) |
+| Paddle | Adjustments with `action` refund, chargeback, chargeback_warning and their reversals, and `status` pending_approval, approved, rejected or reversed | [List adjustments](https://developer.paddle.com/api-reference/adjustments/list-adjustments/) |
+| Razorpay | Disputes in `open`, `under_review`, `won`, `lost` or `closed`. The list cannot be filtered by payment. | [Fetch all disputes](https://razorpay.com/docs/api/disputes/fetch-all) |
+| beehiiv | A subscription by email, with scope `subscriptions:read`. Its possible states are not listed, so only a missing or `inactive` one counts as gone. | [Get subscription by email](https://developers.beehiiv.com/api-reference/subscriptions/get-by-email) |
+| Ghost | Members in pages. No filter by email is documented. | [Members](https://docs.ghost.org/admin-api/members/overview) |
+| Shiprocket | `GET /courier/track/awb/{awb}` is documented, its reply is not. **UNCONFIRMED** reply shape: `tracking_data.shipment_track[].current_status`. | [API helpsheet](https://support.shiprocket.in/support/solutions/articles/43000337456) |

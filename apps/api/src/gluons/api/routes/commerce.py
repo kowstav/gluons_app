@@ -9,7 +9,7 @@ from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import IdempotencyKey, PrincipalDep, current_principal, current_session, idempotent
-from gluons.commerce import digital, golive, install, service
+from gluons.commerce import digital, golive, install, purchasing, service
 from gluons.config import get_settings
 from gluons.connectors.shopify import ProductDraft, PublishProduct, RecordFulfillment
 from gluons.core import GluonsError, validation_failed
@@ -218,6 +218,27 @@ def add_supplier(body: SupplierRequest, principal: PrincipalDep, key: Idempotenc
 @router.post("/suppliers/{supplier_id}/inquiries")
 def inquiry(supplier_id: str, body: InquiryRequest, principal: PrincipalDep, key: IdempotencyKey) -> dict:
     return asdict(service.supplier_inquiry(principal, supplier_id=supplier_id, idempotency_key=key, **body.model_dump()))
+
+
+@router.post("/purchases", status_code=201)
+def draft_purchase(body: purchasing.Purchase, principal: PrincipalDep, key: IdempotencyKey) -> dict:
+    """Ask the owner to approve one exact purchase. Nothing is sent to the supplier and nothing is paid."""
+    return idempotent(principal, key, {"operation": "purchase.draft", **body.model_dump()}, lambda: purchasing.draft(principal, body))
+
+
+@router.get("/purchases/{purchase_id}")
+def purchase(purchase_id: str, principal: PrincipalDep) -> dict:
+    return purchasing.match(principal, purchase_id)
+
+
+@router.post("/purchases/{purchase_id}/deliveries")
+def purchase_delivery(purchase_id: str, body: purchasing.Delivery, principal: PrincipalDep) -> dict:
+    return purchasing.record(principal, purchase_id, "delivery", body)
+
+
+@router.post("/purchases/{purchase_id}/invoices")
+def purchase_invoice(purchase_id: str, body: purchasing.Invoice, principal: PrincipalDep) -> dict:
+    return purchasing.record(principal, purchase_id, "invoice", body)
 
 
 @router.get("/catalog/targets/{connection_id}")

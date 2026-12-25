@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gluons.api.deps import IdempotencyKey, PrincipalDep
 from gluons.commerce import shipping
-from gluons.connectors import shippo
+from gluons.connectors import shippo, shiprocket
 
 router = APIRouter(prefix="/v1/shipping", tags=["shipping"])
 
@@ -30,6 +30,12 @@ class LabelRequest(_Request):
     label: shippo.LabelPurchase
 
 
+class CourierRequest(_Request):
+    automation_id: str = Field(min_length=3, max_length=40)
+    connection_id: str = Field(min_length=3, max_length=40)
+    courier: shiprocket.AssignCourier
+
+
 class ParcelRequest(_Request):
     label_receipt_id: str = Field(min_length=5, max_length=40)
 
@@ -48,6 +54,13 @@ def rates(body: RatesRequest, principal: PrincipalDep, key: IdempotencyKey) -> d
 def buy_label(body: LabelRequest, principal: PrincipalDep, key: IdempotencyKey) -> dict[str, Any]:
     return asdict(shipping.execute(principal, action=shippo.LABEL, automation_id=body.automation_id, connection_id=body.connection_id,
                                    payload=body.label.model_dump(), idempotency_key=key))
+
+
+@router.post("/couriers")
+def assign_courier(body: CourierRequest, principal: PrincipalDep, key: IdempotencyKey) -> dict[str, Any]:
+    """Shiprocket, for deliveries in India. Gluons then looks at the parcel every six hours, for up to 30 days."""
+    return asdict(shipping.execute(principal, action=shiprocket.AWB, automation_id=body.automation_id, connection_id=body.connection_id,
+                                   payload=body.courier.model_dump(mode="json"), idempotency_key=key))
 
 
 @router.post("/labels/refunds")
