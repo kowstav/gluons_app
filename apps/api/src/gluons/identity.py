@@ -490,6 +490,15 @@ def invite_member(principal: Principal, email: str, role: str) -> dict[str, Any]
     raw = new_secret_token()
     settings = get_settings()
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        member = session.scalar(
+            select(Membership.id)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.tenant_id == principal.tenant_id, Membership.removed_at.is_(None), User.email == address)
+        )
+        if member is not None:
+            raise conflict("That person is already on your team. Change their role in the team list instead.")
+        # The newest invitation replaces earlier ones, so a mistaken role cannot still be accepted.
+        _cancel_invitations(session, principal, "replaced", Invitation.email == address)
         invitation = Invitation(
             id=new_id("inv"),
             tenant_id=principal.tenant_id,
@@ -535,6 +544,37 @@ def list_invitations(principal: Principal) -> list[dict[str, Any]]:
              "created_at": r.created_at.isoformat(), "expires_at": r.expires_at.isoformat()}
             for r in rows
         ]
+
+
+def _cancel_invitations(session: Session, principal: Principal, reason: str, *conditions: Any,
+                        roles: frozenset[Role] | None = None) -> None:
+    """Cancel pending invitations that match, leaving any the caller has no authority over."""
+    rows = session.scalars(select(Invitation).where(
+        Invitation.tenant_id == principal.tenant_id, Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None),
+        *conditions).with_for_update()).all()
+    for row in rows:
+        invited_role = Role(row.role)
+        if (roles is not None and invited_role not in roles) or (
+                principal.role != Role.OWNER and invited_role in OWNER_GRANTED_ROLES):
+            continue
+        row.revoked_at = utcnow()
+        audit.record(
+            session,
+            tenant_id=principal.tenant_id,
+            category="membership",
+            event_type="member.invitation_revoked",
+            actor=principal,
+            resource_type="invitation",
+            resource_id=row.id,
+            data={"role": row.role, "reason": reason},
+        )
+
+
+def _grantable_roles(role: Role) -> frozenset[Role]:
+    """The roles a member with this role may hand out."""
+    if role == Role.OWNER:
+        return frozenset(Role)
+    return frozenset(Role) - OWNER_GRANTED_ROLES if role == Role.ADMIN else frozenset()
 
 
 def revoke_invitation(principal: Principal, invitation_id: str) -> None:
@@ -686,6 +726,9 @@ def update_member(principal: Principal, member_id: str, *, role: Any = _UNSET, a
         if new_role is not None and member.role != new_role.value:
             before = member.role
             member.role = new_role.value
+            # Invitations they sent do not outlive the authority that sent them.
+            _cancel_invitations(session, principal, "inviter_lost_authority", Invitation.invited_by == member.user_id,
+                                roles=frozenset(Role) - _grantable_roles(new_role))
             audit.record(
                 session,
                 tenant_id=principal.tenant_id,
@@ -729,6 +772,7 @@ def remove_member(principal: Principal, member_id: str) -> None:
         if member.role == Role.OWNER.value and _active_owners(session, principal.tenant_id) <= 1:
             raise conflict("A business needs at least one owner.")
         member.removed_at = utcnow()
+        _cancel_invitations(session, principal, "inviter_removed", Invitation.invited_by == member.user_id)
         audit.record(
             session,
             tenant_id=principal.tenant_id,

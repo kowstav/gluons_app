@@ -1,5 +1,16 @@
 # Architecture decisions
 
+## ADR-071 Invitations follow the authority and the role that sent them
+
+A pending invitation used to stay valid for seven days whatever happened next. An owner who invited someone as an admin by mistake and invited them again as a viewer left both links working, and an administrator removed from a business could still bring people in through links sent earlier.
+
+- The newest invitation to an address replaces earlier pending ones in the same business. An administrator's invitation never cancels one that only an owner may send.
+- Removing a member cancels the invitations they sent. Changing their role cancels the ones the new role could not send.
+- Someone already on the team is not invited again. Their role is changed in the team list.
+- The invitation page opens before the business chooser, so a person with no business of their own can accept, and it names the address they are signed in with.
+
+Only the owner sees the control for a member's approval limit. It shows the risk tiers as plain words and saves on the next decision, because authority is read again on every request (ADR-043).
+
 ## ADR-060 Loop Returns cash refunds have their own approval; dispositions are read back
 
 Loop's docs do not say whether processing a return refunds the original payment, and Loop has no refund-only call. So Gluons cannot let the process approval decide whether money goes back to a customer.

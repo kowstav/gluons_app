@@ -283,7 +283,9 @@ def test_an_old_invitation_cannot_demote_an_active_member_or_leave_no_owner(worl
     from test_core_identity import last_mail, token_in
 
     successor_id, successor_email = make_user()
-    identity.invite_member(world.owner, successor_email, "viewer")
+    # Sent by an admin who stays: removing the sender would cancel the invitation itself.
+    sender = add_member(world.tenant_id, make_user()[0], "admin")
+    identity.invite_member(sender, successor_email, "viewer")
     stale_token = token_in(last_mail(successor_email))
     add_member(world.tenant_id, successor_id, "owner")
     identity.remove_member(identity.principal_for_user(successor_id, world.tenant_id),

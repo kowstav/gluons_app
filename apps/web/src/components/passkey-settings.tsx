@@ -43,7 +43,7 @@ export default function PasskeySettings() {
     }
   }
 
-  return <div>
+  return <div className="passkey-settings">
     {failure && <p className="error-box" role="alert">{failure}</p>}
     {status?.enrolled ? <>
       <p className="small-print" role="status">Passkey enrolled for sign-in and spending approvals.</p>
