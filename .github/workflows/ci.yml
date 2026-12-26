@@ -223,7 +223,7 @@ jobs:
       - name: Start every container
         run: docker compose up --detach
       - name: The web page answers
-        run: curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/login --output /dev/null
+        run: curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/login --output /dev/null
       - name: Order, approval, simulated ERP and readback
         run: docker compose exec -T worker python - < scripts/compose_smoke.py
       - name: Logs
