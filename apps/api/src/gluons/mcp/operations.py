@@ -83,7 +83,7 @@ def missing_connections(principal: Principal, *, skill_id: str | None = None, au
             row = {"capability": requirement.capability, "providers": requirement.providers,
                    "purpose": requirement.purpose, "required_for_live": requirement.required_for_live}
             if usable:
-                ready.append({**row, "connection_id": usable[0].id, "account": usable[0].account_display,
+                ready.append({**row, "connection_id": usable[0].id, "account": usable[0].account_display, "environment": usable[0].environment,
                               "account_confirmed": usable[0].account_confirmed_at is not None})
             else:
                 missing.append(row)

@@ -105,6 +105,12 @@ const RESULT: Record<string, [string, "green" | "amber" | "red" | "neutral"]> = 
   not_applied: ["Did not happen", "neutral"], failed: ["Refused by the provider", "red"], succeeded: ["Not confirmed", "amber"],
 };
 
+/** Where a write goes or went. Nothing when the record never leaves Gluons. */
+export function Place({ environment }: { environment: unknown }) {
+  const label = PLACE[String(environment)];
+  return label ? <Tag tone={environment === "production" ? "green" : "amber"}>{label}</Tag> : null;
+}
+
 /** A receipt says what happened, where, and how Gluons knows. */
 export function Receipt({ value, link }: { value: Row; link?: ReactNode }) {
   const place = PLACE[String(value.environment)] ?? sentence(String(value.environment ?? "Unknown place"));

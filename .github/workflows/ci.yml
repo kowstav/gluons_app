@@ -211,6 +211,22 @@ jobs:
           format: spdx-json
           artifact-name: sbom-${{ matrix.image.name }}.spdx.json
 
+  compose:
+    name: One order through the containers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start every container
+        run: docker compose up --build --detach --wait --wait-timeout 600
+      - name: The web page answers
+        run: curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/login --output /dev/null
+      - name: Order, approval, simulated ERP and readback
+        run: docker compose exec -T worker python - < scripts/compose_smoke.py
+      - name: Logs
+        if: ${{ failure() }}
+        run: docker compose logs --no-color --tail 200
+
   terraform:
     name: Terraform fmt and validate
     runs-on: ubuntu-24.04

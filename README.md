@@ -109,6 +109,9 @@ Browser tests start an isolated API and PostgreSQL. The `iphone` project walks t
 saves screenshots to `apps/web/mvp-screens/`; GitHub keeps them as the `mvp-screens` artifact of each CI run.
 GitHub also builds and scans all three container images on every release.
 
+[What this release supports](docs/SUPPORTED.md), the [owner's guide](docs/OWNER_GUIDE.md), the [support guide](docs/runbooks/SUPPORT_GUIDE.md),
+the [targets and load test](docs/runbooks/TARGETS.md) and the [threat model](docs/security/THREAT_MODEL.md) cover running it.
+
 Read [assistant setup](docs/ASSISTANT_SETUP.md), [account connections](docs/ACCOUNT_CONNECTIONS.md) and
 [external dependencies](docs/EXTERNAL_DEPENDENCIES.md) before enabling real provider actions. Gmail and
 model providers need your own credentials. Never paste credentials into chat.

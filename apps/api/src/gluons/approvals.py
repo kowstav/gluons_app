@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from gluons import audit, events, queue
 from gluons.authz import Principal, Role, risk_at_most
@@ -28,7 +28,7 @@ from gluons.core import (
     utcnow,
     validation_failed,
 )
-from gluons.db.models import Approval, ApprovalDecision, Membership
+from gluons.db.models import Approval, ApprovalDecision, Connection, Membership
 
 ROLE_RANK = {Role.APPROVER: 1, Role.ADMIN: 2, Role.OWNER: 3}
 
@@ -293,6 +293,13 @@ def expire_due(session: Session) -> int:
     return len(rows)
 
 
+def environment(approval: Approval) -> str | None:
+    """Where the write would go: simulator, sandbox or production. None when nothing leaves Gluons."""
+    session = object_session(approval)
+    connection = session.get(Connection, approval.connection_id) if session is not None and approval.connection_id else None
+    return connection.environment if connection else None
+
+
 def serialize(approval: Approval, *, include_decisions: list[ApprovalDecision] | None = None) -> dict[str, Any]:
     data = {
         "id": approval.id,
@@ -305,6 +312,7 @@ def serialize(approval: Approval, *, include_decisions: list[ApprovalDecision] |
         "summary": approval.summary,
         "external_system": approval.external_system,
         "connection_id": approval.connection_id,
+        "environment": environment(approval),
         "records_before": approval.records_before,
         "records_after_preview": approval.records_after_preview,
         "source_evidence": approval.source_evidence,

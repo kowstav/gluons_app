@@ -1,21 +1,28 @@
 """Rules a release depends on: unsafe settings, live only after a passing trial, a replaceable backend, notes, business switching."""
 from __future__ import annotations
 
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from gluons import backends, entry, knowledge
 from gluons.actions import ProviderError, ProviderResult
+from gluons.api.app import create_app
 from gluons.authz import Role
 from gluons.config import DEV_SIGNING_KEY_B64, DEV_VAULT_KEK_B64, Settings, validate_for_environment
 from gluons.core import GluonsError, new_id, utcnow
-from gluons.db.models import KnowledgeDocument, Trial
+from gluons.db.models import Approval, KnowledgeDocument, Trial
 from gluons.db.session import tenant_tx
+from gluons.providers import support_table
 from gluons.runtime import lifecycle
 from helpers import World, add_member, drain, order_event
+from test_api_foundation import signed_in_org
 
 KEY = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI="
 SAFE = {"env": "production", "vault_kek_b64": KEY, "signing_key_b64": KEY, "mail_transport": "smtp", "demo_mode": False, "gmail_proof_enabled": False,
@@ -161,3 +168,57 @@ def test_switching_business_never_carries_a_waiting_approval_along(world, erp, s
     assert unseen.value.status == 404 and erp.orders() == []
     assert entry.begin(world.owner, "what needs my approval")["work"]["waiting_for_approval"] == 1
     assert waiting.expires_at > utcnow()
+
+
+def test_the_supported_page_promises_only_what_the_code_does():
+    page = (Path(__file__).resolve().parents[3] / "docs/SUPPORTED.md").read_text(encoding="utf-8")
+    assert page.split("<!-- supported:start -->\n")[1].split("\n<!-- supported:end -->")[0] == support_table.table()
+    assert support_table.named_only() in page
+
+
+def _places(value, path="", environment=None):
+    """Every record in an answer that says it belongs to a connected account or a write."""
+    if isinstance(value, dict):
+        environment = value.get("environment") or environment
+        if any(value.get(key) for key in ("connection_id", "receipt_id", "provider_record_id")) or {"provider", "status"} <= value.keys():
+            yield path, value, environment
+        for key, inner in value.items():
+            yield from _places(inner, f"{path}.{key}", environment)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _places(inner, f"{path}[]", environment)
+
+
+def test_every_page_says_which_records_are_practice(world, sandbox_erp):
+    """A practice account or record without its label could pass for a real one."""
+    from gluons import approvals
+
+    world.connect_erp(sandbox_erp)
+    automation = world.supervised_automation()["id"]
+    done, waiting = (order_event(world, automation, event)["run_id"] for event in ("mail-1", "mail-2"))
+    drain()
+    with tenant_tx(world.tenant_id, world.user_id) as session:
+        approval = session.scalar(select(Approval.id).where(Approval.run_id == done))
+        approvals.decide(session, world.owner, approval, "approve")
+    drain()
+    with tenant_tx(world.tenant_id) as session:
+        left = session.scalar(select(Approval.id).where(Approval.run_id == waiting))
+    ids = {"automation_id": automation, "run_id": done, "approval_id": left, "connection_id": world.connections["erp"], "skill_id": "multichannel_order_entry"}
+    app = create_app()
+    client = TestClient(app)
+    signed_in_org(client, world)
+    seen, bare = [], set()
+    for path, methods in app.openapi()["paths"].items():
+        names = set(re.findall(r"{(\w+)}", path))
+        if "get" not in methods or not names <= ids.keys() or path.startswith(("/oauth", "/v1/oauth", "/v1/webhooks", "/.well-known")):
+            continue
+        answer = client.get(path.format(**ids), follow_redirects=False)
+        if answer.status_code != 200 or "json" not in answer.headers.get("content-type", ""):
+            continue
+        for where, record, environment in _places(answer.json()):
+            if environment == "simulator":
+                seen.append((path, where))
+            else:
+                bare.add((path, where, tuple(sorted(record))[:12]))
+    assert not bare, "\n".join(map(str, sorted(bare)))
+    assert len(seen) >= 5, seen

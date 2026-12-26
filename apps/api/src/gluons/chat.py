@@ -203,7 +203,7 @@ def _list_approvals(principal: Principal, route: Route) -> dict[str, Any]:
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         rows = [approvals.serialize(a) for a in session.execute(
             select(Approval).where(Approval.status == "pending").order_by(Approval.created_at.desc()).limit(100)).scalars()]
-    summary = "; ".join(f"{a['title']} ({a['risk_tier']})" for a in rows[:10])
+    summary = "; ".join(f"{a['title']} ({a['risk_tier']}{', practice account' if a['environment'] in ('simulator', 'sandbox') else ''})" for a in rows[:10])
     text = f"{len(rows)} waiting: {summary}." if rows else "Nothing is waiting for a decision."
     return _reply(route, "completed", f"{text} Decide them in the Approval Inbox; chat does not approve anything.",
                   data={"approvals": rows})
