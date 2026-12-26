@@ -11,6 +11,7 @@ import os
 import socket
 from dataclasses import replace
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -271,3 +272,25 @@ def test_a_published_week_is_the_scored_one_and_nobody_retyped_it(folder, data, 
     assert result["answer_sheet_sha256"] == story.digest and story.digest in (place / "EXPECTED.md").read_text(encoding="utf-8")
     assert result["label"] == "SIMULATED" and not result["run"]["dirty"]
     assert (place / "RESULTS.md").read_text(encoding="utf-8") == report.markdown(result, story, title=title)
+
+
+def test_cloud_shell_sign_in_asks_gcloud_and_keeps_the_token_ten_minutes(monkeypatch):
+    asked = []
+    answer = SimpleNamespace(returncode=0, stdout="shell-token\n")
+    monkeypatch.setattr(model_plan.subprocess, "run", lambda command, **_: asked.append(command) or answer)
+    undo = model_plan.sign_in_with_gcloud()
+    try:
+        assert [model_plan.providers._google_authorization() for _ in range(3)] == ["Bearer shell-token"] * 3
+        assert asked == [["gcloud", "auth", "print-access-token"]]
+        monkeypatch.setattr(model_plan.time, "monotonic", lambda: 10**9)
+        answer.returncode = 1
+        with pytest.raises(model_plan.GluonsError):
+            model_plan.providers._google_authorization()
+    finally:
+        undo()
+
+
+def test_a_plan_priced_for_one_location_does_not_run_in_another(monkeypatch):
+    monkeypatch.setattr(model_plan, "get_settings", lambda: SimpleNamespace(google_genai_location="global", gcp_region="us-central1"))
+    assert any("another location" in problem for problem in PLAN.model_copy(update={"location": "us-central1"}).problems())
+    assert not any("another location" in problem for problem in PLAN.model_copy(update={"location": "global"}).problems())

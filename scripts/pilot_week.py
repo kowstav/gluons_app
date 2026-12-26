@@ -33,6 +33,7 @@ def main() -> int:
     parser.add_argument("--live-model", action="store_true", help="let a real model provider read the invented emails, at its price")
     parser.add_argument("--plan", type=Path, default=None, help="the model's price, held-out result and spending limit. Alone, a stand-in model reads the mail")
     parser.add_argument("--price", action="store_true", help="only print the most a week with this plan can cost")
+    parser.add_argument("--gcloud-sign-in", action="store_true", help="with --live-model: call Google as the person signed in to gcloud")
     options = parser.parse_args()
     logging.basicConfig(level=logging.CRITICAL)
 
@@ -44,6 +45,8 @@ def main() -> int:
             parser.error("--price needs --plan")
         print(json.dumps(model_plan.most_it_can_cost(scenario.load(options.data or scenario.DATA), plan), indent=1))
         return 0
+    if options.gcloud_sign_in:
+        model_plan.sign_in_with_gcloud()
     if options.out is None:
         parser.error("--out is needed to play a week")
 

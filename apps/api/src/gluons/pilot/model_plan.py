@@ -6,12 +6,14 @@ business starts with an empty database, so a plan file carries both over: the pr
 budget, so the product refuses a call that could go past it.
 
     {"provider": "google", "model_id": "...", "input_usd_per_mtok": "0.25", "output_usd_per_mtok": "1.50",
-     "price_source": "...", "limit_usd": "0.50", "evaluation": {the printed result}}
+     "price_source": "...", "limit_usd": "0.30", "location": "us-central1", "evaluation": {the printed result}}
 """
 from __future__ import annotations
 
 import json
 import re
+import subprocess
+import time
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -21,7 +23,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from gluons import model_gateway, order_model
-from gluons.core import fingerprint, new_id
+from gluons.config import get_settings
+from gluons.core import GluonsError, fingerprint, new_id
 from gluons.db.models import ModelDescriptor, ModelEvalResult, Organization
 from gluons.db.session import system_tx, tenant_tx
 from gluons.models import providers
@@ -42,6 +45,7 @@ class Plan(BaseModel):
     output_usd_per_mtok: Decimal = Field(gt=0)
     price_source: str = Field(min_length=3)
     limit_usd: Decimal = Field(gt=0)
+    location: str | None = None  # Where Google runs it. The price depends on it.
     evaluation: dict[str, Any] = Field(default_factory=dict)
 
     def descriptor(self) -> ModelDescriptor:
@@ -58,6 +62,9 @@ class Plan(BaseModel):
             wrong.append("The evaluation is not a recorded pass on the held-out cases.")
         if not providers.configured(self.provider):
             wrong.append("This machine has no access set up for that provider.")
+        settings = get_settings()
+        if self.location and self.location != (settings.google_genai_location or settings.gcp_region):
+            wrong.append("This machine would use the model in another location than the plan's price is for.")
         return wrong
 
 
@@ -105,6 +112,26 @@ def rehearse() -> Callable[[], None]:
     """Lets a rehearsal run without any provider account. Returns the undo."""
     original = providers._google_authorization
     providers._google_authorization = lambda: "Bearer rehearsal-only"
+
+    def undo() -> None:
+        providers._google_authorization = original
+
+    return undo
+
+
+def sign_in_with_gcloud() -> Callable[[], None]:
+    """Uses the token of the person signed in to Cloud Shell, asked for again every ten minutes. Returns the undo."""
+    original, held = providers._google_authorization, {"token": "", "until": 0.0}
+
+    def authorization() -> str:
+        if time.monotonic() >= held["until"]:
+            answer = subprocess.run(["gcloud", "auth", "print-access-token"], capture_output=True, text=True, timeout=60)  # noqa: S607
+            if answer.returncode or not answer.stdout.strip():
+                raise GluonsError("MODEL_UNAVAILABLE", "gcloud gave no access token.")
+            held.update(token=answer.stdout.strip(), until=time.monotonic() + 600)
+        return f"Bearer {held['token']}"
+
+    providers._google_authorization = authorization
 
     def undo() -> None:
         providers._google_authorization = original
