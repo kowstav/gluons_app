@@ -3,7 +3,8 @@
     python scripts/pilot_week.py --out docs/evidence/simulated-pilot
 
 It starts a throwaway PostgreSQL cluster and the labelled ERP simulator on this machine, contacts nothing
-else and deletes both at the end. A week takes a few minutes. See docs/evidence/simulated-pilot/EXPECTED.md.
+else and deletes both at the end. --live-model lets the reader reach a real model provider, which receives the
+invented emails. A week takes a few minutes. See docs/evidence/simulated-pilot/EXPECTED.md.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ def main() -> int:
     parser.add_argument("--days", type=int, default=7, choices=range(1, 8))
     parser.add_argument("--title", default="Simulated pilot week: results")
     parser.add_argument("--data", type=Path, default=None, help="folder with another week's business, messages and schedule")
+    parser.add_argument("--live-model", action="store_true", help="let a real model provider read the invented emails, at its price")
     options = parser.parse_args()
     logging.basicConfig(level=logging.CRITICAL)
 
@@ -35,7 +37,7 @@ def main() -> int:
 
     started = {"commit": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
                "at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")}
-    with week.simulate(days=options.days, data=options.data or scenario.DATA) as finished:
+    with week.simulate(days=options.days, data=options.data or scenario.DATA, live_model=options.live_model) as finished:
         result = {**score.score(finished), "run": started}
     options.out.mkdir(parents=True, exist_ok=True)
     (options.out / "results.json").write_text(json.dumps(result, indent=1, default=str) + "\n", encoding="utf-8")
