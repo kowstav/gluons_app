@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pyotp
@@ -15,8 +16,8 @@ from sqlalchemy import select
 
 from gluons import cli, identity, vault, vault_rotation
 from gluons.config import get_settings
-from gluons.core import GluonsError
-from gluons.db.models import User, VaultSecret
+from gluons.core import GluonsError, new_id, utcnow
+from gluons.db.models import ShopifyInstall, User, VaultSecret
 from gluons.db.session import public_tx, system_tx, tenant_tx
 from helpers import World
 
@@ -37,12 +38,15 @@ def new_key(monkeypatch):
     settings = get_settings()
     seen = [settings.vault_kek_b64]
     forget_unreadable()
+    under_way = vault_rotation._short_lived
+    monkeypatch.setattr(vault_rotation, "_short_lived", lambda session: 0)  # Other tests leave sign-ins open.
 
     def switch(*, forget: bool = False) -> None:
         monkeypatch.setattr(settings, "vault_previous_keks_b64", "" if forget else ",".join(seen))
         seen.append(base64.b64encode(os.urandom(32)).decode())
         monkeypatch.setattr(settings, "vault_kek_b64", seen[-1])
 
+    switch.under_way = under_way
     yield switch
     # The database is shared, so everything goes back to the key the other tests use.
     monkeypatch.setattr(settings, "vault_previous_keks_b64", ",".join(seen))
@@ -103,6 +107,18 @@ def test_an_authenticator_still_works_after_the_key_changes(world, new_key, monk
     monkeypatch.setattr(get_settings(), "vault_previous_keks_b64", "")
     with public_tx() as session:
         assert vault.open_global(f"mfa:{world.user_id}", session.scalar(select(User.mfa_secret_ref).where(User.id == world.user_id))) == secret
+
+
+def test_an_old_key_stays_while_a_store_install_still_needs_it(world, new_key, monkeypatch):
+    new_key()
+    vault_rotation.rotate()
+    monkeypatch.setattr(vault_rotation, "_short_lived", new_key.under_way)
+    with public_tx() as session:
+        before = new_key.under_way(session)
+        session.add_all([ShopifyInstall(id=new_id("ins"), shop="double.myshopify.com", state_hash=new_id("h"), scopes=[], credential_sealed="sealed",
+                                        expires_at=utcnow() + timedelta(minutes=minutes)) for minutes in (10, -10)])
+    status = vault_rotation.status()
+    assert status["sign_ins_under_way"] == before + 1 and status["older_keys_can_be_retired"] is False
 
 
 def test_a_secret_that_cannot_be_opened_is_left_alone_and_reported(world, new_key):
