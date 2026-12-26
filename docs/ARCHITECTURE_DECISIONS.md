@@ -1,5 +1,9 @@
 # Architecture decisions
 
+## ADR-077 Key rotation re-wraps data keys and never opens a credential
+
+Each stored credential records the exact key version that wrapped its data key. A daily worker job, or `gluons rotate-keys`, moves data keys to the current version, one short locked transaction each. A credential that no key opens is left untouched and counted, because overwriting it would lose it for good. The command says when nothing needs an older version. Retiring a version stays a person's decision, because backups may still need it. The signing key is different: rotating it ends every signed policy and approval, so it needs a re-signing pass with owners and isn't automated.
+
 ## ADR-076 A language model may read order emails, and the fixed rules check every line it reads
 
 The fixed order reader only reads lines written in shapes it knows, so many real emails went to a person. The owner chose to add a language model (December 25, 2026). Its answers are proposals, never decisions (`apps/api/src/gluons/order_model.py`).
