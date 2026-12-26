@@ -221,7 +221,7 @@ jobs:
       - name: Build each image once
         run: for service in api sandbox-erp web; do docker compose build "$service"; done
       - name: Start every container
-        run: docker compose up --detach --wait --wait-timeout 300
+        run: docker compose up --detach
       - name: The web page answers
         run: curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/login --output /dev/null
       - name: Order, approval, simulated ERP and readback

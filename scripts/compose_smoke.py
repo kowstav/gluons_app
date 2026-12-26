@@ -1,6 +1,6 @@
 """Follows one order through the running containers: read, asked, approved, written to the SIMULATED ERP and read back.
 
-    docker compose up --build --detach --wait
+    docker compose up --build --detach
     docker compose exec -T worker python - < scripts/compose_smoke.py
 
 It uses the same database and settings as the containers. The running worker does all the work, so a worker that never
