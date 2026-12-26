@@ -7,6 +7,7 @@ hosted environment with development defaults.
 from __future__ import annotations
 
 import base64
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -43,6 +44,8 @@ class Settings(BaseSettings):
     allowed_web_origins: str = "http://localhost:3000"
 
     vault_kek_b64: str = DEV_VAULT_KEK_B64
+    # Local keys that were replaced, comma separated. They only open old secrets until `gluons rotate-keys` has moved them.
+    vault_previous_keks_b64: str = ""
     kms_key_name: str | None = None
     signing_key_b64: str = DEV_SIGNING_KEY_B64
 
@@ -118,6 +121,8 @@ class Settings(BaseSettings):
     google_genai_project: str | None = None
     # Where Gemini runs: a region such as us-central1, or global. Defaults to the deployment's own region.
     google_genai_location: str | None = None
+    # The most one held-out model test may be given to spend. Raise it only with the owner's yes.
+    evaluation_max_usd: Decimal = Decimal("0.15")
     private_llm_base_url: str | None = None
     private_llm_api_key: str | None = None
 

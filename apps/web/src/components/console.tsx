@@ -8,7 +8,7 @@ import { api, ApiError, AuditEvent, Automation, Organization, Row, Session, Skil
 import Icon, { Brand } from "./icon";
 import { GoogleSignInButton, pageBeforeGoogle, useGoogleResult } from "./google-sign-in";
 import { LostAuthenticator, SecondFactorGate, StopRecovery } from "./second-factor";
-import { DataRights, YourAccount } from "./data-rights";
+import { DataDeletionStatus, DataRights, YourAccount } from "./data-rights";
 import { AcceptInvite, Security } from "./security";
 import Approvals from "./approvals";
 import { eventName, ExpectedCase, ExpectedCases, expectedOutcomes, Facts, Receipt, Savings, StoredRecord } from "./readable";
@@ -85,6 +85,7 @@ export default function Console() {
   }, [google.done, signedIn, router]);
   const authPage = ["/login", "/register", "/verify-email", "/reset-password", "/forgot-password"].includes(pathname);
   if (pathname === "/stop-recovery") return <StopRecovery />;
+  if (pathname.startsWith("/data-deletion/")) return <DataDeletionStatus code={pathname.split("/")[2] || ""} />;
   if (loading) return <main className="startup"><Brand /><Loading /></main>;
   if (!session || authPage || session.mfa_pending) return <Auth path={session?.mfa_pending ? "/mfa" : pathname} initialError={error || google.problem || null} onSignedIn={async () => { await loadSession(); if (authPage || pathname === "/mfa") router.push("/"); }}
     onStartOver={async () => { await api("/v1/auth/logout", { method: "POST" }).catch(() => undefined); setSession(null); }} />;

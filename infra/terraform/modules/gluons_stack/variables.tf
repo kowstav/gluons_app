@@ -194,6 +194,16 @@ variable "gmail_push_path" {
   default = "/v1/webhooks/gmail"
 }
 
+variable "vertex_ai_location" {
+  type        = string
+  default     = ""
+  description = "Where Gemini runs, such as global. Empty uses the deployment's region."
+  validation {
+    condition     = can(regex("^(|global|[a-z]+-[a-z]+[0-9])$", var.vertex_ai_location))
+    error_message = "Use a Google Cloud region such as us-central1, or global."
+  }
+}
+
 variable "enable_vertex_ai" {
   type        = bool
   default     = false

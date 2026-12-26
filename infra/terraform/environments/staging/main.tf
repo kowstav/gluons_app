@@ -47,6 +47,15 @@ variable "enable_business_engine_infra" {
   type    = bool
   default = false
 }
+variable "enable_vertex_ai" {
+  type        = bool
+  default     = false
+  description = "Let the worker and evaluator call Gemini on Vertex AI. A model still needs a sourced price and a passing test."
+}
+variable "vertex_ai_location" {
+  type    = string
+  default = ""
+}
 variable "credit_limited_pilot" {
   type        = bool
   default     = false
@@ -134,6 +143,8 @@ module "gluons" {
   enable_load_balancer         = var.enable_load_balancer
   enable_static_egress         = var.enable_static_egress
   enable_business_engine_infra = var.enable_business_engine_infra
+  enable_vertex_ai             = var.enable_vertex_ai
+  vertex_ai_location           = var.vertex_ai_location
   worker_invoker_iam_check     = var.worker_invoker_iam_check
 
   github_repository     = var.github_repository

@@ -92,6 +92,14 @@ def _held(session: Session, tenant_id: str, automation_id: str | None) -> Decima
     return Decimal(session.execute(query).scalar_one())
 
 
+def room_left(session: Session, tenant_id: str) -> Decimal | None:
+    """What the business may still commit this month, or None when it sets no monthly budget."""
+    org = session.get(Organization, tenant_id)
+    if org is None or org.monthly_budget_usd is None:
+        return None
+    return Decimal(org.monthly_budget_usd) - _spent(session, tenant_id, None) - _held(session, tenant_id, None)
+
+
 def place_hold(
     session: Session, tenant_id: str, automation_id: str | None, amount_usd: Decimal | float, run_id: str | None = None
 ) -> str:

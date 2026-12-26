@@ -120,3 +120,26 @@ run "credit_limited_pilot_rejects_load_balancer" {
 
   expect_failures = [var.credit_limited_pilot]
 }
+
+run "vertex_ai_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = !contains(keys(output.gluons.runtime_env), "GLUONS_GOOGLE_GENAI_PROJECT") && !contains(keys(output.gluons.runtime_env), "GLUONS_GOOGLE_GENAI_LOCATION")
+    error_message = "Gemini stays off until enable_vertex_ai is set."
+  }
+}
+
+run "vertex_ai_on_gives_the_workloads_a_project_and_location" {
+  command = plan
+
+  variables {
+    enable_vertex_ai   = true
+    vertex_ai_location = "global"
+  }
+
+  assert {
+    condition     = output.gluons.runtime_env["GLUONS_GOOGLE_GENAI_PROJECT"] == "gluons-fictional-staging-test" && output.gluons.runtime_env["GLUONS_GOOGLE_GENAI_LOCATION"] == "global"
+    error_message = "With enable_vertex_ai, the workloads get the project and location for Gemini."
+  }
+}

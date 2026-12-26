@@ -65,6 +65,14 @@ def _verify_restore(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def _rotate_keys(args: argparse.Namespace) -> int:
+    from gluons import vault_rotation
+
+    report = vault_rotation.status() if args.check else vault_rotation.rotate()
+    print(json.dumps(report, sort_keys=True))
+    return 0 if args.check or not report["unreadable"] else 1
+
+
 def _operator_principal(args: argparse.Namespace):
     """Authenticate in a local terminal; passwords/tokens are never command arguments."""
     from gluons import identity
@@ -109,6 +117,30 @@ def _bind_whatsapp(args: argparse.Namespace) -> int:
         identity.logout(token)
 
 
+def _model_register(args: argparse.Namespace) -> int:
+    from decimal import Decimal
+
+    from gluons import model_catalog
+    from gluons.core import GluonsError
+    try:
+        result = model_catalog.register(provider=args.provider, model_id=args.model, input_usd_per_mtok=Decimal(args.input_usd),
+                                        output_usd_per_mtok=Decimal(args.output_usd), price_source=args.price_source,
+                                        data_region=args.data_region, retention_note=args.retention_note,
+                                        context_limit=args.context_limit)
+    except GluonsError as exc:
+        print(json.dumps({"error": exc.code, "message": exc.message}))
+        return 2
+    print(json.dumps(result))
+    return 0
+
+
+def _heldout(args: argparse.Namespace) -> int:
+    """Always exits 0 once it has printed its answer: a Cloud Run job retries a failed task, which would pay twice."""
+    from gluons import heldout
+    heldout.main(args.rest)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="gluons")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -124,6 +156,9 @@ def main() -> int:
     restore = commands.add_parser("verify-restore", help="read-only check of an isolated database restore")
     restore.add_argument("--witness", required=True, help="private JSON record of expected tenant, audit and receipt evidence")
     restore.set_defaults(fn=_verify_restore)
+    rotate = commands.add_parser("rotate-keys", help="move stored credentials to the current encryption key; no secret is decrypted or shown")
+    rotate.add_argument("--check", action="store_true", help="only count what still needs an older key")
+    rotate.set_defaults(fn=_rotate_keys)
     phone = commands.add_parser("phone-bind", help="authenticate locally and bind an existing authorized provider number; never purchases/calls")
     for name in ("email", "tenant-id", "route-id", "number-id", "agent-id"):
         phone.add_argument(f"--{name}", required=True)
@@ -132,6 +167,20 @@ def main() -> int:
     for name in ("email", "tenant-id", "session-id", "account-id", "phone-id"):
         whatsapp.add_argument(f"--{name}", required=True)
     whatsapp.set_defaults(fn=_bind_whatsapp)
+    model = commands.add_parser("model-register", help="record a model and its sourced price; it still needs a passing held-out run")
+    model.add_argument("--provider", required=True)
+    model.add_argument("--model", required=True)
+    model.add_argument("--input-usd", required=True, help="USD per million input tokens")
+    model.add_argument("--output-usd", required=True, help="USD per million output tokens")
+    model.add_argument("--price-source", required=True, help="https address of the provider's price page")
+    model.add_argument("--data-region")
+    model.add_argument("--retention-note")
+    model.add_argument("--context-limit", type=int)
+    model.set_defaults(fn=_model_register)
+    # Its own options follow it, so they are passed on whole rather than parsed here.
+    commands.add_parser("heldout", help="price, or with --yes run, a held-out model test", add_help=False)
+    if sys.argv[1:2] == ["heldout"]:
+        return _heldout(argparse.Namespace(rest=sys.argv[2:]))
     args = parser.parse_args()
     return args.fn(args)
 

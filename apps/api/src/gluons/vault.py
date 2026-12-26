@@ -9,11 +9,13 @@ tool result or log.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 from functools import lru_cache
 from typing import Any, Protocol
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.orm import Session
 
@@ -23,22 +25,29 @@ from gluons.db.models import VaultSecret
 
 
 class KeyProvider(Protocol):
-    ref: str
+    def wrap(self, dek: bytes, aad: bytes) -> tuple[bytes, str]:
+        """The wrapped key, and the exact key version that wrapped it."""
+        ...
 
-    def wrap(self, dek: bytes, aad: bytes) -> bytes: ...
     def unwrap(self, wrapped: bytes, aad: bytes) -> bytes: ...
 
 
 class LocalKeyProvider:
-    def __init__(self, kek: bytes) -> None:
+    def __init__(self, kek: bytes, previous: tuple[bytes, ...] = ()) -> None:
         self._aead = AESGCM(kek)
-        self.ref = "local-kek-v1"
+        self._previous = [AESGCM(key) for key in previous]
+        self._ref = f"local-kek-{hashlib.sha256(kek).hexdigest()[:12]}"
 
-    def wrap(self, dek: bytes, aad: bytes) -> bytes:
+    def wrap(self, dek: bytes, aad: bytes) -> tuple[bytes, str]:
         nonce = os.urandom(12)
-        return nonce + self._aead.encrypt(nonce, dek, aad)
+        return nonce + self._aead.encrypt(nonce, dek, aad), self._ref
 
     def unwrap(self, wrapped: bytes, aad: bytes) -> bytes:
+        for aead in self._previous:
+            try:
+                return aead.decrypt(wrapped[:12], wrapped[12:], aad)
+            except InvalidTag:
+                continue
         return self._aead.decrypt(wrapped[:12], wrapped[12:], aad)
 
 
@@ -48,13 +57,13 @@ class GcpKmsKeyProvider:
 
         self._client = kms.KeyManagementServiceClient()
         self._name = key_name
-        self.ref = key_name
 
-    def wrap(self, dek: bytes, aad: bytes) -> bytes:
+    def wrap(self, dek: bytes, aad: bytes) -> tuple[bytes, str]:
         response = self._client.encrypt(
             request={"name": self._name, "plaintext": dek, "additional_authenticated_data": aad}
         )
-        return response.ciphertext
+        # Cloud KMS names the key version it used. Knowing it is what makes an old version safe to retire.
+        return response.ciphertext, response.name or self._name
 
     def unwrap(self, wrapped: bytes, aad: bytes) -> bytes:
         response = self._client.decrypt(
@@ -64,11 +73,11 @@ class GcpKmsKeyProvider:
 
 
 @lru_cache(maxsize=4)
-def _provider_for(kms_key_name: str | None, kek_bytes: bytes | None) -> KeyProvider:
+def _provider_for(kms_key_name: str | None, kek_bytes: bytes | None, previous: tuple[bytes, ...] = ()) -> KeyProvider:
     if kms_key_name:
         return GcpKmsKeyProvider(kms_key_name)
     assert kek_bytes is not None
-    return LocalKeyProvider(kek_bytes)
+    return LocalKeyProvider(kek_bytes, previous)
 
 
 def key_provider(settings: Settings | None = None) -> KeyProvider:
@@ -76,18 +85,26 @@ def key_provider(settings: Settings | None = None) -> KeyProvider:
     settings = settings or get_settings()
     if settings.kms_key_name:
         return _provider_for(settings.kms_key_name, None)
-    return _provider_for(None, settings.key_bytes(settings.vault_kek_b64))
+    previous = tuple(settings.key_bytes(value.strip()) for value in settings.vault_previous_keks_b64.split(",") if value.strip())
+    return _provider_for(None, settings.key_bytes(settings.vault_kek_b64), previous)
 
 
-def _aad(scope: str, secret_id: str) -> bytes:
+def secret_aad(scope: str, secret_id: str) -> bytes:
     return f"{scope}|{secret_id}".encode()
 
 
-def _seal(provider: KeyProvider, plaintext: bytes, aad: bytes) -> tuple[str, str]:
+def _seal(provider: KeyProvider, plaintext: bytes, aad: bytes) -> tuple[str, str, str]:
     dek = AESGCM.generate_key(bit_length=256)
     nonce = os.urandom(12)
     ciphertext = nonce + AESGCM(dek).encrypt(nonce, plaintext, aad)
-    return base64.b64encode(ciphertext).decode(), base64.b64encode(provider.wrap(dek, aad)).decode()
+    wrapped, ref = provider.wrap(dek, aad)
+    return base64.b64encode(ciphertext).decode(), base64.b64encode(wrapped).decode(), ref
+
+
+def rewrap(provider: KeyProvider, wrapped_b64: str, aad: bytes) -> tuple[str, str]:
+    """Move one data key to the current key version. The secret itself is never decrypted."""
+    wrapped, ref = provider.wrap(provider.unwrap(base64.b64decode(wrapped_b64), aad), aad)
+    return base64.b64encode(wrapped).decode(), ref
 
 
 def _open(provider: KeyProvider, ciphertext_b64: str, wrapped_b64: str, aad: bytes) -> bytes:
@@ -97,9 +114,8 @@ def _open(provider: KeyProvider, ciphertext_b64: str, wrapped_b64: str, aad: byt
 
 
 def store(session: Session, tenant_id: str, purpose: str, secret: dict[str, Any]) -> str:
-    provider = key_provider()
     secret_id = new_id("sec")
-    ciphertext, wrapped = _seal(provider, json.dumps(secret).encode(), _aad(tenant_id, secret_id))
+    ciphertext, wrapped, ref = _seal(key_provider(), json.dumps(secret).encode(), secret_aad(tenant_id, secret_id))
     session.add(
         VaultSecret(
             id=secret_id,
@@ -107,7 +123,7 @@ def store(session: Session, tenant_id: str, purpose: str, secret: dict[str, Any]
             purpose=purpose,
             ciphertext=ciphertext,
             wrapped_dek=wrapped,
-            kek_ref=provider.ref,
+            kek_ref=ref,
         )
     )
     session.flush()
@@ -118,17 +134,16 @@ def read(session: Session, tenant_id: str, secret_id: str) -> dict[str, Any]:
     row = session.get(VaultSecret, secret_id)
     if row is None or row.tenant_id != tenant_id or row.destroyed_at is not None:
         raise GluonsError("CONNECTION_REQUIRED", "Stored credential is unavailable.", status=409)
-    plaintext = _open(key_provider(), row.ciphertext, row.wrapped_dek, _aad(tenant_id, secret_id))
+    plaintext = _open(key_provider(), row.ciphertext, row.wrapped_dek, secret_aad(tenant_id, secret_id))
     return json.loads(plaintext)
 
 
 def replace(session: Session, tenant_id: str, secret_id: str, secret: dict[str, Any]) -> None:
-    row = session.get(VaultSecret, secret_id)
+    # Locked, so a key rotation running now can't leave the new secret marked with another key version.
+    row = session.get(VaultSecret, secret_id, with_for_update=True, populate_existing=True)
     if row is None or row.tenant_id != tenant_id:
         raise GluonsError("CONNECTION_REQUIRED", "Stored credential is unavailable.", status=409)
-    provider = key_provider()
-    row.ciphertext, row.wrapped_dek = _seal(provider, json.dumps(secret).encode(), _aad(tenant_id, secret_id))
-    row.kek_ref = provider.ref
+    row.ciphertext, row.wrapped_dek, row.kek_ref = _seal(key_provider(), json.dumps(secret).encode(), secret_aad(tenant_id, secret_id))
     row.rotated_at = utcnow()
 
 
@@ -144,12 +159,21 @@ def destroy(session: Session, tenant_id: str, secret_id: str) -> None:
 
 def seal_global(scope: str, secret: str) -> str:
     """For user-level secrets (TOTP seed), which belong to no tenant."""
-    provider = key_provider()
     record_id = new_id("usr")
-    ciphertext, wrapped = _seal(provider, secret.encode(), _aad(scope, record_id))
-    return json.dumps({"id": record_id, "c": ciphertext, "w": wrapped})
+    ciphertext, wrapped, ref = _seal(key_provider(), secret.encode(), secret_aad(scope, record_id))
+    return json.dumps({"id": record_id, "c": ciphertext, "w": wrapped, "k": ref})
+
+
+def global_ref(sealed: str) -> str | None:
+    return json.loads(sealed).get("k")
+
+
+def rewrap_global(provider: KeyProvider, scope: str, sealed: str) -> str:
+    data = json.loads(sealed)
+    data["w"], data["k"] = rewrap(provider, data["w"], secret_aad(scope, data["id"]))
+    return json.dumps(data)
 
 
 def open_global(scope: str, sealed: str) -> str:
     data = json.loads(sealed)
-    return _open(key_provider(), data["c"], data["w"], _aad(scope, data["id"])).decode()
+    return _open(key_provider(), data["c"], data["w"], secret_aad(scope, data["id"])).decode()
