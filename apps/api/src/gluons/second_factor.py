@@ -121,7 +121,7 @@ def _remove(session: Session, user: User, current: IdentitySession) -> None:
     now = utcnow()
     user.mfa_secret_ref = user.mfa_enabled_at = user.mfa_last_step = None
     user.mfa_recovery_hashes = []
-    user.failed_logins, user.locked_until = 0, None
+    user.failed_codes, user.codes_locked_until = 0, None
     current.mfa_verified_at = None
     session.execute(update(UserToken).where(UserToken.user_id == user.id, UserToken.kind == RECOVERY_KIND,
                                             UserToken.used_at.is_(None)).values(used_at=now))

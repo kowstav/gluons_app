@@ -14,7 +14,7 @@ from sqlalchemy import and_, func, or_, select
 
 from gluons import audit, events
 from gluons.authz import Principal, Role
-from gluons.core import conflict, forbidden, new_id, not_found, utcnow, validation_failed
+from gluons.core import conflict, count, forbidden, new_id, not_found, utcnow, validation_failed
 from gluons.db.models import ActionReceipt, Approval, Automation, Run, Trial, TrialMeasurement, UsageEvent
 from gluons.db.session import tenant_tx
 from gluons.policy import NON_LIVE_MODES
@@ -213,22 +213,22 @@ def _blockers(trial: Trial, criteria: dict[str, Any] | None, criteria_error: str
     if not expected:
         missing.append("No labelled ground truth is stored, so accuracy cannot be measured.")
     if unrun:
-        missing.append(f"{unrun} labelled case(s) have no completed run, so the denominator is incomplete.")
+        missing.append(f"No completed run for {count(unrun, 'labelled case')}, so the denominator is incomplete.")
     if criteria is not None:
         if evaluated < criteria["min_cases"]:
-            missing.append(f"Evaluated {evaluated} labelled case(s); the criteria need {criteria['min_cases']}.")
+            missing.append(f"Evaluated {count(evaluated, 'labelled case')}; the criteria need {criteria['min_cases']}.")
         if accuracy is not None and accuracy < criteria["min_accuracy"]:
             missing.append(f"Accuracy {accuracy} is below the required {criteria['min_accuracy']}.")
         if failures > criteria["max_failed_runs"]:
-            missing.append(f"{failures} run(s) failed; the criteria allow {criteria['max_failed_runs']}.")
+            missing.append(f"{count(failures, 'run')} failed; the criteria allow {criteria['max_failed_runs']}.")
         if criteria["max_corrections"] is not None and corrections > criteria["max_corrections"]:
-            missing.append(f"{corrections} human correction(s) exceed the {criteria['max_corrections']} allowed.")
+            missing.append(f"Human corrections: {corrections}. The criteria allow {criteria['max_corrections']}.")
     if pending:
-        missing.append(f"{pending} run(s) are unfinished.")
+        missing.append(f"{count(pending, 'run')} still unfinished.")
     if not writes["mode_allows_writes"] and writes["external_writes"]:
-        missing.append(f"{writes['external_writes']} external write receipt(s) exist in a mode that must make none.")
+        missing.append(f"{count(writes['external_writes'], 'external write receipt')} in a mode that must make none.")
     if writes.get("unverified_writes"):
-        missing.append(f"{writes['unverified_writes']} external write(s) have no verified readback.")
+        missing.append(f"{count(writes['unverified_writes'], 'external write')} without a verified readback.")
     if over_budget:
         missing.append("Recorded cost exceeds this trial's budget.")
     if expired:

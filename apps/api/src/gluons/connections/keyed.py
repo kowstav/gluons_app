@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 from gluons.actions import ConnectorContext, ProviderError
 from gluons.config import get_settings
-from gluons.core import GluonsError, fingerprint, validation_failed
+from gluons.core import GluonsError, count, fingerprint, validation_failed
 from gluons.providers import simulator
 from gluons.providers.http import ProviderAPI
 
@@ -348,7 +348,7 @@ def _printify(values: dict[str, str], ctx: ConnectorContext) -> Identity:
     if not isinstance(shops, list) or not all(isinstance(s, dict) and isinstance(s.get("id"), int) for s in shops):
         raise _unverified("Printify did not return the shop list.")
     titles = ", ".join(_short(s.get("title"), 40) for s in shops[:3])
-    return Identity(_key_hash("printify", values["api_key"]), f"Printify account with {len(shops)} shop(s)"
+    return Identity(_key_hash("printify", values["api_key"]), f"Printify account with {count(len(shops), 'shop')}"
                     + (f": {titles}" if titles else ""), "production", dict(values),
                     metadata={"shops": [s["id"] for s in shops[:50]]},
                     detail="Printify accepted the token. It has no account id, so a hash of the token identifies it.")
@@ -524,7 +524,7 @@ def _beehiiv(values: dict[str, str], ctx: ConnectorContext) -> Identity:
     account = ids[0] if len(ids) == 1 else _key_hash("beehiiv", values["api_key"])
     names = ", ".join(_short(r.get("name"), 40) for r in rows[:3])
     return Identity(account, _short(rows[0].get("organization_name")) or names or "beehiiv", "production", dict(values),
-                    metadata={"publications": ids[:50]}, detail=f"beehiiv listed {len(ids)} publication(s) for this key.")
+                    metadata={"publications": ids[:50]}, detail=f"beehiiv listed {count(len(ids), 'publication')} for this key.")
 
 
 _register(KeyedProvider(

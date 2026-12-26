@@ -25,7 +25,7 @@ from gluons.actions import ProviderError
 from gluons.authz import Principal
 from gluons.commerce import service, shopify
 from gluons.commerce.readiness import CONNECTION_MAX_AGE, plan_action_context
-from gluons.core import GluonsError, conflict, fingerprint, new_id, not_found, utcnow
+from gluons.core import GluonsError, conflict, count, fingerprint, new_id, not_found, utcnow
 from gluons.db.models import ActionReceipt, Approval, ApprovalDecision, Connection, LaunchEvidence, LaunchPlan
 from gluons.db.session import tenant_tx
 
@@ -278,7 +278,7 @@ def request_approval(principal: Principal, plan_id: str) -> dict[str, Any]:
         session.flush()
         approval = approvals.request_approval(
             session, tenant_id=principal.tenant_id, kind=APPROVAL_KIND, action="business_launch.go_live", risk_tier="R3",
-            title=f"Approve publishing {len(manifest['items'])} product(s)", summary=NOTICE, payload_hash=fingerprint(brief),
+            title=f"Approve publishing {count(len(manifest['items']), 'product')}", summary=NOTICE, payload_hash=fingerprint(brief),
             records_after_preview=brief, required_role="owner", requested_by=principal.actor_id, connection_id=connection.id,
             source_evidence=[{"check": checked.id, "manifest": manifest["evidence_id"]}])
         return {"plan_id": plan.id, "approval_id": approval.id, "status": approval.status, "brief": brief}
