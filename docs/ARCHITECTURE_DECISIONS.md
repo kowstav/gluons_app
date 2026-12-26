@@ -1,10 +1,15 @@
 # Architecture decisions
 
+## ADR-077 Key rotation re-wraps data keys and never opens a credential
+
+Each stored credential records the exact key version that wrapped its data key. A daily worker job, or `gluons rotate-keys`, moves data keys to the current version, one short locked transaction each. A credential that no key opens is left untouched and counted, because overwriting it would lose it for good. The command says when nothing needs an older version. Retiring a version stays a person's decision, because backups may still need it. The signing key is different: rotating it ends every signed policy and approval, so it needs a re-signing pass with owners and isn't automated.
+
 ## ADR-076 A language model may read order emails, and the fixed rules check every line it reads
 
 The fixed order reader only reads lines written in shapes it knows, so many real emails went to a person. The owner chose to add a language model (December 25, 2026). Its answers are proposals, never decisions (`apps/api/src/gluons/order_model.py`).
 
 - **Judged by meaning.** The held-out runner judges this purpose with `order_model.same_reading`: lines by quantity, unit and item in any order, each quote checked against the email, and the delivery day as the rules read it. A wrong quantity, unit or item, or a missing or extra line, still fails.
+- **A short answer, priced in advance.** The product and the held-out runner both call with an output limit of 768 tokens and at most 20 lines. An answer cut off at the limit is refused, so a longer order goes to a person. No held-out run may be given more than `GLUONS_EVALUATION_MAX_USD` ($0.15 unless raised), and a run whose worst case is above its limit sends nothing. `docs/runbooks/GEMINI_STAGING.md` sets it up on staging.
 - **Off until proven.** The model runs only for a business with a configured provider, a registered price and a passing held-out evaluation for the purpose `order_email_reading` (ADR-020). Each case's input is `order_model.user_message(text, subject)`, exactly what the product sends. Without all of that the fixed rules work alone, as before. An automation can also keep it out with `read_with_model: false`.
 - **The rules check every line.** A line must quote the email word for word, and its quantity, unit and item must appear in that quote. Every line the rules read must be read the same way by the model. A line only the model read is accepted only for text the rules marked "could not read". Every other question the rules raise, such as an inexact quantity or a change to an earlier order, stays for a person.
 - **The model never dates a delivery.** It may point at the words, and the rules read the day from them.

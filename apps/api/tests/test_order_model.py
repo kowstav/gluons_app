@@ -10,6 +10,7 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 
 from gluons import heldout, model_gateway, order_model
@@ -20,6 +21,12 @@ from helpers import drain
 from test_model_gateway import configured, register  # noqa: F401 - pytest fixture and helper
 from test_order_vertical import pending_approval, run_row
 from test_unclear_orders import orders_task, send  # noqa: F401 - pytest fixture
+
+
+@pytest.fixture(autouse=True)
+def no_pause(monkeypatch):
+    monkeypatch.setattr(order_model, "RETRY_DELAY_SECONDS", 0)
+
 
 SENT = datetime(2026, 12, 21, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles"))  # A Monday.
 
@@ -185,6 +192,7 @@ def test_the_heldout_runner_tests_the_exact_words_and_shape_the_product_sends(wo
     checked_reading = order_model.read(read_order("2 cases FISH-1"), tenant_id=world.tenant_id, text="2 cases FISH-1", subject="Order")
     task = heldout.TASKS[sent["purpose"]]
     assert (sent["system"], sent["schema"]) == (task.system, task.schema)
+    assert sent["model_policy"]["max_output_tokens"] == task.output_limit == order_model.OUTPUT_LIMIT
     assert sent["user"] == order_model.user_message("2 cases FISH-1", "Order")
     assert checked_reading.questions == ["Gluons' model could not read this email just now, so a person checks it."]
 
@@ -247,6 +255,31 @@ def test_a_model_that_is_down_sends_the_order_to_a_person(world, erp, orders_tas
     assert erp.orders() == []
 
 
+def test_a_brief_outage_is_tried_once_more_and_a_lasting_one_goes_to_a_person(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
+    register(purpose)
+    text = "Please send FISH-1 x two cases"
+    answer = {"is_order": True, "lines": [line(text, 2, "cases", "FISH-1")], "delivery_quote": None, "unclear": []}
+    calls = []
+
+    def infer(**kwargs):  # SIMULATED_MODEL: unreachable once, then answers.
+        calls.append(kwargs["user"])
+        if len(calls) == 1:
+            raise httpx.ConnectError("SIMULATED_MODEL outage")
+        return providers.InferenceResponse(json.dumps(answer), {"input_tokens": 400, "output_tokens": 80})
+    monkeypatch.setattr(providers, "infer", infer)
+    run = send(world, orders_task, "brief-outage", text)
+    drain()
+    assert len(calls) == 2
+    assert pending_approval(world, run).kind != "review"
+
+    lasting = simulated_model(monkeypatch, None)
+    run = send(world, orders_task, "lasting-outage", text)
+    drain()
+    assert len(lasting) == 1 + order_model.RETRIES
+    review = pending_approval(world, run)
+    assert review.kind == "review" and "could not read this email" in review.summary
+
+
 def test_a_model_that_disagrees_sends_the_order_to_a_person(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
     register(purpose)
     simulated_model(monkeypatch, {"is_order": True, "lines": [line("2 cases FISH-1", 4, "cases", "FISH-1")], "delivery_quote": None, "unclear": []})
@@ -300,3 +333,55 @@ def test_the_model_is_sent_only_the_email_body_not_its_attachments(world, erp, o
     drain()
     assert calls == ["Hi, our order is attached. Thanks, Ana"]
     assert run_row(world, run).state["read_by_model"] is True
+
+
+def test_an_answer_cut_off_at_the_output_limit_goes_to_a_person(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
+    register(purpose)
+    limits = []
+
+    def infer(**kwargs):  # SIMULATED_MODEL that stops at the output limit, mid-answer.
+        limits.append(kwargs["max_output_tokens"])
+        return providers.InferenceResponse('{"is_order": true, "lines": [{"quote": "Please send FI', {"input_tokens": 400, "output_tokens": 768},
+                                           finished=False)
+    monkeypatch.setattr(providers, "infer", infer)
+    run = send(world, orders_task, "cut-off", "Please send FISH-1 x two cases")
+    drain()
+    assert limits == [order_model.OUTPUT_LIMIT], "a cut-off answer is not asked for again"
+    review = pending_approval(world, run)
+    assert review.kind == "review" and "could not read this email" in review.summary
+    assert erp.orders() == []
+
+
+def test_the_output_limit_leaves_room_for_the_longest_answer_the_schema_allows():
+    """A full answer of plain order lines, at about four characters a token, fits within the limit."""
+    lines = [line(f"{n} cases of jasmine rice 25kg bags", n, "cases", "jasmine rice 25kg bags") for n in range(1, order_model.MAX_LINES + 1)]
+    answer = order_model.ModelReading(is_order=True, lines=lines, delivery_quote="for Thursday morning", unclear=["is it the large bag?"])
+    assert len(answer.model_dump_json()) / 4 < order_model.OUTPUT_LIMIT
+    with pytest.raises(ValueError):
+        order_model.ModelReading(is_order=True, lines=[*lines, lines[0]])
+
+
+@pytest.mark.parametrize("got, wanted, right", [
+    ("FRIDAY AM", "FRIDAY", True),          # The rules can date only one side, and the words overlap.
+    ("FRIDAY", "FRIDAY AM", True),
+    ("Friday morning", "FRIDAY", True),     # Both dated, the same day.
+    ("Thursday", "FRIDAY", False),          # Both dated, different days.
+    ("next week sometime", "FRIDAY", False),  # Only one dated, and no overlap.
+    (None, "FRIDAY", False),
+    ("for the party on 20 May, deliver 17 May", "17 May", False),  # A second, different day.
+    ("deliver 17 May", "17 May", True),
+    ("17 May AM", "17 May", True),
+    ("FRIDAY, not Monday", "FRIDAY", False),
+])
+def test_a_delivery_quote_is_judged_by_its_day_or_its_words(got, wanted, right):
+    email = ("Subject: Order\n\n2 cases FISH-1\nDeliver FRIDAY AM please, Friday morning works, or Thursday, next week sometime\n"
+             "This is for the party on 20 May, deliver 17 May AM. FRIDAY, not Monday")
+    assert order_model._same_delivery(got, wanted, order_model._plain(email)) is right
+
+
+@pytest.mark.parametrize("text, days", [
+    ("Thursday 30 Dec", {"thu", "30 dec"}), ("FRI", {"fri"}), ("tues", {"tue"}), ("December 30th", {"30 dec"}),
+    ("frisbee and sunflower oil", set()), ("2 jars of mayo", set()), ("20 May party, deliver 17 May", {"20 may", "17 may"}),
+])
+def test_the_days_a_phrase_names(text, days):
+    assert order_model._days_named(text) == days

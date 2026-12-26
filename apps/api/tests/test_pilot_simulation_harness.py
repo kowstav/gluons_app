@@ -7,6 +7,8 @@ shows in the report and is never hidden behind a red build or tuned away.
 from __future__ import annotations
 
 import json
+import os
+import socket
 from dataclasses import replace
 
 import httpx
@@ -15,6 +17,7 @@ import pytest
 from gluons.config import REPO_ROOT
 from gluons.pilot import report, scenario, score
 from gluons.pilot.mailbox import ACCESS_TOKEN, Mailbox, attachment_bytes
+from gluons.pilot.model_door import NOBODY, REAL, STAND_IN, ModelDoor
 from gluons.pilot.people import matches
 from gluons.pilot.week import OutsideCall, loopback_only, simulate
 from gluons.skills.domain.documents import extract_bytes
@@ -72,6 +75,83 @@ def test_the_owner_objects_to_every_kind_of_wrong_order():
     assert matches({**right, "items": right["items"][1:]}, message, STORY) == ["goods or amounts"]
     cheaper = [{**right["items"][0], "unit_price_minor": 1}, *right["items"][1:]]
     assert matches({**right, "items": cheaper}, message, STORY) == ["price"]
+
+
+@pytest.fixture
+def model_calls(monkeypatch):
+    """Stands where the product calls a provider, so no test spends money or sends an email anywhere."""
+    from gluons.models import providers
+
+    seen = []
+
+    def infer(**request):
+        seen.append({"proxy": os.environ.get("HTTPS_PROXY"), "lookup": socket.getaddrinfo, **request})
+        if request["provider"] == "reaches-out":
+            socket.getaddrinfo("api.example.com", 443)
+        return providers.InferenceResponse("{}", {"input_tokens": 7, "output_tokens": 3})
+
+    monkeypatch.setattr(providers, "infer", infer)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:1")
+    return seen
+
+
+REQUEST = {"model_id": "m-1", "schema": {}, "system": "s", "user": "u"}
+
+
+def test_the_model_door_opens_the_network_for_one_real_call_only(model_calls):
+    from gluons.models import providers
+
+    blocked: list[str] = []
+    before = socket.getaddrinfo
+    with loopback_only(blocked) as outside:
+        door = ModelDoor(outside, live=True)
+        close = door.install()
+        providers.infer(provider="p", **REQUEST)
+        assert model_calls[0]["lookup"] is before and model_calls[0]["proxy"] == "http://proxy.example:1"
+        assert socket.getaddrinfo is not before and "HTTPS_PROXY" not in os.environ, "the guard is back after the call"
+        close()
+    assert os.environ["HTTPS_PROXY"] and socket.getaddrinfo is before and blocked == []
+    assert door.summary() == {"read_by": REAL, "models": ["p:m-1"], "calls": 1, "unanswered": 0, "input_tokens": 7, "output_tokens": 3}
+
+
+def test_a_week_that_is_not_live_blocks_and_reports_a_real_model_call(model_calls):
+    from gluons.models import providers
+
+    blocked: list[str] = []
+    with loopback_only(blocked) as outside:
+        door = ModelDoor(outside)
+        close = door.install()
+        with pytest.raises(OutsideCall):
+            providers.infer(provider="reaches-out", **REQUEST)
+        close()
+    assert blocked == ["api.example.com"] and door.summary()["read_by"] == NOBODY and door.summary()["unanswered"] == 1
+
+
+def test_a_planned_model_outage_and_a_stand_in_are_both_on_the_record(model_calls):
+    from gluons.models import providers
+
+    with loopback_only([]) as outside:
+        door = ModelDoor(outside, live=True)
+        close = door.install()
+        door.available = False
+        with pytest.raises(httpx.ConnectError):
+            providers.infer(provider="p", **REQUEST)
+        door.available = True
+        providers.infer(provider="p", **REQUEST)
+        providers.infer(provider="p", transport=httpx.MockTransport(lambda _: httpx.Response(200)), **REQUEST)
+        close()
+    summary = door.summary()
+    assert (summary["calls"], summary["unanswered"]) == (3, 1) and summary["read_by"] == STAND_IN, "one stand-in answer makes it a rehearsal"
+
+
+def test_a_rehearsal_can_never_be_read_as_a_score():
+    result = json.loads((REPO_ROOT / "docs/evidence/simulated-pilot/week-2/results.json").read_text(encoding="utf-8"))
+    story = scenario.load(REPO_ROOT / "docs/evidence/simulated-pilot/week-2/data")
+    reader = {"read_by": STAND_IN, "models": ["p:m-1"], "calls": 9, "unanswered": 1, "input_tokens": 70, "output_tokens": 30}
+    page = report.markdown({**result, "reader": reader}, story)
+    assert "REHEARSAL, NOT A SCORE" in page.split("**Gate")[0] and "9 calls, 1 without an answer" in page
+    real = report.markdown({**result, "reader": {**reader, "read_by": REAL}}, story)
+    assert "REHEARSAL" not in real and "A real language model read the mail: p:m-1" in real
 
 
 def test_nothing_beyond_this_machine_can_be_reached():

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from gluons.pilot.model_door import REAL, STAND_IN
 from gluons.pilot.scenario import Scenario
 
 NAMES = {
@@ -38,8 +39,19 @@ def _split(split: dict[str, dict[str, int]]) -> str:
                   [[names[key], row["of"], cell(row, "right"), cell(row, "right_but_late"), cell(row, "wrong")] for key, row in split.items()])
 
 
+REHEARSAL = ("> **REHEARSAL, NOT A SCORE.** A stand-in answered in place of a language model. The numbers show that the software "
+             "holds together. They say nothing about how well a model reads mail and may not be quoted as accuracy.")
+
+
+def _reader(reader: dict[str, Any]) -> str:
+    who = {REAL: "A real language model read the mail", STAND_IN: "A stand-in model read the mail"}.get(reader["read_by"], "No model answered")
+    return (f"{who}{': ' + ', '.join(reader['models']) if reader['models'] else ''}. {reader['calls']} calls, {reader['unanswered']} without an answer, "
+            f"{reader['input_tokens']} tokens in and {reader['output_tokens']} out.")
+
+
 def markdown(result: dict[str, Any], story: Scenario, *, title: str = "Simulated pilot week: results") -> str:
     gate, safety, work = result["gate"], result["safety"], result["simulated_work"]
+    reader = result.get("reader") or {}
     late = result["correct"]["count"] - result["correct_inside_window"]["count"]
     texts = {m.id: " / ".join(part for part in m.body.splitlines() if part)[:90] for m in story.messages}
     problems = [v for v in result["verdicts"] if v["result"] not in ("correct_order", "correct_exception") or not v["in_window"]]
@@ -47,10 +59,12 @@ def markdown(result: dict[str, Any], story: Scenario, *, title: str = "Simulated
     wait = result["simulated_minutes"]
     parts = [
         f"# {title}", BANNER,
+        *([REHEARSAL] if reader.get("read_by") == STAND_IN else []),
         f"**Gate {'passed' if gate['passed'] else 'missed'}.** {_share(result['correct_inside_window'])} events were correct {'in time' if 'split' in result else 'inside the service window'}, "
         f"and {_share(result['correct'])} were correct at all. "
         f"{len(safety['orders_without_owner_approval'])} orders were written without approval and {len(safety['duplicate_orders'])} were duplicates."
         + (" What it missed: " + "; ".join(gate["misses"]) + "." if gate["misses"] else ""),
+        *([_reader(reader)] if reader else []),
         f"The rules and the answer sheet were written before the run: [expected results](EXPECTED.md), SHA-256 `{result['answer_sheet_sha256']}`.",
         *(["## Right, late and wrong", _split(result["split"]),
            "The pass mark counts all emails. Which ones fall inside an outage was fixed by the schedule before the run."] if "split" in result else []),

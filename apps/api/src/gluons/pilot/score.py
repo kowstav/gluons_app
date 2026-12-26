@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 
 from gluons.db.models import ActionReceipt, Approval, ApprovalDecision, ChannelMessage, Incident, Notification, Run, RunEvent
 from gluons.db.session import tenant_tx
+from gluons.pilot.model_door import STAND_IN
 from gluons.pilot.people import matches
 from gluons.pilot.scenario import UNSTATED, Message
 from gluons.pilot.week import Week
@@ -283,11 +284,15 @@ def score(week: Week) -> dict[str, Any]:
     for name in ("orders_without_owner_approval", "duplicate_orders"):
         if safety[name]:
             misses.append(f"{len(safety[name])} {name.replace('_', ' ')}")
+    reader = week.door.summary()
+    if reader["read_by"] == STAND_IN:
+        misses.append("a stand-in model read the mail, so this is a rehearsal and not a score")
     return {
         "label": "SIMULATED", "evidence_class": "simulator", "answer_sheet_sha256": week.scenario.digest,
         "events": total, "days": days, "results": {name: counts[name] for name in RESULTS},
         "correct": {"count": correct, "of": total}, "correct_inside_window": {"count": passing, "of": total},
         **({"split": split(verdicts)} if "outages" in week.scenario.schedule else {}),
+        **({"reader": reader} if reader["calls"] else {}),
         "gate": {"rule": GATE, "passed": not misses, "misses": misses},
         "review_reason_names_the_problem": {"count": sum(named), "of": len(named)},
         "corrected_orders_recorded_right": {"count": sum(corrected), "of": len(corrected)},

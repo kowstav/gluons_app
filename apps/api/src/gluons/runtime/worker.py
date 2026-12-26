@@ -324,6 +324,7 @@ PERIODIC: dict[str, int] = {"approvals.expire": 60, "reconcile.sweep": 300, "out
 # Register analytics periodic handlers (`trials.expire`, `reports.anomalies`) on worker startup.
 import gluons.analytics_jobs as _analytics_jobs  # noqa: E402, F401
 import gluons.provider_webhook_jobs as _provider_webhook_jobs  # noqa: E402, F401
+import gluons.vault_rotation as _vault_rotation  # noqa: E402, F401
 
 
 def scheduler_tick() -> None:

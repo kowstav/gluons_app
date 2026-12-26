@@ -1,14 +1,17 @@
 """WhatsApp public signature boundary and authenticated owner setup/media reads."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from gluons.api.deps import PrincipalDep
 from gluons.core import GluonsError
-from gluons.whatsapp import service
+from gluons.ratelimit import limited
+from gluons.whatsapp import data_deletion, service
 
 router = APIRouter(tags=["WhatsApp"])
 
@@ -54,6 +57,16 @@ async def webhook(request: Request) -> dict:
         if len(body) > service.MAX_WEBHOOK_BYTES:
             raise GluonsError("PAYLOAD_TOO_LARGE", "Webhook body exceeds the limit.", status=413)
     return await run_in_threadpool(service.receive_webhook, bytes(body), request.headers.get("X-Hub-Signature-256", ""))
+
+
+@router.post("/v1/webhooks/meta/data-deletion")
+def request_data_deletion(signed_request: Annotated[str, Form(max_length=data_deletion.MAX_BYTES)], _: Any = limited("data_deletion")) -> dict:
+    return data_deletion.receive(signed_request)
+
+
+@router.get("/v1/data-deletion/{code}")
+def data_deletion_status(code: str, _: Any = limited("data_deletion")) -> dict:
+    return data_deletion.status(code)
 
 
 @router.get("/v1/whatsapp/connections/{connection_id}/media/{media_id}")
