@@ -185,6 +185,7 @@ def test_the_heldout_runner_tests_the_exact_words_and_shape_the_product_sends(wo
     checked_reading = order_model.read(read_order("2 cases FISH-1"), tenant_id=world.tenant_id, text="2 cases FISH-1", subject="Order")
     task = heldout.TASKS[sent["purpose"]]
     assert (sent["system"], sent["schema"]) == (task.system, task.schema)
+    assert sent["model_policy"]["max_output_tokens"] == task.output_limit == order_model.OUTPUT_LIMIT
     assert sent["user"] == order_model.user_message("2 cases FISH-1", "Order")
     assert checked_reading.questions == ["Gluons' model could not read this email just now, so a person checks it."]
 
@@ -300,3 +301,29 @@ def test_the_model_is_sent_only_the_email_body_not_its_attachments(world, erp, o
     drain()
     assert calls == ["Hi, our order is attached. Thanks, Ana"]
     assert run_row(world, run).state["read_by_model"] is True
+
+
+def test_an_answer_cut_off_at_the_output_limit_goes_to_a_person(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
+    register(purpose)
+    limits = []
+
+    def infer(**kwargs):  # SIMULATED_MODEL that stops at the output limit, mid-answer.
+        limits.append(kwargs["max_output_tokens"])
+        return providers.InferenceResponse('{"is_order": true, "lines": [{"quote": "Please send FI', {"input_tokens": 400, "output_tokens": 768},
+                                           finished=False)
+    monkeypatch.setattr(providers, "infer", infer)
+    run = send(world, orders_task, "cut-off", "Please send FISH-1 x two cases")
+    drain()
+    assert limits and set(limits) == {order_model.OUTPUT_LIMIT}
+    review = pending_approval(world, run)
+    assert review.kind == "review" and "could not read this email" in review.summary
+    assert erp.orders() == []
+
+
+def test_the_output_limit_leaves_room_for_the_longest_answer_the_schema_allows():
+    """A full answer of plain order lines, at about four characters a token, fits within the limit."""
+    lines = [line(f"{n} cases of jasmine rice 25kg bags", n, "cases", "jasmine rice 25kg bags") for n in range(1, order_model.MAX_LINES + 1)]
+    answer = order_model.ModelReading(is_order=True, lines=lines, delivery_quote="for Thursday morning", unclear=["is it the large bag?"])
+    assert len(answer.model_dump_json()) / 4 < order_model.OUTPUT_LIMIT
+    with pytest.raises(ValueError):
+        order_model.ModelReading(is_order=True, lines=[*lines, lines[0]])

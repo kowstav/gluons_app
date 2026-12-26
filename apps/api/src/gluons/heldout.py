@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from sqlalchemy import func, select
 
 from gluons import billing, chat, model_gateway, order_model
-from gluons.config import REPO_ROOT
+from gluons.config import REPO_ROOT, get_settings
 from gluons.core import GluonsError, fingerprint, new_id, not_found, utcnow, validation_failed
 from gluons.db.models import ModelDescriptor, ModelEvalResult, Organization
 from gluons.db.session import system_tx, tenant_tx
@@ -42,6 +42,8 @@ class Task:
     system: str
     # How an answer is judged against a case's expected fields, given the case input. None means exactly.
     judge: Callable[[dict[str, Any], dict[str, Any], str], bool] | None = None
+    # The output limit the product calls with, so a run tests the limit the model will meet and prices it.
+    output_limit: int = OUTPUT_LIMIT
 
 
 # Every model purpose in the product, with the exact words and shape it runs with. A test compares them with
@@ -50,7 +52,8 @@ TASKS = {chat.MODEL_PURPOSE: Task(
     chat.IntentChoice,
     "Pick the one intent that matches the owner's request, or unknown. You decide no permissions and take no action."),
     # Each case's input is order_model.user_message(email text, subject): exactly what the product sends.
-    order_model.MODEL_PURPOSE: Task(order_model.ModelReading, order_model.MODEL_SYSTEM, order_model.same_reading)}
+    order_model.MODEL_PURPOSE: Task(order_model.ModelReading, order_model.MODEL_SYSTEM, order_model.same_reading,
+                                     order_model.OUTPUT_LIMIT)}
 
 
 class Case(BaseModel):
@@ -91,17 +94,35 @@ class Suite(BaseModel):
         return self
 
 
-def load(path: Path) -> Suite:
-    resolved = path.resolve()
-    if resolved.stat().st_size > MAX_SUITE_BYTES:
+def _read_bucket(address: str) -> bytes:
+    """A private suite kept in the deployment's evidence bucket, so it never enters the public repository."""
+    from google.cloud import storage  # type: ignore[attr-defined]
+
+    bucket, _, name = address.removeprefix("gs://").partition("/")
+    if not bucket or not name:
+        raise validation_failed("Give the test file as gs://bucket/path.")
+    blob = storage.Client().bucket(bucket).blob(name)
+    blob.reload()
+    if (blob.size or 0) > MAX_SUITE_BYTES:
         raise validation_failed("The test file is too large.")
+    return blob.download_as_bytes()
+
+
+def load(path: Path | str) -> Suite:
+    if str(path).startswith("gs://"):
+        data, resolved = _read_bucket(str(path)), None
+    else:
+        resolved = Path(path).resolve()
+        if resolved.stat().st_size > MAX_SUITE_BYTES:
+            raise validation_failed("The test file is too large.")
+        data = resolved.read_bytes()
     try:
-        suite = Suite.model_validate_json(resolved.read_text(encoding="utf-8"))
+        suite = Suite.model_validate_json(data.decode("utf-8"))
     except ValidationError as exc:
         # The cases are private, so report where the problem is and never the text.
         raise validation_failed("The test file does not match the format.", errors=[
             {"at": ".".join(str(part) for part in error["loc"]), "problem": error["msg"]} for error in exc.errors()][:20]) from exc
-    if not suite.example and resolved.is_relative_to(REPO_ROOT):
+    if not suite.example and resolved is not None and resolved.is_relative_to(REPO_ROOT):
         raise validation_failed("Keep real test cases outside the repository. It is public, so they would not stay held out.")
     return suite
 
@@ -129,7 +150,7 @@ def _descriptor(tenant_id: str, provider: str, model_id: str) -> ModelDescriptor
 def _worst_cost(suite: Suite, model: ModelDescriptor, case: Case) -> Decimal:
     task = TASKS[suite.purpose]
     size = providers.encoded_request_size(task.system, case.input, task.schema.model_json_schema())
-    return model_gateway.reservation(model, size, OUTPUT_LIMIT)
+    return model_gateway.reservation(model, size, task.output_limit)
 
 
 def price(suite: Suite, *, tenant_id: str, provider: str, model_id: str) -> dict[str, Any]:
@@ -165,6 +186,10 @@ def run(suite: Suite, *, tenant_id: str, provider: str, model_id: str, budget_us
         raise GluonsError("MODEL_KEY_REQUIRED", "No key is configured for this provider. An operator adds it.", status=409)
     if budget_usd is None or budget_usd <= 0:
         raise GluonsError("MODEL_BUDGET_REQUIRED", "Give the most this run may spend.", status=409)
+    ceiling = get_settings().evaluation_max_usd
+    if budget_usd > ceiling:
+        raise GluonsError("BUDGET_OVER_CEILING", "That limit is above the most a model test may spend here. Nothing was sent.",
+                          status=402, details={"limit_usd": str(budget_usd), "ceiling_usd": str(ceiling)})
     model = _descriptor(tenant_id, provider, model_id)
     most = sum((_worst_cost(suite, model, case) for case in suite.cases), Decimal(0))
     if most > budget_usd:
@@ -202,7 +227,7 @@ def _ask(suite: Suite, model: ModelDescriptor, case: Case, task: Task, tenant_id
     try:
         response = providers.infer(provider=model.provider, model_id=model.model_id, schema=task.schema.model_json_schema(),
                                    system=task.system + model_gateway.UNTRUSTED_NOTICE, user=case.input,
-                                   max_output_tokens=OUTPUT_LIMIT, transport=transport)
+                                   max_output_tokens=task.output_limit, transport=transport)
         cost, basis = model_gateway.task_cost(model, response.usage), "token_rate_estimate"
     except (httpx.TransportError, GluonsError) as exc:
         error = exc
@@ -236,8 +261,8 @@ def _record(suite: Suite, result: dict[str, Any], missed: list[Case], spent: Dec
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m gluons.heldout", description="Test a model on private, held-out cases.")
-    parser.add_argument("--suite", type=Path, required=True)
+    parser = argparse.ArgumentParser(prog="gluons heldout", description="Test a model on private, held-out cases.")
+    parser.add_argument("--suite", required=True, help="A file path, or gs://bucket/path for a suite kept in a bucket")
     parser.add_argument("--business", required=True, help="The business whose budget pays for the run")
     parser.add_argument("--provider", required=True)
     parser.add_argument("--model", required=True)

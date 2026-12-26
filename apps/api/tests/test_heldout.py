@@ -19,6 +19,15 @@ from gluons.models import providers
 EXAMPLE = Path(__file__).resolve().parents[3] / "docs/execution/fixtures/heldout.example.json"
 
 
+@pytest.fixture(autouse=True)
+def roomy_ceiling(monkeypatch):
+    """These stand-in prices are far above real ones, so the tests lift the $0.15 ceiling a deployment ships with."""
+    monkeypatch.setenv("GLUONS_EVALUATION_MAX_USD", "10")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def key(monkeypatch):
     monkeypatch.setenv("GLUONS_OPENAI_API_KEY", "provider-double-only")
@@ -183,3 +192,59 @@ def test_the_command_only_prices_a_run_until_told_to_spend(world, model, monkeyp
     assert Decimal(shown["most_it_can_cost_usd"]) > 0 and shown["key_configured"] is False
     assert heldout.main([*command, "--budget-usd", "5", "--yes"]) == 2
     assert json.loads(capsys.readouterr().err)["error"] == "MODEL_KEY_REQUIRED" and seen == []
+
+
+def test_a_limit_above_the_deployment_ceiling_is_refused_before_anything_is_sent(world, key, model, monkeypatch):
+    monkeypatch.delenv("GLUONS_EVALUATION_MAX_USD")
+    get_settings.cache_clear()
+    assert get_settings().evaluation_max_usd == Decimal("0.15")
+    monkeypatch.setattr(providers, "infer", lambda **_: pytest.fail("nothing may be sent"))
+    with pytest.raises(GluonsError) as refused:
+        heldout.run(suite(), tenant_id=world.tenant_id, provider="openai", model_id=model, budget_usd=Decimal("0.16"))
+    assert refused.value.code == "BUDGET_OVER_CEILING"
+
+
+def test_a_suite_can_be_read_from_the_private_bucket(monkeypatch, tmp_path):
+    data = suite().model_dump_json().encode()
+    asked = []
+    monkeypatch.setattr(heldout, "_read_bucket", lambda address: asked.append(address) or data)
+    loaded = heldout.load("gs://gluons-evidence/evidence/heldout/orders.json")
+    assert asked == ["gs://gluons-evidence/evidence/heldout/orders.json"] and len(loaded.cases) == 30
+
+
+def test_registering_a_model_records_a_sourced_price_once(world):
+    from gluons import model_catalog
+    model_id = new_id("gemini")
+    first = model_catalog.register(provider="google", model_id=model_id, input_usd_per_mtok=Decimal("0.25"),
+                                   output_usd_per_mtok=Decimal("1.5"), price_source="https://cloud.google.com/vertex-ai/generative-ai/pricing")
+    again = model_catalog.register(provider="google", model_id=model_id, input_usd_per_mtok=Decimal("0.25"),
+                                   output_usd_per_mtok=Decimal("1.5"), price_source="https://cloud.google.com/vertex-ai/generative-ai/pricing")
+    assert first["new"] is True and again["new"] is False and again["id"] == first["id"]
+    with pytest.raises(GluonsError):
+        model_catalog.register(provider="google", model_id=model_id, input_usd_per_mtok=Decimal("0.25"),
+                               output_usd_per_mtok=Decimal("1.5"), price_source="a page I read")
+    with system_tx() as session:
+        rows = session.execute(select(ModelDescriptor).where(ModelDescriptor.model_id == model_id)).scalars().all()
+    assert len(rows) == 1 and rows[0].price_source.startswith("https://")
+
+
+def test_the_first_order_reading_test_fits_under_the_ceiling_on_gemini_flash_lite(world):
+    """45 order emails of about 2,000 characters each, priced at the worst case the runner reserves."""
+    from gluons import order_model
+    task = heldout.TASKS[order_model.MODEL_PURPOSE]
+    model = ModelDescriptor(provider="google", model_id="gemini-3.1-flash-lite", input_usd_per_mtok=Decimal("0.25"),
+                            output_usd_per_mtok=Decimal("1.5"))
+    email = order_model.user_message("2 cases FISH-1\n" * 133, "Order for Thursday")
+    size = providers.encoded_request_size(task.system, email, task.schema.model_json_schema())
+    assert 45 * model_gateway.reservation(model, size, task.output_limit) < Decimal("0.15")
+
+
+def test_the_operator_command_passes_its_options_on_whole(monkeypatch):
+    from gluons import cli
+    seen = []
+    monkeypatch.setattr(heldout, "main", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr("sys.argv", ["gluons", "heldout", "--suite=gs://b/evidence/x.json", "--business=org_1", "--provider=google",
+                                     "--model=gemini-3.1-flash-lite", "--budget-usd=0.15", "--yes"])
+    assert cli.main() == 0
+    assert seen == [["--suite=gs://b/evidence/x.json", "--business=org_1", "--provider=google", "--model=gemini-3.1-flash-lite",
+                     "--budget-usd=0.15", "--yes"]]

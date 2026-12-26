@@ -7,6 +7,7 @@ output "media_kms_key_name" { value = module.security.media_kms_key_name }
 output "secret_ids" { value = module.security.secret_ids }
 output "service_accounts" { value = module.identities.emails }
 output "backend_urls" { value = module.services.backend_urls }
+output "runtime_env" { value = local.runtime_env }
 output "web_service" { value = module.services.web_url }
 output "public_origins" {
   value = { api = local.api_url, web = local.web_url }
