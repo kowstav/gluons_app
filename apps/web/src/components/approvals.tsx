@@ -34,7 +34,7 @@ function Card({ approval, organizationId, canDecide, chosen, onDecided }: {
     });
   }
   const form = <DecisionForm canDecide={canDecide} busy={change.busy} onSubmit={decide} />;
-  return <Section title={approval.title} meta={<><Place environment={approval.environment} /> <Tag tone={TONE[approval.status]}>{approval.status === "pending" ? "Needs you" : sentence(human(approval.status))}</Tag></>}>
+  return <Section title={approval.title} meta={<span><Place environment={approval.environment} /> <Tag tone={TONE[approval.status]}>{approval.status === "pending" ? "Needs you" : sentence(human(approval.status))}</Tag></span>}>
     <Outcome change={change} />
     {approval.amount_minor != null && <p className="r-amount">{amount(approval.amount_minor, currency)}</p>}
     <p className="r-summary">{approval.summary}</p>
