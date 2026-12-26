@@ -63,6 +63,9 @@ locals {
     var.enable_vertex_ai ? {
       GLUONS_GOOGLE_GENAI_PROJECT = var.project_id
     } : {},
+    var.enable_vertex_ai && var.vertex_ai_location != "" ? {
+      GLUONS_GOOGLE_GENAI_LOCATION = var.vertex_ai_location
+    } : {},
   )
 }
 
