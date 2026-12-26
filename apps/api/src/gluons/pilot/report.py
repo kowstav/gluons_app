@@ -46,7 +46,8 @@ REHEARSAL = ("> **REHEARSAL, NOT A SCORE.** A stand-in answered in place of a la
 def _reader(reader: dict[str, Any]) -> str:
     who = {REAL: "A real language model read the mail", STAND_IN: "A stand-in model read the mail"}.get(reader["read_by"], "No model answered")
     return (f"{who}{': ' + ', '.join(reader['models']) if reader['models'] else ''}. {reader['calls']} calls, {reader['unanswered']} without an answer, "
-            f"{reader['input_tokens']} tokens in and {reader['output_tokens']} out.")
+            f"{reader['input_tokens']} tokens in and {reader['output_tokens']} out."
+            + (f" Gluons booked ${reader['booked_usd']} against a limit of ${reader['limit_usd']}." if "booked_usd" in reader else ""))
 
 
 def markdown(result: dict[str, Any], story: Scenario, *, title: str = "Simulated pilot week: results") -> str:

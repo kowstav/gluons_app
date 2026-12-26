@@ -20,11 +20,12 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import httpx
 from sqlalchemy import select, update
 
 from gluons.config import get_settings
 from gluons.core import GluonsError
-from gluons.pilot import recovery, scenario
+from gluons.pilot import model_plan, recovery, scenario
 from gluons.pilot.clock import SimClock
 from gluons.pilot.erp import ErpSimulator
 from gluons.pilot.mailbox import ACCESS_TOKEN, Mailbox
@@ -335,7 +336,7 @@ class _Player:
 
 
 @contextmanager
-def disposable_database(folder: Path) -> Iterator[Any]:
+def disposable_database(folder: Path, *, rehearsal: bool = False) -> Iterator[Any]:
     """A PostgreSQL cluster of its own, deleted afterwards. It never touches a development or hosted database."""
     from gluons import devdb
     from gluons.db.session import reset_engines
@@ -343,7 +344,8 @@ def disposable_database(folder: Path) -> Iterator[Any]:
     saved = dict(os.environ)
     db = devdb.start(folder / "postgres", database="gluons_simulated_pilot")
     os.environ.update({**db.environment(), "GLUONS_ENV": "test", "GLUONS_MAIL_DIR": str(folder / "outbox"), "GLUONS_MAIL_TRANSPORT": "file",
-                       "GLUONS_RATE_LIMITS_ENABLED": "false", "GLUONS_PUBSUB_EVENTS_TOPIC": ""})
+                       "GLUONS_RATE_LIMITS_ENABLED": "false", "GLUONS_PUBSUB_EVENTS_TOPIC": "",
+                       **({"GLUONS_GOOGLE_GENAI_PROJECT": "rehearsal-only"} if rehearsal else {})})
     get_settings.cache_clear()
     reset_engines()
     try:
@@ -358,16 +360,24 @@ def disposable_database(folder: Path) -> Iterator[Any]:
 
 
 @contextmanager
-def simulate(*, days: int = 7, data: Path = scenario.DATA, live_model: bool = False) -> Iterator[Week]:
+def simulate(*, days: int = 7, data: Path = scenario.DATA, plan: model_plan.Plan | None = None, live_model: bool = False) -> Iterator[Week]:
     """Plays the first `days` days and yields the finished week with its database still open.
 
-    `live_model` lets the reader reach a real model provider, which receives the invented emails and charges for it."""
+    With a `plan`, a model reads the mail beside the fixed rules: a stand-in, or with `live_model` the real provider,
+    which receives the invented emails and charges for it."""
     if get_settings().env not in ENVIRONMENTS:
         raise RuntimeError("The simulated pilot runs on a developer machine or in CI only.")
     from gluons.db import session as _session  # noqa: F401 - loads modules the clock must reach
     from gluons.runtime import worker  # noqa: F401
 
     story = scenario.load(data)
+    if live_model:
+        if plan is None:
+            raise RuntimeError("A real model needs a plan with its price, its evaluation and a spending limit.")
+        cost = model_plan.most_it_can_cost(story, plan)
+        problems = plan.problems() + ([] if cost["fits_the_limit"] else [f"The week could cost {cost['most_it_can_cost_usd']} USD, over the limit."])
+        if problems:
+            raise RuntimeError("Nothing was sent. " + " ".join(problems))
     folder = Path(tempfile.mkdtemp(prefix="gluons-pilot-"))
     begins = story.at(story.schedule["week"]["starts"])
     ends = story.at(story.schedule["week"]["ends"])
@@ -375,15 +385,18 @@ def simulate(*, days: int = 7, data: Path = scenario.DATA, live_model: bool = Fa
     erp, mailbox = ErpSimulator(folder), Mailbox(story.business["mailbox"])
     blocked: list[str] = []
     try:
-        with disposable_database(folder) as db, loopback_only(blocked) as outside:
+        with disposable_database(folder, rehearsal=plan is not None and not live_model) as db, loopback_only(blocked) as outside:
             clock = SimClock(db.migration_url)
-            door = ModelDoor(outside, live=live_model)
+            door = ModelDoor(outside, live=live_model, stand_in=None if live_model or plan is None else httpx.MockTransport(model_plan.stand_in))
+            forget = model_plan.rehearse() if door.stand_in else None
             undo, close = _point_at_simulators(mailbox, erp), door.install()
             try:
                 clock.install()
                 clock.jump(begins - timedelta(hours=12))
                 erp.start()
                 principal, automation_id, accounts = _business(story, erp, mailbox)
+                if plan is not None:
+                    model_plan.register(principal.tenant_id, plan, rehearsal=not live_model)
                 owner = Owner(principal, story, lambda reference: None)
                 week = Week(story, clock, mailbox, erp, owner, principal.tenant_id, automation_id, accounts, door, blocked_calls=blocked, until=stop)
                 owner.message_for = week.message_for
@@ -394,6 +407,8 @@ def simulate(*, days: int = 7, data: Path = scenario.DATA, live_model: bool = Fa
             finally:
                 close()
                 undo()
+                if forget is not None:
+                    forget()
                 clock.restore()
     finally:
         erp.stop()

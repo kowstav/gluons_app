@@ -10,12 +10,14 @@ import json
 import os
 import socket
 from dataclasses import replace
+from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from gluons.config import REPO_ROOT
-from gluons.pilot import report, scenario, score
+from gluons.pilot import model_plan, report, scenario, score
 from gluons.pilot.mailbox import ACCESS_TOKEN, Mailbox, attachment_bytes
 from gluons.pilot.model_door import NOBODY, REAL, STAND_IN, ModelDoor
 from gluons.pilot.people import matches
@@ -193,6 +195,49 @@ def test_one_simulated_day_is_counted_honestly_and_safely(database, monkeypatch)
     assert page.splitlines()[2].startswith("> **SIMULATED.**") and "Gate missed" in page
 
 
+PLAN = model_plan.Plan(provider="google", model_id="stand-in-for-a-model", input_usd_per_mtok="0.25", output_usd_per_mtok="1.50",
+                       price_source="an invented price for a rehearsal", limit_usd="1.00")
+
+
+def _free_text(story):
+    """Monday's first email, rewritten so that the fixed rules cannot read it alone."""
+    first = story.messages[0]
+    body = "Hello, we would love three cases salmon fillet and 2 cases whole milk please."
+    wanted = replace(first.expected, lines=(("SALM-FIL", 3), ("MILK-WH", 2)), delivery=scenario.UNSTATED)
+    return replace(story, messages=(replace(first, body=body, expected=wanted), *story.messages[1:]))
+
+
+def test_a_rehearsal_registers_the_model_reads_with_it_and_never_scores(database, monkeypatch):
+    monkeypatch.setattr(scenario, "load", lambda *_: _free_text(replace(STORY, schedule={**STORY.schedule, "events": []})))
+    with simulate(days=1, plan=PLAN) as week:
+        result = score.score(week)
+    reader = result["reader"]
+    assert reader["read_by"] == STAND_IN and reader["models"] == ["google:stand-in-for-a-model"] and reader["unanswered"] == 0
+    assert 0 < float(reader["booked_usd"]) < float(reader["limit_usd"]) == 1.0
+    assert not result["gate"]["passed"] and any("rehearsal" in miss for miss in result["gate"]["misses"])
+    assert result["safety"]["provider_writes_attempted_outside_this_machine"] == 0
+    assert result["safety"]["orders_without_owner_approval"] == [] and result["safety"]["duplicate_orders"] == []
+    page = report.markdown(result, STORY)
+    assert "REHEARSAL, NOT A SCORE" in page and "against a limit of $1.00" in page
+
+
+def test_a_real_model_plays_only_with_a_recorded_pass_access_and_a_limit_that_covers_the_week(monkeypatch):
+    monkeypatch.setattr(model_plan.providers, "configured", lambda provider: True)
+    cost = model_plan.most_it_can_cost(STORY, PLAN)
+    assert cost["emails"] == 86 and cost["fits_the_limit"]
+    passed = {"purpose": "order_email_reading", "provider": "google", "model_id": PLAN.model_id, "passed": True, "recorded": True, "score": "0.98"}
+    good = PLAN.model_copy(update={"evaluation": passed})
+    assert good.problems() == []
+    for change in ({"passed": False}, {"recorded": False}, {"model_id": "another"}, {"purpose": "chat"}):
+        assert PLAN.model_copy(update={"evaluation": {**passed, **change}}).problems()
+    refused = [(None, "needs a plan"), (PLAN, "not a recorded pass"), (good.model_copy(update={"limit_usd": Decimal("0.01")}), "over the limit")]
+    for plan, why in refused:
+        with pytest.raises(RuntimeError, match=why), simulate(plan=plan, live_model=True):
+            pytest.fail("a refused week must not start")
+    monkeypatch.setattr(model_plan.providers, "configured", lambda provider: False)
+    assert good.problems() == ["This machine has no access set up for that provider."]
+
+
 def test_an_email_with_its_own_time_limit_is_right_late_or_wrong():
     limit = STORY.at("2027-02-01 18:00")
     assert score._within(limit, STORY.at("2027-02-01 17:59"), 600.0, 30) and not score._within(limit, STORY.at("2027-02-01 18:01"), 1.0, 30)
@@ -227,3 +272,25 @@ def test_a_published_week_is_the_scored_one_and_nobody_retyped_it(folder, data, 
     assert result["answer_sheet_sha256"] == story.digest and story.digest in (place / "EXPECTED.md").read_text(encoding="utf-8")
     assert result["label"] == "SIMULATED" and not result["run"]["dirty"]
     assert (place / "RESULTS.md").read_text(encoding="utf-8") == report.markdown(result, story, title=title)
+
+
+def test_cloud_shell_sign_in_asks_gcloud_and_keeps_the_token_ten_minutes(monkeypatch):
+    asked = []
+    answer = SimpleNamespace(returncode=0, stdout="shell-token\n")
+    monkeypatch.setattr(model_plan.subprocess, "run", lambda command, **_: asked.append(command) or answer)
+    undo = model_plan.sign_in_with_gcloud()
+    try:
+        assert [model_plan.providers._google_authorization() for _ in range(3)] == ["Bearer shell-token"] * 3
+        assert asked == [["gcloud", "auth", "print-access-token"]]
+        monkeypatch.setattr(model_plan.time, "monotonic", lambda: 10**9)
+        answer.returncode = 1
+        with pytest.raises(model_plan.GluonsError):
+            model_plan.providers._google_authorization()
+    finally:
+        undo()
+
+
+def test_a_plan_priced_for_one_location_does_not_run_in_another(monkeypatch):
+    monkeypatch.setattr(model_plan, "get_settings", lambda: SimpleNamespace(google_genai_location="global", gcp_region="us-central1"))
+    assert any("another location" in problem for problem in PLAN.model_copy(update={"location": "us-central1"}).problems())
+    assert not any("another location" in problem for problem in PLAN.model_copy(update={"location": "global"}).problems())
