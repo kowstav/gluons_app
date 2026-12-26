@@ -14,8 +14,8 @@ One block in Cloud Shell, with no copy of the repository. Before pasting it:
 
 The block then:
 
-- checks for free whether us-central1 offers the model, and uses the global endpoint if not (Google may then process
-  the text outside the US);
+- checks for free whether us-central1 offers the model. Only a "not found" answer (404) moves it to the global endpoint,
+  where Google may process the text outside the US; any other error stops before anything changes;
 - lets the worker use Vertex AI;
 - records the model with its sourced price;
 - runs every case once with a $0.15 limit. Before any call it stops with a plain message if the business's monthly budget
@@ -38,7 +38,12 @@ gemini_test() {
   CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
     -H 'Content-Type: application/json' -d '{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}' \
     "https://$R-aiplatform.googleapis.com/v1/projects/$P/locations/$R/publishers/google/models/$M:countTokens")
-  if [ "$CODE" = 200 ]; then LOC=$R; IN=0.275; OUT=1.65; else LOC=global; IN=0.25; OUT=1.50; fi
+  # Only "not offered here" (404) moves the text to the global endpoint. Any other answer stops before anything changes.
+  case "$CODE" in
+    200) LOC=$R; IN=0.275; OUT=1.65 ;;
+    404) LOC=global; IN=0.25; OUT=1.50 ;;
+    *) echo "us-central1 answered $CODE, not 200 or 404, so nothing changed. Try again later, or send that number."; return 1 ;;
+  esac
   echo "Gemini runs in: $LOC (us-central1 answered $CODE)"
   # 2. Let the worker use Vertex AI. Nothing is charged until a call is made.
   gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$WORKER" --role=roles/aiplatform.user --condition=None --quiet >/dev/null || return 1

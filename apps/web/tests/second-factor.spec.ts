@@ -3,7 +3,14 @@ import { authenticatorCode, enterEmailCode, fitsTheScreen, mailBody, newOwner, v
 
 /** Turns the authenticator on from Account security and returns its key and recovery codes. */
 async function setUpAuthenticator(page: Page) {
-  await page.getByRole("button", { name: "Set up authenticator", exact: true }).click();
+  const button = page.getByRole("button", { name: "Set up authenticator", exact: true });
+  await expect(button).toBeEnabled();
+  // Waiting for the API's own answer means a failure names its cause, not only a missing picture.
+  const [enrolled] = await Promise.all([
+    page.waitForResponse(response => response.url().includes("/v1/auth/mfa/enroll") && response.request().method() === "POST"),
+    button.click(),
+  ]);
+  expect(enrolled.status(), await enrolled.text()).toBe(200);
   await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
   const secret = (await page.locator(".t-key code").textContent())!;
   await page.getByLabel("Authenticator code", { exact: true }).fill(authenticatorCode(secret));
