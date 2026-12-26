@@ -127,8 +127,10 @@ def _model_register(args: argparse.Namespace) -> int:
 
 
 def _heldout(args: argparse.Namespace) -> int:
+    """Always exits 0 once it has printed its answer: a Cloud Run job retries a failed task, which would pay twice."""
     from gluons import heldout
-    return heldout.main(args.rest)
+    heldout.main(args.rest)
+    return 0
 
 
 def main() -> int:

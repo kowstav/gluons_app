@@ -1,61 +1,80 @@
 # Gemini for reading order emails, on staging
 
 The owner agreed (December 26, 2026) to send the subject and body of order emails to Google's Gemini on Vertex AI, without
-attachments or quoted mail, and to a first test limited to $0.15. Nothing below reads a real order. ADR-076 has the rules.
+attachments or quoted mail, and to a first test limited to $0.15. ADR-076 has the rules.
 
-Run each block in Cloud Shell with the staging project selected. No copy of the repository is needed. Every model test,
-including this first one, runs as the existing `gluons-staging-skills` job with its own arguments, under the worker's
-identity, which can read the evidence bucket and record a result.
+## Run the first test
 
-## 1. Switch Vertex on for the worker and record the price
+One block in Cloud Shell, with no copy of the repository. Before pasting it:
 
-Step 1 is a free check of whether us-central1 offers the model. If it doesn't, the block uses the global endpoint, where
-Google may process the text outside the US. Note the `LOC=` line it prints.
+1. Upload the private test file to Cloud Shell (⋮ → Upload). It never goes into the repository. The block moves it into the
+   private evidence bucket and deletes the Cloud Shell copy.
+2. Signed in to staging, open `/api/v1/organizations/current` on the staging web address and copy `id` into `BUSINESS`.
 
-```bash
-P=gluons; R=us-central1; M=gemini-3.1-flash-lite; JOB=gluons-staging-skills
-WORKER=$(gcloud run services describe gluons-staging-worker --project "$P" --region "$R" --format='value(spec.template.spec.serviceAccountName)')
-# 1. Free check: does us-central1 offer the model? Counting tokens is not billed and sends only the word "hello".
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
-  -H 'Content-Type: application/json' -d '{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}' \
-  "https://$R-aiplatform.googleapis.com/v1/projects/$P/locations/$R/publishers/google/models/$M:countTokens")
-if [ "$CODE" = 200 ]; then LOC=$R; IN=0.275; OUT=1.65; else LOC=global; IN=0.25; OUT=1.50; fi
-echo "us-central1 answered $CODE, so Gemini will run in: $LOC"
-# 2. Let the worker use Vertex AI. Nothing is charged until Gluons makes a call.
-gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$WORKER" --role=roles/aiplatform.user --condition=None --quiet --format='value(etag)'
-# 3. Record the model and its price. Gluons still won't use it until it passes the test.
-gcloud run jobs execute "$JOB" --project "$P" --region "$R" --wait \
-  --update-env-vars="GLUONS_GOOGLE_GENAI_PROJECT=$P,GLUONS_GOOGLE_GENAI_LOCATION=$LOC" \
-  --args="model-register,--provider=google,--model=$M,--input-usd=$IN,--output-usd=$OUT,--price-source=https://cloud.google.com/model-garden/pricing,--data-region=$LOC"
-gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=$JOB" --project "$P" --freshness=15m --limit=3 --order=asc --format='value(textPayload,jsonPayload)'
-echo "LOC=$LOC"
-```
+The block then:
 
-## 2. Price the first test, then run it
+- checks for free whether us-central1 offers the model, and uses the global endpoint if not (Google may then process
+  the text outside the US);
+- lets the worker use Vertex AI;
+- records the model with its sourced price;
+- runs every case once with a $0.15 limit. The run refuses before sending anything if its worst case is above the limit,
+  and no run may be given more than `GLUONS_EVALUATION_MAX_USD` ($0.15 unless raised). It charges the business's own
+  monthly budget, which needs room for it, and records a pass or fail only if every case was answered.
 
-Upload the test file to Cloud Shell first (⋮ → Upload). Find the business id while signed in to staging, at
-`/api/v1/organizations/current` on the web address. Set `LOC` to what block 1 printed. The first run only prices the test
-and makes no call.
+Both steps run as the existing `gluons-staging-skills` job with their own arguments, under the worker's identity, which can
+read the evidence bucket and record a result. The test step always ends its job as succeeded, so Cloud Run never retries,
+and pays for, a finished run. What it prints holds no case text.
 
 ```bash
-P=gluons; R=us-central1; M=gemini-3.1-flash-lite; JOB=gluons-staging-skills; LOC=us-central1
-BUSINESS=PASTE_THE_ID_HERE
-SUITE="gs://$P-gluons-staging-evidence/evidence/heldout/order-reading-tests.json"
-gcloud storage cp order-reading-tests.json "$SUITE"
-# Price only. No model call is made.
-gcloud run jobs execute "$JOB" --project "$P" --region "$R" --wait \
-  --update-env-vars="GLUONS_GOOGLE_GENAI_PROJECT=$P,GLUONS_GOOGLE_GENAI_LOCATION=$LOC" \
-  --args="heldout,--suite=$SUITE,--business=$BUSINESS,--provider=google,--model=$M"
-gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=$JOB" --project "$P" --freshness=15m --limit=40 --order=asc --format='value(textPayload,jsonPayload)'
+gemini_test() {
+  local P=gluons R=us-central1 M=gemini-3.1-flash-lite JOB=gluons-staging-skills
+  local BUSINESS=PASTE_THE_BUSINESS_ID    # Signed in to staging, open /api/v1/organizations/current on its web address and copy "id"
+  local FILE=order-reading-tests.json     # Upload it to Cloud Shell first with the ⋮ menu, then Upload
+  if [ ! -f "$FILE" ] || [ "$BUSINESS" = PASTE_THE_BUSINESS_ID ]; then echo "Upload $FILE and set BUSINESS first. Nothing changed."; return 1; fi
+  local WORKER CODE LOC IN OUT EXEC SUITE="gs://$P-gluons-staging-evidence/evidence/heldout/$FILE"
+  WORKER=$(gcloud run services describe gluons-staging-worker --project "$P" --region "$R" --format='value(spec.template.spec.serviceAccountName)')
+  # 1. Free check: does us-central1 offer the model? Counting tokens is not billed and sends only the word "hello".
+  CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+    -H 'Content-Type: application/json' -d '{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}' \
+    "https://$R-aiplatform.googleapis.com/v1/projects/$P/locations/$R/publishers/google/models/$M:countTokens")
+  if [ "$CODE" = 200 ]; then LOC=$R; IN=0.275; OUT=1.65; else LOC=global; IN=0.25; OUT=1.50; fi
+  echo "us-central1 answered $CODE, so Gemini runs in: $LOC"
+  # 2. Let the worker use Vertex AI. Nothing is charged until a call is made.
+  gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$WORKER" --role=roles/aiplatform.user --condition=None --quiet --format='value(etag)' >/dev/null
+  # 3. Move the test file into the private evidence bucket, and off Cloud Shell.
+  gcloud storage cp "$FILE" "$SUITE" && rm -f "$FILE"
+  local ENV="GLUONS_GOOGLE_GENAI_PROJECT=$P,GLUONS_GOOGLE_GENAI_LOCATION=$LOC"
+  # 4. Record the model and its price. 5. Run the 45 cases with a $0.15 limit. The run refuses, and sends nothing,
+  #    if its worst case is above the limit. Each prints one line of JSON with no case text.
+  for ARGS in "model-register,--provider=google,--model=$M,--input-usd=$IN,--output-usd=$OUT,--price-source=https://cloud.google.com/model-garden/pricing,--data-region=$LOC" \
+              "heldout,--suite=$SUITE,--business=$BUSINESS,--provider=google,--model=$M,--budget-usd=0.15,--yes"; do
+    EXEC=$(gcloud run jobs execute "$JOB" --project "$P" --region "$R" --wait --update-env-vars="$ENV" --args="$ARGS" --format='value(metadata.name)')
+    sleep 20  # Logs arrive a little after the job ends.
+    gcloud logging read "resource.type=cloud_run_job AND labels.\"run.googleapis.com/execution_name\"=$EXEC" --project "$P" \
+      --freshness=1h --format='json(jsonPayload)'
+  done
+  echo "Gemini location: $LOC"
+}
+gemini_test
 ```
 
-If the price shown under `most_it_can_cost_usd` is $0.15 or less, run the same `gcloud run jobs execute` line with
-`,--budget-usd=0.15,--yes` added to the end of `--args`. The run refuses any limit above `GLUONS_EVALUATION_MAX_USD`
-($0.15 unless changed), refuses before sending anything if the worst case is higher than the limit, and charges the
-business's own monthly budget, which needs room for it. It records a pass or fail only if every case was answered.
+### What it prints
 
-## 3. Use it for orders
+The model step prints `{"id": ..., "provider": "google", "model_id": "gemini-3.1-flash-lite", "new": true, ...}`. The test
+prints one line:
 
-Only after a recorded pass: set `enable_vertex_ai = true` (and `vertex_ai_location = "global"` if block 1 chose it) in
+```json
+{"purpose": "order_email_reading", "provider": "google", "model_id": "gemini-3.1-flash-lite", "score": "0.9556",
+ "minimum_score": "0.9", "passed": true, "critical_misses": [], "missed_by_kind": {"ordinary": 1, "ambiguous": 1, "hard_negative": 0},
+ "spent_usd": "0.0412", "mean_latency_ms": 1830, "recorded": true, "evidence": "held-out cases against the real provider",
+ "earlier_runs_of_this_suite": 0}
+```
+
+The figures above only show the shape. A refusal or a stop prints `{"error": "...", "message": "...", "details": {...}}`, which
+names at most a case id.
+
+## Use it for orders
+
+Only after a recorded pass: set `enable_vertex_ai = true` (and `vertex_ai_location = "global"` if the block chose it) in
 staging's Terraform variables and apply, so the worker service gets `GLUONS_GOOGLE_GENAI_PROJECT`. Until then the product
 never calls the model. An automation can still keep it out with `read_with_model: false`.

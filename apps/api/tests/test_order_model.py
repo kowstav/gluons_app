@@ -10,6 +10,7 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 
 from gluons import heldout, model_gateway, order_model
@@ -20,6 +21,12 @@ from helpers import drain
 from test_model_gateway import configured, register  # noqa: F401 - pytest fixture and helper
 from test_order_vertical import pending_approval, run_row
 from test_unclear_orders import orders_task, send  # noqa: F401 - pytest fixture
+
+
+@pytest.fixture(autouse=True)
+def no_pause(monkeypatch):
+    monkeypatch.setattr(order_model, "RETRY_DELAY_SECONDS", 0)
+
 
 SENT = datetime(2026, 12, 21, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles"))  # A Monday.
 
@@ -248,6 +255,31 @@ def test_a_model_that_is_down_sends_the_order_to_a_person(world, erp, orders_tas
     assert erp.orders() == []
 
 
+def test_a_brief_outage_is_tried_once_more_and_a_lasting_one_goes_to_a_person(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
+    register(purpose)
+    text = "Please send FISH-1 x two cases"
+    answer = {"is_order": True, "lines": [line(text, 2, "cases", "FISH-1")], "delivery_quote": None, "unclear": []}
+    calls = []
+
+    def infer(**kwargs):  # SIMULATED_MODEL: unreachable once, then answers.
+        calls.append(kwargs["user"])
+        if len(calls) == 1:
+            raise httpx.ConnectError("SIMULATED_MODEL outage")
+        return providers.InferenceResponse(json.dumps(answer), {"input_tokens": 400, "output_tokens": 80})
+    monkeypatch.setattr(providers, "infer", infer)
+    run = send(world, orders_task, "brief-outage", text)
+    drain()
+    assert len(calls) == 2
+    assert pending_approval(world, run).kind != "review"
+
+    lasting = simulated_model(monkeypatch, None)
+    run = send(world, orders_task, "lasting-outage", text)
+    drain()
+    assert len(lasting) == 1 + order_model.RETRIES
+    review = pending_approval(world, run)
+    assert review.kind == "review" and "could not read this email" in review.summary
+
+
 def test_a_model_that_disagrees_sends_the_order_to_a_person(world, erp, orders_task, configured, purpose, monkeypatch):  # noqa: F811
     register(purpose)
     simulated_model(monkeypatch, {"is_order": True, "lines": [line("2 cases FISH-1", 4, "cases", "FISH-1")], "delivery_quote": None, "unclear": []})
@@ -314,7 +346,7 @@ def test_an_answer_cut_off_at_the_output_limit_goes_to_a_person(world, erp, orde
     monkeypatch.setattr(providers, "infer", infer)
     run = send(world, orders_task, "cut-off", "Please send FISH-1 x two cases")
     drain()
-    assert limits and set(limits) == {order_model.OUTPUT_LIMIT}
+    assert limits == [order_model.OUTPUT_LIMIT], "a cut-off answer is not asked for again"
     review = pending_approval(world, run)
     assert review.kind == "review" and "could not read this email" in review.summary
     assert erp.orders() == []
@@ -327,3 +359,16 @@ def test_the_output_limit_leaves_room_for_the_longest_answer_the_schema_allows()
     assert len(answer.model_dump_json()) / 4 < order_model.OUTPUT_LIMIT
     with pytest.raises(ValueError):
         order_model.ModelReading(is_order=True, lines=[*lines, lines[0]])
+
+
+@pytest.mark.parametrize("got, wanted, right", [
+    ("FRIDAY AM", "FRIDAY", True),          # The rules can date only one side, and the words overlap.
+    ("FRIDAY", "FRIDAY AM", True),
+    ("Friday morning", "FRIDAY", True),     # Both dated, the same day.
+    ("Thursday", "FRIDAY", False),          # Both dated, different days.
+    ("next week sometime", "FRIDAY", False),  # Only one dated, and no overlap.
+    (None, "FRIDAY", False),
+])
+def test_a_delivery_quote_is_judged_by_its_day_or_its_words(got, wanted, right):
+    email = "Subject: Order\n\n2 cases FISH-1\nDeliver FRIDAY AM please, Friday morning works, or Thursday, next week sometime"
+    assert order_model._same_delivery(got, wanted, order_model._plain(email)) is right

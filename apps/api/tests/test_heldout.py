@@ -242,9 +242,9 @@ def test_the_first_order_reading_test_fits_under_the_ceiling_on_gemini_flash_lit
 def test_the_operator_command_passes_its_options_on_whole(monkeypatch):
     from gluons import cli
     seen = []
-    monkeypatch.setattr(heldout, "main", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr(heldout, "main", lambda argv: seen.append(argv) or 1)  # Did not pass, or stopped.
     monkeypatch.setattr("sys.argv", ["gluons", "heldout", "--suite=gs://b/evidence/x.json", "--business=org_1", "--provider=google",
                                      "--model=gemini-3.1-flash-lite", "--budget-usd=0.15", "--yes"])
-    assert cli.main() == 0
+    assert cli.main() == 0, "a hosted job must not retry, and pay for, a finished run"
     assert seen == [["--suite=gs://b/evidence/x.json", "--business=org_1", "--provider=google", "--model=gemini-3.1-flash-lite",
                      "--budget-usd=0.15", "--yes"]]

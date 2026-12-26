@@ -274,9 +274,10 @@ def main(argv: list[str] | None = None) -> int:
         target = {"tenant_id": args.business, "provider": args.provider, "model_id": args.model}
         result = run(suite, **target, budget_usd=args.budget_usd) if args.yes else price(suite, **target)
     except GluonsError as exc:
-        sys.stderr.write(json.dumps({"error": exc.code, "message": exc.message, "details": exc.details}, indent=2) + "\n")
+        # One line each, so a hosted log keeps the whole answer as one entry. Neither holds a case's text.
+        sys.stderr.write(json.dumps({"error": exc.code, "message": exc.message, "details": exc.details}) + "\n")
         return 2
-    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    sys.stdout.write(json.dumps(result) + "\n")
     return 0 if not args.yes or result["passed"] else 1
 
 
