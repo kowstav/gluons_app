@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from gluons import order_model, orders
-from gluons.core import utcnow
+from gluons.core import count, utcnow
 from gluons.db.models import ActionReceipt, Customer, Order, Organization, Run
 from gluons.db.session import tenant_tx
 from gluons.order_reader import read_order
@@ -88,7 +88,7 @@ def extract(ctx: StepContext, node: Node) -> StepOutcome:
         reasons.append("The message mentions an attachment, but none came with it.")
     unopened = [item for item in attachments if isinstance(item, dict) and item.get("status") != "extracted_untrusted"]
     if unopened:
-        reasons.append(f"The message came with {len(unopened)} attachment(s) that Gluons has not read.")
+        reasons.append(f"The message came with {count(len(unopened), 'attachment')} that Gluons has not read.")
     if not reading.lines:
         reasons.append("No order lines were found in this message.")
     today = utcnow().astimezone(sent.tzinfo).date()
@@ -175,7 +175,7 @@ def build_draft(ctx: StepContext, node: Node) -> StepOutcome:
     state: dict[str, Any] = {
         "order_business_key": key,
         "order_total_minor": total,
-        "order_summary": f"{len(lines)} line(s) for {customer.get('name', 'unknown customer')}, total {total / 100:.2f} {currency}",
+        "order_summary": f"{count(len(lines), 'line')} for {customer.get('name', 'unknown customer')}, total {total / 100:.2f} {currency}",
     }
     if lines and not reasons:
         state["delivery_assumed"] = delivery is None

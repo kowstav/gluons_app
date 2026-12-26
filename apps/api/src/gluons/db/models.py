@@ -67,6 +67,9 @@ class User(Base):
     mfa_recovery_hashes: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default="{}")
     failed_logins: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     locked_until: Mapped[datetime | None] = _ts()
+    # Wrong authenticator codes are counted apart, so guessing one never locks the other.
+    failed_codes: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    codes_locked_until: Mapped[datetime | None] = _ts()
     disabled_at: Mapped[datetime | None] = _ts()
     created_at: Mapped[datetime] = _created()
 

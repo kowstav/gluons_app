@@ -20,6 +20,7 @@ from gluons.oauth import service as oauth
 from helpers import PASSWORD, World, add_member, make_user
 from test_api_foundation import signed_in_org
 from test_assistant_oauth import REDIRECT, authorization
+from test_core_identity import last_mail, token_in
 
 
 def enrolled_user() -> tuple[str, str, str]:
@@ -37,7 +38,7 @@ def wrong_code(secret: str) -> str:
     return "000000" if pyotp.TOTP(secret).now() != "000000" else "111111"
 
 
-def test_second_factor_guessing_locks_the_account_and_ends_the_session():
+def test_second_factor_guessing_locks_the_codes_and_ends_the_session():
     user_id, email, secret = enrolled_user()
     issued = sign_in(email)
     for _ in range(identity.MAX_FAILED_LOGINS - 1):
@@ -45,11 +46,36 @@ def test_second_factor_guessing_locks_the_account_and_ends_the_session():
             identity.verify_mfa(issued.token, wrong_code(secret))
     with pytest.raises(GluonsError, match="not valid"):
         identity.verify_mfa(issued.token, wrong_code(secret))
+    with public_tx() as session:
+        assert session.execute(select(IdentitySession.revoked_at).where(IdentitySession.user_id == user_id)).scalar() is not None
+    # The password still works, and gets nobody past the locked second step.
+    again = sign_in(email)
+    assert again.mfa_required
+    with pytest.raises(GluonsError) as locked:
+        identity.verify_mfa(again.token, pyotp.TOTP(secret).now())
+    assert locked.value.code == "ACCOUNT_LOCKED"
+    # Neither does a new password, or someone reading the mailbox could go on guessing codes.
+    identity.request_password_reset(email)
+    identity.reset_password(token_in(last_mail(email)), PASSWORD)
+    with pytest.raises(GluonsError) as still:
+        identity.verify_mfa(sign_in(email).token, pyotp.TOTP(secret).now())
+    assert still.value.code == "ACCOUNT_LOCKED"
+
+
+def test_password_guesses_do_not_lock_the_codes_of_someone_already_signed_in():
+    user_id, email, secret = enrolled_user()
+    issued = sign_in(email)
+    for _ in range(identity.MAX_FAILED_LOGINS):
+        with pytest.raises(GluonsError, match="incorrect"):
+            identity.login(email, "not-the-password")
     with pytest.raises(GluonsError) as locked:
         sign_in(email)
     assert locked.value.code == "ACCOUNT_LOCKED"
     with public_tx() as session:
-        assert session.execute(select(IdentitySession.revoked_at).where(IdentitySession.user_id == user_id)).scalar() is not None
+        session.get(User, user_id).mfa_last_step = None  # Enrolling used this time step.
+    identity.verify_mfa(issued.token, pyotp.TOTP(secret).now())
+    with public_tx() as session:
+        assert session.get(User, user_id).locked_until is not None, "a correct code doesn't open the password again"
 
 
 def test_signing_in_again_does_not_reset_the_second_factor_count():
@@ -59,7 +85,7 @@ def test_signing_in_again_does_not_reset_the_second_factor_count():
         with pytest.raises(GluonsError, match="not valid"):
             identity.verify_mfa(issued.token, wrong_code(secret))
     with public_tx() as session:
-        assert session.get(User, user_id).failed_logins == identity.MAX_FAILED_LOGINS - 1
+        assert session.get(User, user_id).failed_codes == identity.MAX_FAILED_LOGINS - 1
 
 
 def test_a_correct_code_clears_the_count(monkeypatch):
@@ -77,7 +103,7 @@ def test_a_correct_code_clears_the_count(monkeypatch):
     monkeypatch.setattr(identity, "utcnow", lambda: current)
     identity.verify_mfa(issued.token, pyotp.TOTP(secret).at(current))
     with public_tx() as session:
-        assert session.get(User, user_id).failed_logins == 0
+        assert session.get(User, user_id).failed_codes == 0
 
 
 def test_abandoned_consent_and_registrations_are_purged_but_a_live_client_stays(world):

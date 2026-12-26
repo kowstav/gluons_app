@@ -143,7 +143,7 @@ CASES: list[tuple[str, dict[str, str], Any, str, str, str, set[str]]] = [
     ("ghost", {"admin_url": "https://blog.acme.example", "admin_api_key": GHOST_KEY}, _ghost, "https://blog.acme.example",
      "Acme Journal", "production", {"admin_api_key"}),
     ("cjdropshipping", {"api_key": CJ_KEY}, _cj, "1234567890123", "Acme Sourcing", "production", {"api_key", "open_id"}),
-    ("printify", {"api_key": "eyJ0eXAiOiJKV1Qi." + "p" * 40}, _printify, "key:", "Printify account with 1 shop(s): Acme Prints",
+    ("printify", {"api_key": "eyJ0eXAiOiJKV1Qi." + "p" * 40}, _printify, "key:", "Printify account with 1 shop: Acme Prints",
      "production", {"api_key"}),
     ("printful", {"api_key": "pf" + "f" * 40}, _printful, "10", "Acme Store 0", "production", {"api_key", "store_id"}),
     ("shippo", {"api_key": "shippo_test_" + "a" * 40}, _shippo, "key:", "Shippo test account", "sandbox", {"api_key"}),
