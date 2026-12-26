@@ -1,6 +1,7 @@
 """Rules a release depends on: unsafe settings, live only after a passing trial, a replaceable backend, notes, business switching."""
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -24,7 +25,7 @@ from gluons.runtime import lifecycle
 from helpers import World, add_member, drain, order_event
 from test_api_foundation import signed_in_org
 
-KEY = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI="
+KEY = base64.b64encode(bytes(32)).decode()  # a placeholder of the right shape
 SAFE = {"env": "production", "vault_kek_b64": KEY, "signing_key_b64": KEY, "mail_transport": "smtp", "demo_mode": False, "gmail_proof_enabled": False,
         "public_api_url": "https://api.example.com", "public_web_url": "https://app.example.com"}
 

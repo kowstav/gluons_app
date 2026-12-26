@@ -217,8 +217,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Four services share the API image. Building them at once asks for the same image four times.
+      - name: Build each image once
+        run: for service in api sandbox-erp web; do docker compose build "$service"; done
       - name: Start every container
-        run: docker compose up --build --detach --wait --wait-timeout 600
+        run: docker compose up --detach --wait --wait-timeout 300
       - name: The web page answers
         run: curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/login --output /dev/null
       - name: Order, approval, simulated ERP and readback
