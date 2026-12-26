@@ -31,6 +31,7 @@ OUTPUT_LIMIT = 2048  # The gateway's default, which reading an order runs with.
 REHEARSAL = "rehearsal, no model was tested"
 _LINE = re.compile(r"(?P<quote>(?P<number>\d+|one|two|three|four|five|six)\s+(?:(?P<unit>bags?|box(?:es)?|cases?|jugs?|packs?|pails?|bottles?)\s+(?:of\s+)?)?"
                    r"(?P<item>[a-z][a-z ]*?))(?=\s+(?:and|for|by|on|please|tomorrow)\b|[.,;\n]|$)", re.I)
+_DAY = re.compile(r"^deliver (\d{4}-\d\d-\d\d)$", re.I | re.M)
 
 
 class Plan(BaseModel):
@@ -94,7 +95,8 @@ def stand_in(request: httpx.Request) -> httpx.Response:
     numbers = order_model.NUMBER_WORDS
     lines = [{"quote": m["quote"], "quantity": numbers.get(m["number"].lower()) or float(m["number"]), "unit": m["unit"], "item": m["item"]}
              for m in _LINE.finditer(body)]
-    answer = {"is_order": bool(lines), "lines": lines, "delivery_quote": None, "unclear": []}
+    day = _DAY.search(body)
+    answer = {"is_order": bool(lines), "lines": lines, "delivery_quote": day[1] if day else None, "unclear": []}
     return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}, "finishReason": "STOP"}],
                                      "usageMetadata": {"promptTokenCount": len(text) // 4, "candidatesTokenCount": 40}})
 
