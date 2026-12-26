@@ -35,7 +35,8 @@ export UV_PYTHON_INSTALL_DIR="$work/python" UV_CACHE_DIR="$work/cache"
 { PYTHONPATH="$work/tools" python3 -m uv venv --python 3.13 "$work/venv" &&
   PYTHONPATH="$work/tools" python3 -m uv pip install --python "$work/venv/bin/python" -c "$repo/requirements.lock" -e "$repo/apps/api[dev-postgres]"
 } >>"$work/install.log" 2>&1 || { tail -5 "$work/install.log"; stop "couldn't install. Nothing was sent."; }
-play() { (cd "$repo" && "$work/venv/bin/python" scripts/pilot_week.py "$@"); }
+mkdir "$work/tmp"
+play() { (cd "$repo" && TMPDIR="$work/tmp" "$work/venv/bin/python" scripts/pilot_week.py "$@"); }
 
 echo "2 of 5: checking the sealed week, the price and the limit."
 "$work/venv/bin/python" - "$data" "$work/sealed/plan.json" "$CAP_USD" "$live" "$repo" <<'PY' || stop "the sealed week, its price or its limit is wrong. Nothing was sent."
@@ -58,7 +59,8 @@ if live and story.digest not in (repo / "docs/evidence/simulated-pilot/week-3/EX
 PY
 
 echo "3 of 5: a short rehearsal with a stand-in model, to see that this machine can play a week."
-play --days 1 --plan "$work/sealed/plan.json" --out "$work/rehearsal" >"$work/rehearsal.log" 2>&1 || stop "the rehearsal failed. Nothing was sent."
+play --days 1 --plan "$work/sealed/plan.json" --out "$work/rehearsal" >"$work/rehearsal.log" 2>&1 \
+  || { tail -5 "$work/rehearsal.log"; stop "the rehearsal failed. Nothing was sent."; }  # Its emails are the public first week's.
 
 arguments=(--plan "$work/sealed/plan.json" --data "$data" --out "$work/results" --title "Third simulated week: results")
 if [ "$live" = yes ]; then
