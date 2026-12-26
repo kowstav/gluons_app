@@ -30,7 +30,6 @@ from gluons.db.session import system_tx, tenant_tx
 from gluons.models import providers
 from gluons.pilot.scenario import Scenario
 
-OUTPUT_LIMIT = 2048  # The gateway's default, which reading an order runs with.
 REHEARSAL = "rehearsal, no model was tested"
 _LINE = re.compile(r"(?P<quote>(?P<number>\d+|one|two|three|four|five|six)\s+(?:(?P<unit>bags?|box(?:es)?|cases?|jugs?|packs?|pails?|bottles?)\s+(?:of\s+)?)?"
                    r"(?P<item>[a-z][a-z ]*?))(?=\s+(?:and|for|by|on|please|tomorrow)\b|[.,;\n]|$)", re.I)
@@ -77,7 +76,7 @@ def most_it_can_cost(story: Scenario, plan: Plan) -> dict[str, Any]:
     schema, model = order_model.ModelReading.model_json_schema(), plan.descriptor()
     sent = [m for m in story.messages if m.expected.outcome in ("draft", "review")]
     each = [model_gateway.reservation(model, providers.encoded_request_size(
-        order_model.MODEL_SYSTEM, order_model.user_message(m.body, m.subject), schema), OUTPUT_LIMIT) for m in sent]
+        order_model.MODEL_SYSTEM, order_model.user_message(m.body, m.subject), schema), order_model.OUTPUT_LIMIT) for m in sent]
     total = sum(each, Decimal(0))
     return {"model": f"{plan.provider}:{plan.model_id}", "emails": len(each), "most_it_can_cost_usd": str(total),
             "limit_usd": str(plan.limit_usd), "fits_the_limit": total <= plan.limit_usd, "price_source": plan.price_source}
