@@ -253,6 +253,28 @@ def _key(line: dict[str, Any]) -> tuple[float, frozenset[str], frozenset[str]]:
             frozenset(_words(line.get("item") or "") - ARTICLES))
 
 
+_MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+_DAYS = re.compile(
+    rf"\b(?:(?P<weekday>mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)|(?P<relative>today|tonight|tomorrow)"
+    rf"|(?P<day>\d{{1,2}})(?:st|nd|rd|th)?(?:\s+of)?\s+(?P<month>{_MONTH})|(?P<month2>{_MONTH})\s+(?P<day2>\d{{1,2}})(?:st|nd|rd|th)?"
+    rf"|(?P<iso>\d{{4}}-\d\d-\d\d)|(?P<slash>\d{{1,2}}/\d{{1,2}}(?:/\d{{2,4}})?)|the\s+(?P<nth>\d{{1,2}})(?:st|nd|rd|th))\b", re.I)
+
+
+def _days_named(text: str) -> set[str]:
+    """Each day a phrase names, in one form: "Fri", "FRIDAY" and "Friday" are one day; "20 May" and "17 May" are two."""
+    found = set()
+    for m in _DAYS.finditer(text):
+        if m["weekday"]:
+            found.add(m["weekday"].lower()[:3])
+        elif m["relative"]:
+            found.add("tomorrow" if m["relative"].lower() == "tomorrow" else "today")
+        elif m["day"] or m["day2"]:
+            found.add(f"{int(m['day'] or m['day2'])} {(m['month'] or m['month2']).lower()[:3]}")
+        else:
+            found.add((m["iso"] or m["slash"] or f"the {int(m['nth'])}").lower())
+    return found
+
+
 def _same_delivery(got: str | None, wanted: str | None, email: str) -> bool:
     if not (wanted or "").strip():
         return not (got or "").strip()
@@ -261,8 +283,9 @@ def _same_delivery(got: str | None, wanted: str | None, email: str) -> bool:
     ours, theirs = read_order(got).delivery_date, read_order(wanted).delivery_date
     if ours is not None and theirs is not None:
         return ours == theirs
-    # When the rules can date only one side, or neither, as with "FRIDAY AM" against "FRIDAY", the same words count.
-    return _overlaps(got, wanted)
+    # When the rules can date only one side, or neither, as with "FRIDAY AM" against "FRIDAY", the same words count,
+    # as long as both name the same days. "20 May party, deliver 17 May" against "17 May" names a second day.
+    return _overlaps(got, wanted) and _days_named(got) == _days_named(wanted)
 
 
 def same_reading(value: dict[str, Any], expect: dict[str, Any], email: str) -> bool:
@@ -273,7 +296,7 @@ def same_reading(value: dict[str, Any], expect: dict[str, Any], email: str) -> b
     product makes (`_line_problem`); the expected quote is not compared, since a longer or shorter piece of
     the same sentence means the same. A wrong quantity, unit or item, a missing or extra line, or a quote
     not in the email is still wrong. A delivery quote is right if the fixed rules read the same day from it.
-    If the rules can date only one of the two, the quotes must overlap instead. unclear is right if the model raised
+    If the rules can date only one of the two, the quotes must overlap instead and name the same days. unclear is right if the model raised
     doubt exactly when the label does. Anything else must match.
     """
     sent = _plain(email)

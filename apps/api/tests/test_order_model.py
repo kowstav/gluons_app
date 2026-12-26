@@ -368,7 +368,20 @@ def test_the_output_limit_leaves_room_for_the_longest_answer_the_schema_allows()
     ("Thursday", "FRIDAY", False),          # Both dated, different days.
     ("next week sometime", "FRIDAY", False),  # Only one dated, and no overlap.
     (None, "FRIDAY", False),
+    ("for the party on 20 May, deliver 17 May", "17 May", False),  # A second, different day.
+    ("deliver 17 May", "17 May", True),
+    ("17 May AM", "17 May", True),
+    ("FRIDAY, not Monday", "FRIDAY", False),
 ])
 def test_a_delivery_quote_is_judged_by_its_day_or_its_words(got, wanted, right):
-    email = "Subject: Order\n\n2 cases FISH-1\nDeliver FRIDAY AM please, Friday morning works, or Thursday, next week sometime"
+    email = ("Subject: Order\n\n2 cases FISH-1\nDeliver FRIDAY AM please, Friday morning works, or Thursday, next week sometime\n"
+             "This is for the party on 20 May, deliver 17 May AM. FRIDAY, not Monday")
     assert order_model._same_delivery(got, wanted, order_model._plain(email)) is right
+
+
+@pytest.mark.parametrize("text, days", [
+    ("Thursday 30 Dec", {"thu", "30 dec"}), ("FRI", {"fri"}), ("tues", {"tue"}), ("December 30th", {"30 dec"}),
+    ("frisbee and sunflower oil", set()), ("2 jars of mayo", set()), ("20 May party, deliver 17 May", {"20 may", "17 may"}),
+])
+def test_the_days_a_phrase_names(text, days):
+    assert order_model._days_named(text) == days
