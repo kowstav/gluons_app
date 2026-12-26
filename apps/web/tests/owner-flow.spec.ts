@@ -487,8 +487,8 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
 
   await navigate(page, "Business knowledge");
   await page.getByLabel("Title", { exact: true }).fill("Controlled test operating hours");
-  await page.getByLabel("Approved content", { exact: true }).fill("Test business opens Monday to Friday, 9am to 5pm. This is synthetic browser QA data.");
-  await page.getByRole("button", { name: "Save knowledge", exact: true }).click();
+  await page.getByLabel("What should Gluons know?").fill("Test business opens Monday to Friday, 9am to 5pm. This is synthetic browser QA data.");
+  await page.getByRole("button", { name: "Add it", exact: true }).click();
   await expect(page.getByText("Controlled test operating hours", { exact: true })).toBeVisible();
   await navigate(page, "Costs & insights");
   await page.getByLabel("Monthly business budget (USD)", { exact: true }).fill("12");
