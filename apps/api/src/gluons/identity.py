@@ -168,11 +168,9 @@ def login(email: str, password: str, *, ip: str | None = None, user_agent: str |
         if matched:
             if user.email_verified_at is None:
                 raise GluonsError("EMAIL_NOT_VERIFIED", "Verify your email address before signing in.", status=403)
-            if user.mfa_enabled_at is None:
-                # With two-step on, only a correct code clears the count, or anyone holding the
-                # password could sign in again between guesses and never reach the limit.
-                user.failed_logins = 0
-            user.locked_until = None
+            # This clears the count of wrong passwords only. Wrong codes are counted apart and cleared by a correct
+            # code, or anyone holding the password could sign in again between guesses and never reach the limit.
+            user.failed_logins, user.locked_until = 0, None
             return _create_session(session, user, ip, user_agent)
         # Returning normally commits the failure count, which raising here would roll back.
         user.failed_logins += 1
@@ -196,21 +194,21 @@ def _consume_totp(user: User, secret: str, code: str, now: datetime) -> bool:
 
 def _accept_code(user: User, code: str, now: datetime) -> bool:
     """Spend one authenticator or recovery code. The caller holds the user row and commits either way,
-    so a wrong guess always counts towards the lockout."""
+    so a wrong guess always counts. The limit is its own: a stranger guessing passwords can't stop the owner's codes."""
     if user.mfa_secret_ref is None or user.mfa_enabled_at is None:
         raise conflict("Two-step verification is not enrolled.")
-    if user.locked_until is not None and user.locked_until > now:
-        raise GluonsError("ACCOUNT_LOCKED", "Too many attempts. Try again in a few minutes.", status=429)
+    if user.codes_locked_until is not None and user.codes_locked_until > now:
+        raise GluonsError("ACCOUNT_LOCKED", "Too many wrong codes. Try again in a few minutes, or sign in with a passkey.", status=429)
     secret = vault.open_global(f"mfa:{user.id}", user.mfa_secret_ref)
     hashed = token_hash(code.strip().upper())
     if _consume_totp(user, secret, code, now) or hashed in user.mfa_recovery_hashes:
         user.mfa_recovery_hashes = [h for h in user.mfa_recovery_hashes if h != hashed]
-        user.failed_logins = 0
+        user.failed_codes, user.codes_locked_until = 0, None
         return True
-    user.failed_logins += 1
-    if user.failed_logins >= MAX_FAILED_LOGINS:
-        user.locked_until = now + LOCKOUT
-        user.failed_logins = 0
+    user.failed_codes += 1
+    if user.failed_codes >= MAX_FAILED_LOGINS:
+        user.codes_locked_until = now + LOCKOUT
+        user.failed_codes = 0
     return False
 
 
@@ -243,7 +241,7 @@ def verify_mfa(session_token: str, code: str) -> None:
                                                     UserToken.used_at.is_(None)).values(used_at=now))
             return
         # Returning normally commits the failure count, which raising here would roll back.
-        if user.locked_until is not None and user.locked_until > now:
+        if user.codes_locked_until is not None and user.codes_locked_until > now:
             identity.revoked_at = now
     raise GluonsError("AUTH_FAILED", "That code is not valid.", status=401)
 

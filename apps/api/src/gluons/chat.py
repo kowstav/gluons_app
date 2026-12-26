@@ -24,7 +24,7 @@ from sqlalchemy import select
 from gluons import approvals, billing, model_gateway, tasks
 from gluons.authz import Principal
 from gluons.config import get_settings
-from gluons.core import GluonsError, canonical_json, constant_time_equals, hmac_sha256_hex, utcnow, validation_failed
+from gluons.core import GluonsError, canonical_json, constant_time_equals, count, hmac_sha256_hex, utcnow, validation_failed
 from gluons.db.models import Approval, Organization
 from gluons.db.session import tenant_tx
 from gluons.runtime import lifecycle
@@ -187,7 +187,7 @@ def _task_status(principal: Principal, route: Route) -> dict[str, Any]:
         return clarify
     status = tasks.task_status(principal, task["id"])
     waiting = len(status["pending_approvals"])
-    return _reply(route, "completed", f"{status['name']} is {status['status']} in {status['mode']} mode, with {waiting} approval(s) waiting.",
+    return _reply(route, "completed", f"{status['name']} is {status['status']} in {status['mode']} mode, with {count(waiting, 'approval')} waiting.",
                   data=status)
 
 

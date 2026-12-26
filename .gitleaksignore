@@ -16,3 +16,4 @@ e7f7ca5047e139daf27ae12d08db62e8c828c49b:apps/api/tests/test_discovery_verificat
 e7f7ca5047e139daf27ae12d08db62e8c828c49b:apps/api/tests/test_discovery_verification.py:generic-api-key:268
 b2ea57c81a894b35dbcd05b8a82ef8d8e90c32d8:apps/api/tests/test_keyed_connections.py:generic-api-key:146
 eb34deaa325aaec9cb51df0c2ca131991add6d43:apps/api/tests/test_auth_hardening.py:generic-api-key:176
+6b355f086c4b1bd11322ed7a4faca5c0a20c07df:apps/api/tests/test_keyed_connections.py:generic-api-key:146

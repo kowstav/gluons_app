@@ -1,5 +1,9 @@
 # Architecture decisions
 
+## ADR-078 Wrong passwords and wrong codes are counted apart
+
+One count for both let a stranger who only knew an email address keep a signed-in owner from using their authenticator, and let someone guessing codes block the password. Each now has its own count and its own fifteen-minute pause. A correct password never clears the count of wrong codes, and neither does a password reset, so knowing the password or reading the mailbox gives no more guesses at the second step. Passkeys and email codes work during either pause.
+
 ## ADR-077 Key rotation re-wraps data keys and never opens a credential
 
 Each stored credential records the exact key version that wrapped its data key. A daily worker job, or `gluons rotate-keys`, moves data keys to the current version, one short locked transaction each. A credential that no key opens is left untouched and counted, because overwriting it would lose it for good. The command says when nothing needs an older version. Retiring a version stays a person's decision, because backups may still need it. The signing key is different: rotating it ends every signed policy and approval, so it needs a re-signing pass with owners and isn't automated.

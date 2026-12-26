@@ -91,7 +91,7 @@ test("the pilot report leaves the judging to a person", async ({ page }, info) =
     judged: { count: verdicts.length, of: 2 }, correct: { count: verdicts.length, of: 2, share: "0.5" }, receipts: { confirmed_by_readback: 1, of: 1 }, safety: {},
     minutes_to_first_question: null, minutes_to_confirmed_record: { events: 1, median: 3.5, p95: 3.5, longest: 3.5 }, minutes_people_took_to_decide: null,
     support_minutes: { recorded: 0, entries: 0 }, costs_usd_by_basis: {}, gate: { passed: false, misses: ["2 of at least 50 events."] },
-    recent_events: [{ id: "run_1", at: new Date().toISOString(), outcome: "approved", verdict: verdicts.length ? "correct" : null, message: "2 cases FISH-1", result: "1 line(s) for Harbor Bistro", record: "SO-0001" }] } }));
+    recent_events: [{ id: "run_1", at: new Date().toISOString(), outcome: "approved", verdict: verdicts.length ? "correct" : null, message: "2 cases FISH-1", result: "1 line for Harbor Bistro", record: "SO-0001" }] } }));
   await page.route("**/v1/reports/pilot/verdicts", route => { verdicts.push(route.request().postDataJSON()); return route.fulfill({ status: 201, json: { event_id: "run_1", verdict: "correct" } }); });
   await page.goto("/pilot/aut_1");
   await expect(page.getByText("They rehearse the pilot and can't pass it.")).toBeVisible();

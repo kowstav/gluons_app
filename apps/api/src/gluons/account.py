@@ -168,8 +168,8 @@ def close(view: SessionView, *, confirm_email: str) -> dict[str, Any]:
         session.execute(update(IdentitySession).where(IdentitySession.user_id == user.id, IdentitySession.revoked_at.is_(None))
                         .values(revoked_at=now))
         user.email, user.display_name = f"closed-{user.id}@account.invalid", "Closed account"
-        user.password_hash = user.mfa_secret_ref = user.mfa_enabled_at = user.mfa_last_step = user.locked_until = None
-        user.mfa_recovery_hashes, user.failed_logins, user.email_verified_at, user.disabled_at = [], 0, None, now
+        user.password_hash = user.mfa_secret_ref = user.mfa_enabled_at = user.mfa_last_step = user.locked_until = user.codes_locked_until = None
+        user.mfa_recovery_hashes, user.failed_logins, user.failed_codes, user.email_verified_at, user.disabled_at = [], 0, 0, None, now
     second_factor.tell(address, "Your Gluons account is closed",
                        "Your account is closed and your personal details are erased. Businesses you belonged to keep their signed records. "
                        "If this was not you, secure your mailbox first, then ask an owner of a business you belonged to for a new invitation.")

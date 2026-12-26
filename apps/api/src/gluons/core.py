@@ -10,6 +10,11 @@ from decimal import Decimal
 from typing import Any
 
 
+def count(number: int, thing: str) -> str:
+    """"1 line", "2 lines"."""
+    return f"{number} {thing}" + ("" if number == 1 else "s")
+
+
 def new_id(prefix: str) -> str:
     return f"{prefix}_{secrets.token_hex(12)}"
 

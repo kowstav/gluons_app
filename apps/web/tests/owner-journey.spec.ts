@@ -108,7 +108,7 @@ test("an owner allows, refuses, approves, checks, pauses, stops and takes back p
     await expect(page.getByRole("heading", { name: "Every step, accounted for." })).toBeVisible();
     await expect(page.getByRole("article", { name: "Receipt: Create an order" })).toBeVisible();
     await expect(page.getByText("Sent and confirmed: create an order", { exact: true })).toBeVisible();
-    await expect(page.getByText(/line\(s\) for Harbor Bistro/).last()).toBeVisible();
+    await expect(page.getByText(/lines? for Harbor Bistro/).last()).toBeVisible();
     await fitsTheScreen(page);
     await page.screenshot({ path: testInfo.outputPath("run.png"), fullPage: true });
     await page.goto("/costs");
