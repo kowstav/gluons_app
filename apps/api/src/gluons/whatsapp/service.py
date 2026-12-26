@@ -47,6 +47,7 @@ from gluons.db.models import (
 from gluons.db.session import operation_lock, system_tx, tenant_tx
 from gluons.net import GuardedClient, HostNotAllowed, ResponseTooLarge, write_permit
 from gluons.runtime import lifecycle
+from gluons.whatsapp import account_events
 from gluons.whatsapp.provider import MetaClient, identifier
 
 SCOPES = ["whatsapp_business_management", "whatsapp_business_messaging"]
@@ -353,9 +354,12 @@ def receive_webhook(raw: bytes, signature: str) -> dict:
     accepted, duplicates = 0, 0
     for entry in entries:
         for change in _records(entry.get("changes", [])):
+            value = change.get("value", {})
+            if change.get("field") == "account_update" and isinstance(value, dict):
+                accepted += account_events.receive(entry, value)
+                continue
             if change.get("field") != "messages":
                 continue
-            value = change.get("value", {})
             if not isinstance(value, dict) or not isinstance(value.get("metadata", {}), dict):
                 raise GluonsError("WEBHOOK_INVALID", "Webhook message metadata is invalid.", status=400)
             phone_id = str((value.get("metadata") or {}).get("phone_number_id", ""))

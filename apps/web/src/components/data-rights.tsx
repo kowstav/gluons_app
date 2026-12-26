@@ -1,8 +1,9 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, Row } from "@/lib/api";
+import { api, ApiError, Row } from "@/lib/api";
 import { Heading, human, Section } from "./business-ui";
+import { Brand } from "./icon";
 import { Outcome, useChange } from "./second-factor";
 
 type Manifest = { datasets: { name: string }[]; not_included: { name: string; reason: string }[]; limitations: string[] };
@@ -51,6 +52,24 @@ function Closed({ report, onContinue }: { report: Closing; onContinue: () => voi
       <ul className="t-list">{report.retained.map(item => <li key={item.table}><div className="t-person"><div><strong>{label(item.table)}</strong><span>{item.reason}</span></div></div></li>)}</ul></details>
     <button type="button" className="button primary" onClick={onContinue}>Continue</button>
   </Section>;
+}
+
+/** Where Meta sends someone who removed Gluons from their Facebook account. It needs no sign-in and names nobody. */
+export function DataDeletionStatus({ code }: { code: string }) {
+  const [request, setRequest] = useState<{ received_at: string } | null>(null);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    api<{ received_at: string }>(`/v1/data-deletion/${encodeURIComponent(code)}`).then(setRequest)
+      .catch(error => setProblem(error instanceof ApiError && error.status === 404 ? "We have no request with this code. Check the link that Facebook showed you." : (error as Error).message));
+  }, [code]);
+  return <main className="onboarding-page"><Brand /><div className="onboarding-card t-page">
+    <h1>Your data deletion request</h1>
+    {problem ? <p role="alert">{problem}</p> : !request ? <p role="status">Loading…</p> : <>
+      <p className="t-done" role="status">Done. Gluons keeps nothing under your Facebook account.</p>
+      <p>Your request arrived on {new Date(request.received_at).toLocaleDateString(undefined, { dateStyle: "long" })}. Gluons doesn&apos;t save your Facebook ID, name or profile, so there was nothing to delete.</p>
+      <p>A WhatsApp number that a business connected belongs to that business. Its owner can remove it in Gluons, under Connections, or close the whole business under Your data.</p>
+      <p className="t-muted">Confirmation code: <code>{code}</code></p></>}
+  </div></main>;
 }
 
 export function DataRights({ can, organization, organizationId, onClosed }: {
