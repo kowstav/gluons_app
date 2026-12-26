@@ -195,6 +195,13 @@ def run(suite: Suite, *, tenant_id: str, provider: str, model_id: str, budget_us
     if most > budget_usd:
         raise GluonsError("BUDGET_EXCEEDED", "This run could cost more than the limit you gave. Nothing was sent.", status=402,
                           details={"limit_usd": str(budget_usd), "most_it_can_cost_usd": str(most)})
+    with tenant_tx(tenant_id) as session:
+        room = billing.room_left(session, tenant_id)
+    if room is not None and most > room:
+        # Checked before the first call, so a run never stops halfway for want of budget.
+        raise GluonsError("BUDGET_NO_ROOM", f"This business has ${room.quantize(Decimal('0.01'))} left of its monthly budget, and the "
+                          f"test could cost up to ${most.quantize(Decimal('0.01'))}. Nothing was sent.", status=402,
+                          details={"room_usd": str(room), "most_it_can_cost_usd": str(most)})
     task, run_id = TASKS[suite.purpose], new_id("evr")
     missed: list[Case] = []
     spent, latencies = Decimal(0), []
@@ -260,10 +267,27 @@ def _record(suite: Suite, result: dict[str, Any], missed: list[Case], spent: Dec
     return int(earlier)
 
 
+def business_of(email: str) -> str:
+    """The one business this address owns. Prints nothing about anyone else."""
+    from gluons import identity
+    from gluons.db.models import User
+    from gluons.db.session import public_tx
+
+    with public_tx() as session:
+        user = session.execute(select(User).where(User.email == email.strip().lower())).scalar_one_or_none()
+    owned = [org for org in identity.list_organizations(user.id) if org["role"] == "owner"] if user else []
+    if len(owned) != 1:
+        raise GluonsError("BUSINESS_NOT_FOUND", "No Gluons account with that address owns exactly one business. Give --business "
+                          "with the id from /api/v1/organizations/current instead.", status=404, details={"businesses_owned": len(owned)})
+    return str(owned[0]["id"])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gluons heldout", description="Test a model on private, held-out cases.")
     parser.add_argument("--suite", required=True, help="A file path, or gs://bucket/path for a suite kept in a bucket")
-    parser.add_argument("--business", required=True, help="The business whose budget pays for the run")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--business", help="The business whose budget pays for the run")
+    which.add_argument("--owner-email", help="Or the sign-in address of its owner, who owns only that business")
     parser.add_argument("--provider", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--budget-usd", type=Decimal)
@@ -271,7 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         suite = load(args.suite)
-        target = {"tenant_id": args.business, "provider": args.provider, "model_id": args.model}
+        business = args.business or business_of(args.owner_email)
+        target = {"tenant_id": business, "provider": args.provider, "model_id": args.model}
         result = run(suite, **target, budget_usd=args.budget_usd) if args.yes else price(suite, **target)
     except GluonsError as exc:
         # One line each, so a hosted log keeps the whole answer as one entry. Neither holds a case's text.

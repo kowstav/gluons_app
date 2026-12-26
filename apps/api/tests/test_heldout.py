@@ -128,7 +128,7 @@ def test_nothing_is_sent_without_a_key_a_budget_a_price_and_permission(world, mo
     assert refused() == "MODEL_NOT_PERMITTED"
     with system_tx() as session:
         session.execute(update(Organization).where(Organization.id == world.tenant_id).values(allowed_model_providers=None, monthly_budget_usd=Decimal("0.001")))
-    assert refused() == "BUDGET_EXCEEDED"
+    assert refused() == "BUDGET_NO_ROOM", "checked before the first call, so a run never stops halfway for want of budget"
     assert seen == [] and results(model) == []
 
 
@@ -248,3 +248,10 @@ def test_the_operator_command_passes_its_options_on_whole(monkeypatch):
     assert cli.main() == 0, "a hosted job must not retry, and pay for, a finished run"
     assert seen == [["--suite=gs://b/evidence/x.json", "--business=org_1", "--provider=google", "--model=gemini-3.1-flash-lite",
                      "--budget-usd=0.15", "--yes"]]
+
+
+def test_the_owner_address_finds_their_one_business_and_nothing_else(world):
+    assert heldout.business_of(world.email.upper()) == world.tenant_id
+    with pytest.raises(GluonsError) as missing:
+        heldout.business_of("nobody-here@example.com")
+    assert missing.value.code == "BUSINESS_NOT_FOUND" and missing.value.details == {"businesses_owned": 0}

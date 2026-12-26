@@ -7,9 +7,10 @@ attachments or quoted mail, and to a first test limited to $0.15. ADR-076 has th
 
 One block in Cloud Shell, with no copy of the repository. Before pasting it:
 
-1. Upload the private test file to Cloud Shell (⋮ → Upload). It never goes into the repository. The block moves it into the
-   private evidence bucket and deletes the Cloud Shell copy.
-2. Signed in to staging, open `/api/v1/organizations/current` on the staging web address and copy `id` into `BUSINESS`.
+1. Upload `order-email-reading.json` to Cloud Shell (⋮ → Upload). It never goes into the repository. The block moves it into
+   the private evidence bucket and deletes the Cloud Shell copy.
+2. The block finds the business from your Cloud Shell sign-in address, which must be the address you sign in to Gluons
+   staging with and own exactly one business there. If it differs, run `export GLUONS_EMAIL=you@example.com` first.
 
 The block then:
 
@@ -17,9 +18,10 @@ The block then:
   the text outside the US);
 - lets the worker use Vertex AI;
 - records the model with its sourced price;
-- runs every case once with a $0.15 limit. The run refuses before sending anything if its worst case is above the limit,
+- runs every case once with a $0.15 limit. Before any call it stops with a plain message if the business's monthly budget
+  has no room for the worst case, or if the worst case is above the limit,
   and no run may be given more than `GLUONS_EVALUATION_MAX_USD` ($0.15 unless raised). It charges the business's own
-  monthly budget, which needs room for it, and records a pass or fail only if every case was answered.
+  monthly budget, and records a pass or fail only if every case was answered.
 
 Both steps run as the existing `gluons-staging-skills` job with their own arguments, under the worker's identity, which can
 read the evidence bucket and record a result. The test step always ends its job as succeeded, so Cloud Run never retries,
@@ -27,10 +29,9 @@ and pays for, a finished run. What it prints holds no case text.
 
 ```bash
 gemini_test() {
-  local P=gluons R=us-central1 M=gemini-3.1-flash-lite JOB=gluons-staging-skills
-  local BUSINESS=PASTE_THE_BUSINESS_ID    # Signed in to staging, open /api/v1/organizations/current on its web address and copy "id"
-  local FILE=order-reading-tests.json     # Upload it to Cloud Shell first with the ⋮ menu, then Upload
-  if [ ! -f "$FILE" ] || [ "$BUSINESS" = PASTE_THE_BUSINESS_ID ]; then echo "Upload $FILE and set BUSINESS first. Nothing changed."; return 1; fi
+  local P=gluons R=us-central1 M=gemini-3.1-flash-lite JOB=gluons-staging-skills FILE=order-email-reading.json
+  local EMAIL="${GLUONS_EMAIL:-$(gcloud config get-value account 2>/dev/null)}"  # Your Gluons sign-in address, if it differs
+  if [ ! -f "$FILE" ]; then echo "Upload $FILE to Cloud Shell first (the ⋮ menu, then Upload). Nothing changed."; return 1; fi
   local WORKER CODE LOC IN OUT EXEC SUITE="gs://$P-gluons-staging-evidence/evidence/heldout/$FILE"
   WORKER=$(gcloud run services describe gluons-staging-worker --project "$P" --region "$R" --format='value(spec.template.spec.serviceAccountName)')
   # 1. Free check: does us-central1 offer the model? Counting tokens is not billed and sends only the word "hello".
@@ -38,22 +39,28 @@ gemini_test() {
     -H 'Content-Type: application/json' -d '{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}' \
     "https://$R-aiplatform.googleapis.com/v1/projects/$P/locations/$R/publishers/google/models/$M:countTokens")
   if [ "$CODE" = 200 ]; then LOC=$R; IN=0.275; OUT=1.65; else LOC=global; IN=0.25; OUT=1.50; fi
-  echo "us-central1 answered $CODE, so Gemini runs in: $LOC"
+  echo "Gemini runs in: $LOC (us-central1 answered $CODE)"
   # 2. Let the worker use Vertex AI. Nothing is charged until a call is made.
-  gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$WORKER" --role=roles/aiplatform.user --condition=None --quiet --format='value(etag)' >/dev/null
+  gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$WORKER" --role=roles/aiplatform.user --condition=None --quiet >/dev/null || return 1
   # 3. Move the test file into the private evidence bucket, and off Cloud Shell.
-  gcloud storage cp "$FILE" "$SUITE" && rm -f "$FILE"
+  gcloud storage cp "$FILE" "$SUITE" --quiet && rm -f "$FILE" || return 1
+  # 4. Record the price. 5. Run the cases with a $0.15 limit. Before any call, the test stops with a plain message if the
+  #    business's monthly budget has no room, or if the worst case is above the limit. Nothing printed holds case text.
   local ENV="GLUONS_GOOGLE_GENAI_PROJECT=$P,GLUONS_GOOGLE_GENAI_LOCATION=$LOC"
-  # 4. Record the model and its price. 5. Run the 45 cases with a $0.15 limit. The run refuses, and sends nothing,
-  #    if its worst case is above the limit. Each prints one line of JSON with no case text.
   for ARGS in "model-register,--provider=google,--model=$M,--input-usd=$IN,--output-usd=$OUT,--price-source=https://cloud.google.com/model-garden/pricing,--data-region=$LOC" \
-              "heldout,--suite=$SUITE,--business=$BUSINESS,--provider=google,--model=$M,--budget-usd=0.15,--yes"; do
+              "heldout,--suite=$SUITE,--owner-email=$EMAIL,--provider=google,--model=$M,--budget-usd=0.15,--yes"; do
     EXEC=$(gcloud run jobs execute "$JOB" --project "$P" --region "$R" --wait --update-env-vars="$ENV" --args="$ARGS" --format='value(metadata.name)')
     sleep 20  # Logs arrive a little after the job ends.
-    gcloud logging read "resource.type=cloud_run_job AND labels.\"run.googleapis.com/execution_name\"=$EXEC" --project "$P" \
-      --freshness=1h --format='json(jsonPayload)'
+    gcloud logging read "resource.type=cloud_run_job AND labels.\"run.googleapis.com/execution_name\"=$EXEC AND jsonPayload:*" \
+      --project "$P" --freshness=1h --format=json | python3 -c '
+import json, sys
+for entry in json.load(sys.stdin):
+    line = entry["jsonPayload"]
+    if "error" in line: print("Stopped:", line["message"])
+    elif "score" in line: print(("PASSED" if line["passed"] else "DID NOT PASS"), "score", line["score"], "of", line["minimum_score"], "needed,",
+                                "spent $" + line["spent_usd"] + ",", "recorded" if line["recorded"] else "not recorded"); print(json.dumps(line))
+    elif "model_id" in line: print("Price recorded for", line["model_id"])'
   done
-  echo "Gemini location: $LOC"
 }
 gemini_test
 ```
