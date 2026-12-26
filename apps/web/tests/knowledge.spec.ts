@@ -18,8 +18,9 @@ test("an owner can add, correct and remove what Gluons knows", async ({ page }) 
   await note.getByLabel("What should Gluons know?").fill("We deliver Monday to Saturday.");
   await note.getByRole("button", { name: "Save the change" }).click();
   const changed = page.locator("details.knowledge-item");
-  if (!(await changed.getAttribute("open"))) await changed.locator("summary").click();
-  await expect(changed).toContainText("We deliver Monday to Saturday.");
+  // The note stays open, so the owner sees the correction where they made it.
+  await expect(changed.getByText("We deliver Monday to Saturday.")).toBeVisible();
+  await expect(changed).toContainText("Version 2, changed");
   await changed.getByRole("button", { name: "Who changed it" }).click();
   await expect(changed.getByRole("listitem")).toHaveText([/Version 1 added by/, /Version 2 changed by/]);
   await changed.getByRole("button", { name: "Remove" }).click();

@@ -59,7 +59,7 @@ export function Knowledge({ can, organizationId }: { can: (permission: string) =
   const mayWrite = can("knowledge:write"), mayPublish = can("policies:sign");
   return <><Heading eyebrow="YOUR WORKSPACE" title="What Gluons knows" description="Facts about your business that your automations may use. They never change what Gluons is allowed to do." />
     <div className="detail-grid"><Section title="Your notes"><Alert error={error} retry={() => void load()} />
-      {loading && !data ? <Waiting /> : data?.documents.length ? data.documents.map(note => <NoteRow key={`${note.id}:${note.version}`} note={note} organizationId={organizationId} mayWrite={mayWrite} mayPublish={mayPublish} onChanged={load} />)
+      {loading && !data ? <Waiting /> : data?.documents.length ? data.documents.map(note => <NoteRow key={note.id} note={note} organizationId={organizationId} mayWrite={mayWrite} mayPublish={mayPublish} onChanged={load} />)
         : !error && <p className="t-muted">Nothing here yet. Opening hours, delivery days and return rules are a good start.</p>}</Section>
       {mayWrite && <Section title="Add a note"><Outcome change={change} /><NoteForm mayPublish={mayPublish} busy={change.busy} onSave={fields => change.run(async () => {
         await api("/v1/knowledge/documents", { method: "POST", expectedOrganization: organizationId, body: { title: fields.title, body: fields.body, source: fields.source, kind: "note", audience: fields.voice ? ["voice"] : [] } });
