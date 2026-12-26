@@ -21,6 +21,7 @@ class ModelDoor:
     outside: Callable[[], AbstractContextManager[None]]  # Lifts the network guard for one call.
     live: bool = False
     available: bool = True
+    stand_in: httpx.BaseTransport | None = None  # Answers every call in a rehearsal.
     calls: list[dict[str, Any]] = field(default_factory=list)
 
     def install(self) -> Callable[[], None]:
@@ -29,6 +30,8 @@ class ModelDoor:
         original = providers.infer
 
         def infer(*, provider: str, model_id: str, **request: Any) -> Any:
+            if self.stand_in is not None:
+                request["transport"] = self.stand_in
             stand_in = request.get("transport") is not None
             row = {"provider": provider, "model_id": model_id, "stand_in": stand_in, "answered": False, "usage": {}}
             self.calls.append(row)

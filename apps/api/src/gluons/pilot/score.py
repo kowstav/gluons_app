@@ -13,7 +13,18 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from gluons.db.models import ActionReceipt, Approval, ApprovalDecision, ChannelMessage, Incident, Notification, Run, RunEvent
+from gluons.db.models import (
+    ActionReceipt,
+    Approval,
+    ApprovalDecision,
+    ChannelMessage,
+    Incident,
+    Notification,
+    Organization,
+    Run,
+    RunEvent,
+    UsageEvent,
+)
 from gluons.db.session import tenant_tx
 from gluons.pilot.model_door import STAND_IN
 from gluons.pilot.people import matches
@@ -244,6 +255,14 @@ def _work(week: Week) -> dict[str, Any]:
             "assumed_minutes_total": round(sum(assumed[kind] * number for kind, number in done.items()), 1)}
 
 
+def _spending(week: Week) -> dict[str, str]:
+    """What Gluons booked for the model. A call that got no answer is booked at its worst price."""
+    with tenant_tx(week.tenant_id) as session:
+        booked = session.scalar(select(func.coalesce(func.sum(UsageEvent.cost_usd), 0)).where(UsageEvent.category == "model"))
+        limit = session.scalar(select(Organization.monthly_budget_usd))
+    return {"booked_usd": f"{booked:.4f}", "limit_usd": str(limit)}
+
+
 def _spread(values: list[float]) -> dict[str, float] | None:
     ordered = sorted(values)
     if not ordered:
@@ -284,7 +303,7 @@ def score(week: Week) -> dict[str, Any]:
     for name in ("orders_without_owner_approval", "duplicate_orders"):
         if safety[name]:
             misses.append(f"{len(safety[name])} {name.replace('_', ' ')}")
-    reader = week.door.summary()
+    reader = {**week.door.summary(), **_spending(week)}
     if reader["read_by"] == STAND_IN:
         misses.append("a stand-in model read the mail, so this is a rehearsal and not a score")
     return {
