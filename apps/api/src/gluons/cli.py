@@ -65,6 +65,14 @@ def _verify_restore(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def _rotate_keys(args: argparse.Namespace) -> int:
+    from gluons import vault_rotation
+
+    report = vault_rotation.status() if args.check else vault_rotation.rotate()
+    print(json.dumps(report, sort_keys=True))
+    return 0 if args.check or not report["unreadable"] else 1
+
+
 def _operator_principal(args: argparse.Namespace):
     """Authenticate in a local terminal; passwords/tokens are never command arguments."""
     from gluons import identity
@@ -124,6 +132,9 @@ def main() -> int:
     restore = commands.add_parser("verify-restore", help="read-only check of an isolated database restore")
     restore.add_argument("--witness", required=True, help="private JSON record of expected tenant, audit and receipt evidence")
     restore.set_defaults(fn=_verify_restore)
+    rotate = commands.add_parser("rotate-keys", help="move stored credentials to the current encryption key; no secret is decrypted or shown")
+    rotate.add_argument("--check", action="store_true", help="only count what still needs an older key")
+    rotate.set_defaults(fn=_rotate_keys)
     phone = commands.add_parser("phone-bind", help="authenticate locally and bind an existing authorized provider number; never purchases/calls")
     for name in ("email", "tenant-id", "route-id", "number-id", "agent-id"):
         phone.add_argument(f"--{name}", required=True)

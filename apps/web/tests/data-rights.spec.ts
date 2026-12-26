@@ -60,3 +60,14 @@ test("an owner downloads everything, closes the business, then closes their acco
   // The same address starts from nothing.
   await enterEmailCode(page, email, "Make room for better work.");
 });
+
+test("someone sent here by Facebook can read what happened to their request without signing in", async ({ page }) => {
+  const code = "0123456789abcdef01234567";
+  await page.route(`**/v1/data-deletion/${code}`, route => route.fulfill({ json: { confirmation_code: code, status: "completed", received_at: "2026-12-26T10:00:00Z" } }));
+  await page.goto(`/data-deletion/${code}`);
+  await expect(page.getByRole("heading", { name: "Your data deletion request" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Done. Gluons keeps nothing under your Facebook account.");
+  await expect(page.getByText(code)).toBeVisible();
+  await page.goto("/data-deletion/unknown");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("no request with this code");
+});
