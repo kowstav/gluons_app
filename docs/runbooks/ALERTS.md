@@ -25,13 +25,13 @@ Every alert the product can raise. The table comes from `apps/api/src/gluons/ale
 | `connection_needs_reauth` | Yes | A connected account refused Gluons. | Reconnect it. The work that waited then continues by itself. |
 | `provider_unreachable` | Yes | A connected service has not answered for several minutes. | Check whether it is down. Work continues by itself for a day, so enter nothing by hand meanwhile. |
 | `connection_token_expiring` | Yes | An account's access ends soon. | Reconnect it before the date in the alert. |
-| `connection_removed` | Yes | A store removed the Gluons app. | Install the app again if that was a mistake. |
+| `connection_removed` | Yes | A store or WhatsApp account removed Gluons' access. | Connect it again if that was a mistake. |
 | `gmail_permission_ending` | Yes | Permission to read a mailbox ends within seven days. | Renew it on the Connections page. |
 | `gmail_permission_ended` | Yes | Permission to read a mailbox has ended, so new orders wait in the mailbox. | Renew it on the Connections page. |
 | `gmail_label_missing` | Yes | A label that Gluons reads no longer exists. | Put the label back in Gmail, or choose another label. |
 | `gmail_message_unreadable` | Yes | An email could not be read safely. | Open it in Gmail and enter the order by hand if it is one. |
 | `gmail_attachment_review` | Yes | An order email has an attachment Gluons won't read. | Open the email and enter the order by hand. |
-| `connection_changed` | Yes | A store took back something it let Gluons do. | Allow it again in the store. Work that needs it waits until then. |
+| `connection_changed` | Yes | A store took back something it let Gluons do, or Meta limited or turned off a WhatsApp account. | Open the account at the provider and settle it there. Work that needs it waits until then. |
 | `payment_dispute` | Yes | A customer's bank opened a dispute, or a dispute was lost. | Answer it at the payment provider before its deadline. Gluons never answers a dispute for you. |
 | `parcel_needs_you` | Yes | Gluons stopped tracking a parcel: the courier returned or lost it, it showed no delivery for 30 days, or the account can't be read. | Follow the parcel with the courier, then settle it with the customer. |
 | `anomaly_spend_spike` | Yes | Recorded spending is far above the week before. | Open Costs, then pause the automation or lower its budget. |
