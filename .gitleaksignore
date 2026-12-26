@@ -5,6 +5,8 @@
 b36e670e15b79aa485210692266c700538a02586:apps/api/tests/test_core_identity.py:generic-api-key:177
 # Reviewed 2026-12-10: the same base64 signing-key test phrase in an earlier commit of PR #77; the test now generates its key.
 605009efe47841feb0f4ad993ee747426cd677a6:apps/api/tests/test_platform_hardening.py:generic-api-key:229
+# Reviewed 2026-12-26: base64 of counting digits, used to test hosted settings. The test now makes its value.
+ce807a993988e6e2ae94a489d2c478daee4d2a62:apps/api/tests/test_release_rules.py:generic-api-key:20
 # Reviewed 2026-12-25: placeholder values in business-engine tests (Etsy app keys and token,
 # Printify key built from repeated letters, idempotency key labels, base64 of a test phrase).
 e9aba1c5d04445b2e5a5f8400df1a3486c1b9e40:apps/api/tests/test_etsy_connector.py:generic-api-key:168

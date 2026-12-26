@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
 import { api, Row } from "@/lib/api";
+import { Place } from "./readable";
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 function Result({ value }: { value: unknown }) { return value ? <details className="operation-result" open><summary>Recorded result</summary><pre>{pretty(value)}</pre></details> : null; }
@@ -90,7 +91,7 @@ export function ChannelRecords() {
   const load = useCallback(async () => { const [m, o] = await Promise.all([api<{ messages: Row[] }>("/v1/messages"), api<{ orders: Row[] }>("/v1/orders")]); setMessages(m.messages); setOrders(o.orders); }, []);
   useEffect(() => { action.run(load); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="operations-page"><Feedback error={action.error} /><div className="operation-grid">
-    <Section title="Orders"><p className="small-print">Email, WhatsApp and calls share one order record. An order counts as placed only after the connected system confirms it.</p>{orders.length === 0 && <p>No orders recorded yet.</p>}{orders.map(o => <div className="operation-record" key={String(o.id)}><strong>{String(o.channel)} order · {String(o.status)}{o.is_test ? " · test" : ""}</strong><span>{money(o.total_minor, o.currency)} · {new Date(String(o.created_at)).toLocaleString()}{o.external_order_id ? ` · ${String(o.external_order_id)}` : ""}</span>{(o.review_reasons as string[]).map(r => <p className="small-print" key={r}>{r}</p>)}{o.run_id ? <Link className="text-button" href={`/runs/${o.run_id}`}>Open run</Link> : null}</div>)}</Section>
+    <Section title="Orders"><p className="small-print">Email, WhatsApp and calls share one order record. An order counts as placed only after the connected system confirms it.</p>{orders.length === 0 && <p>No orders recorded yet.</p>}{orders.map(o => <div className="operation-record" key={String(o.id)}><strong>{String(o.channel)} order · {String(o.status)}{o.is_test ? " · test" : ""} <Place environment={o.environment} /></strong><span>{money(o.total_minor, o.currency)} · {new Date(String(o.created_at)).toLocaleString()}{o.external_order_id ? ` · ${String(o.external_order_id)}` : ""}</span>{(o.review_reasons as string[]).map(r => <p className="small-print" key={r}>{r}</p>)}{o.run_id ? <Link className="text-button" href={`/runs/${o.run_id}`}>Open run</Link> : null}</div>)}</Section>
     <Section title="Customer messages"><p className="small-print">Message text comes from customers and is shown as data. It never changes what Gluons is allowed to do.</p>{messages.length === 0 && <p>No messages received yet.</p>}{messages.map(m => <div className="operation-record" key={String(m.id)}><strong>{String(m.channel)} · {String(m.direction)} · {String(m.status)}</strong><span>{String(m.sender ?? m.recipient ?? "Unknown")} · {new Date(String(m.created_at)).toLocaleString()}</span>{m.subject ? <span>{String(m.subject)}</span> : null}<p className="small-print">{String(m.body ?? "").slice(0, 300)}</p></div>)}</Section>
   </div></div>;
 }

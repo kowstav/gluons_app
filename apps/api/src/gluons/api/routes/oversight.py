@@ -12,7 +12,7 @@ from gluons import approvals, audit, billing, recovery, tasks
 from gluons import orders as order_records
 from gluons.api.deps import PrincipalDep
 from gluons.core import not_found, utcnow
-from gluons.db.models import Approval, ApprovalDecision, AuditEvent, ChannelMessage, Incident, Order
+from gluons.db.models import ActionReceipt, Approval, ApprovalDecision, AuditEvent, ChannelMessage, Incident, Order
 from gluons.db.session import tenant_tx
 
 router = APIRouter(prefix="/v1", tags=["oversight"])
@@ -63,10 +63,11 @@ def messages(principal: PrincipalDep) -> dict[str, Any]:
 def orders(principal: PrincipalDep) -> dict[str, Any]:
     principal.require("tasks:read")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
-        rows = session.execute(select(Order).order_by(Order.created_at.desc()).limit(100)).scalars()
+        rows = session.execute(select(Order, ActionReceipt.environment).outerjoin(ActionReceipt, ActionReceipt.id == Order.receipt_id)
+                               .order_by(Order.created_at.desc()).limit(100)).all()
         return {"orders": [{"id": o.id, "channel": o.channel, "status": o.status, "is_test": o.is_test, "lines": o.lines, "total_minor": o.total_minor, "currency": o.currency,
-                            "external_order_id": o.external_order_id, "receipt_id": o.receipt_id, "run_id": o.run_id, "review_reasons": o.review_reasons,
-                            "created_at": o.created_at.isoformat()} for o in rows]}
+                            "external_order_id": o.external_order_id, "receipt_id": o.receipt_id, "environment": environment, "run_id": o.run_id, "review_reasons": o.review_reasons,
+                            "created_at": o.created_at.isoformat()} for o, environment in rows]}
 
 
 @router.get("/approvals")

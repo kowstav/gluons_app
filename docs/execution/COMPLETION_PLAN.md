@@ -259,10 +259,10 @@ Every provider follows one checklist: exact redirect or owner-only key entry, id
 
 | Row | Left to hand over | Closes with |
 |---|---|---|
-| **GA-1** Security and privacy | Threat model and data flow for callbacks, queues, assistants and support. Abuse and rate-limit tests. | Independent review |
-| **GA-2** Reliability | Targets for availability, latency, queue age, restore time and data loss. Load test at pilot size. | Staging drill |
-| **GA-3** Product and support | Supported provider, action, region and host table. Owner and support guides. | Staging, then owners observed |
-| **GA-4** Release evidence | One record per release: commit, digests, migration, skills, results by class, reviewer, rollback | Signed-off record |
+| **GA-1** Security and privacy | Written: [threat model](../security/THREAT_MODEL.md), [lost sign-in](../security/LOST_SIGN_IN.md) | Independent review |
+| **GA-2** Reliability | Written and run locally: [targets and load test](../runbooks/TARGETS.md) | Staging drill |
+| **GA-3** Product and support | Written: [what is supported](../SUPPORTED.md), [owner's guide](../OWNER_GUIDE.md), [support guide](../runbooks/SUPPORT_GUIDE.md) | Staging, then owners observed |
+| **GA-4** Release evidence | [Template](../evidence/RELEASE_RECORD.md) ready | Signed-off record |
 
 ## 8. Every open requirement
 
@@ -270,7 +270,7 @@ State is what the code and tests show today. "Closes with" is the proof still mi
 
 | ID | State today | Work | Closes with |
 |---|---|---|---|
-| ID-01 | Several businesses per owner, separate data, tested | P1-01 switch with an open approval | Local, Staging |
+| ID-01 | Several businesses per owner, separate data, tested | Done: switching with an open approval is tested | Local, Staging |
 | ID-02 | Roles and limits enforced on REST and MCP | P1-02 web controls | Local, Staging |
 | ID-05 | Sessions listed and revoked, client address recorded | Revoke from two devices | Staging |
 | ID-06 | 43 tables forced, upgrade tested | R-6 guard for new tables | Local, Staging roles |
@@ -304,9 +304,9 @@ State is what the code and tests show today. "Closes with" is the proof still mi
 | RT-04 | Backoff and dead letters. No retry. | R-4 | Local, Simulator |
 | RT-05 | Honest reporting of finished effects | Pause across a restart | Local, Staging |
 | RT-06 | Outbox and sweep. The sweep only reports. | R-3 | Local, Simulator |
-| RT-07 | Adapter boundary with one working backend | Contract tests at the boundary. No new backend. | Local |
-| RT-08 | Interval and provider triggers | Schedule in the business's time zone | Local |
-| RT-09 | Facts only, shown as raw data | Plain cause and next step for each code | Local |
+| RT-07 | Adapter boundary with one working backend | Done: [boundary tests](../../apps/api/tests/test_release_rules.py) | Local |
+| RT-08 | Interval and provider triggers | Done: a daily time in the business's time zone, clock changes included | Local |
+| RT-09 | Facts only, shown as raw data | Done: cause and next step in words, with the facts one tap away | Local |
 | PL-01 | Checked before every effect | P0-06 table | Local |
 | PL-02 | Connection grants nothing | P0-07 | Staging |
 | PL-03 | Signed, single use, exact payload | R-1 puts the date in the payload | Local, Staging |
@@ -325,23 +325,23 @@ State is what the code and tests show today. "Closes with" is the proof still mi
 | MD-02 | Unevaluated models refused | S-10 | Provider run |
 | MD-03 | Reserve, count and fall back | Reconcile with an invoice | Provider run |
 | MD-04 | Failing candidate rejected | S-10 | Provider run |
-| TR-03 | Enforced in `lifecycle.readiness`, no test listed | Link and extend the test | Local |
+| TR-03 | Enforced in `lifecycle.readiness`, no test listed | Done | Local |
 | WB-01 | Sign-in, onboarding, business choice | P0-07 | Staging phone |
 | WB-02 | Now the Live page | P1-04 | Staging |
 | WB-03 | Explore and detail pages | P1-04 | Local |
 | WB-05 | Trial studio uses raw JSON for expected results | Form instead of JSON | Local |
 | WB-06 | Timeline and receipts, receipts shown as raw data | R-3 page, readable receipt | Local |
 | WB-07 | Inbox with evidence and expiry | Show the assumed date and review reasons | Local, Staging |
-| WB-09 | Text documents only | Source, scope and history | Local |
+| WB-09 | Text documents only | Done: correct, remove and see earlier versions | Local |
 | WB-10 | Budgets and usage, ROI as raw data | Readable ROI | Local |
 | WB-12 | Consent, limits and shadow only | Phone layout check | Staging |
 | WB-13 | Discover, blueprint, launch detail | P2-01 | Local |
-| WB-14 | Manifest only. No offline page or phone icons. | Icons, install and lost-network page | Local, physical phone |
-| WB-15 | Labels on connections and receipts | Test every route for a label | Local |
+| WB-14 | Manifest only. No offline page or phone icons. | Done in Chromium. A physical phone is left. | Local, physical phone |
+| WB-15 | Labels on connections and receipts | Done: approvals, tasks and orders lacked the label and now carry it | Local |
 | IN-01 | Staging applied. Production planned only. | P0-08 | Live |
-| IN-02 | Images build and scan. Compose not run end to end. | Compose test in CI | Local |
+| IN-02 | Images build and scan. Compose not run end to end. | Done: a CI job follows one simulated order through every container | Local |
 | IN-04 | Alert and restore proven on December 3 and 5 | Repeat on the candidate | Staging |
-| IN-05 | Refuses unsafe settings, no test listed though some exist | Link tests, cover every unsafe setting | Local |
+| IN-05 | Refuses unsafe settings, no test listed though some exist | Done | Local |
 
 ## 9. What only people can do
 

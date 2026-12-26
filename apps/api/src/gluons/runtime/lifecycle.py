@@ -25,6 +25,7 @@ from gluons.db.models import (
     Trial,
 )
 from gluons.db.session import tenant_tx
+from gluons.runtime import daily
 from gluons.runtime.state import TERMINAL_RUN_STATES, check_version, transition_automation
 from gluons.skills.registry import get_registry
 
@@ -113,6 +114,8 @@ def create(
             seconds = trigger.get("seconds", 3600)
             if type(seconds) is not int or seconds < 1:
                 raise validation_failed("Interval trigger seconds must be a positive integer.")
+        if trigger.get("kind") == "daily":
+            daily.check(trigger)
         if trigger.get("kind") == "provider_event":
             # Same rule as archetype blueprints: the provider must send webhooks at all. Whether Gluons can
             # verify them yet is shown per provider (`webhook_ingress`); until then the trigger stays quiet.

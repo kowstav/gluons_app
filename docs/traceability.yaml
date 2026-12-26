@@ -7,6 +7,7 @@
   - apps/api/src/gluons/identity.py
   tests:
   - apps/api/tests/test_core_identity.py
+  - apps/api/tests/test_release_rules.py
 - id: ID-02
   source: doc14
   requirement: Roles owner admin approver operator viewer field_rep support with permission matrix
@@ -447,6 +448,7 @@
   - apps/api/src/gluons/backends.py
   tests:
   - apps/api/tests/test_core_runtime.py
+  - apps/api/tests/test_release_rules.py
 - id: RT-08
   source: doc01
   requirement: Scheduling and event triggers
@@ -454,8 +456,10 @@
   status: partial
   code:
   - apps/api/src/gluons/runtime/worker.py
+  - apps/api/src/gluons/runtime/daily.py
   tests:
   - apps/api/tests/test_core_runtime.py
+  - apps/api/tests/test_explain_and_schedule.py
 - id: RT-09
   source: doc03
   requirement: Failure diagnosis
@@ -463,8 +467,10 @@
   status: partial
   code:
   - apps/api/src/gluons/runtime/engine.py
+  - apps/api/src/gluons/runtime/explain.py
   tests:
   - apps/api/tests/test_core_runtime.py
+  - apps/api/tests/test_explain_and_schedule.py
 - id: PL-01
   source: doc13
   requirement: Deterministic policy evaluation before every side effect
@@ -679,7 +685,8 @@
   status: partial
   code:
   - apps/api/src/gluons/runtime/lifecycle.py
-  tests: []
+  tests:
+  - apps/api/tests/test_release_rules.py
 - id: WB-01
   source: doc01
   requirement: Owner sign-in onboarding and organization selection
@@ -771,8 +778,11 @@
   status: partial
   code:
   - apps/web/src
+  - apps/api/src/gluons/knowledge.py
   tests:
   - apps/web/tests/owner-flow.spec.ts
+  - apps/web/tests/knowledge.spec.ts
+  - apps/api/tests/test_release_rules.py
 - id: WB-10
   source: doc01
   requirement: Models budgets billing analytics ROI
@@ -823,8 +833,10 @@
   status: partial
   code:
   - apps/web/src
+  - apps/web/public/sw.js
   tests:
   - apps/web/tests/owner-flow.spec.ts
+  - apps/web/tests/phone-app.spec.ts
 - id: WB-15
   source: doc03
   requirement: Environment labels everywhere
@@ -834,6 +846,7 @@
   - apps/web/src
   tests:
   - apps/web/tests/owner-flow.spec.ts
+  - apps/api/tests/test_release_rules.py
 - id: IN-01
   source: doc07
   requirement: Terraform for all services with dev staging prod
@@ -854,8 +867,10 @@
   - apps/api/Dockerfile
   - apps/web/Dockerfile
   - apps/sandbox_erp/Dockerfile
-  tests: []
-  blocker: GitHub built and scanned all three images. The scanned API and web images ran in hosted staging. End-to-end Compose acceptance remains pending.
+  - scripts/compose_smoke.py
+  tests:
+  - apps/api/tests/test_compose_smoke.py
+  blocker: GitHub built and scanned all three images. The scanned API and web images ran in hosted staging. A CI job now follows one simulated order through all the containers.
 - id: IN-03
   source: doc03
   requirement: CI with scans and tests
@@ -893,4 +908,5 @@
   status: partial
   code:
   - apps/api/src/gluons/config.py
-  tests: []
+  tests:
+  - apps/api/tests/test_release_rules.py

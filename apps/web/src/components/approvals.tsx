@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, Approval, Row } from "@/lib/api";
 import { Alert, Heading, human, Section, Tag, Tone, Waiting } from "./business-ui";
-import { actionName, amount, Change, dollars, sentence, StoredRecord, when } from "./readable";
+import { actionName, amount, Change, dollars, Place, sentence, StoredRecord, when } from "./readable";
 import { Outcome, useChange } from "./second-factor";
 import { OrderReview } from "./order-review";
 
@@ -34,7 +34,7 @@ function Card({ approval, organizationId, canDecide, chosen, onDecided }: {
     });
   }
   const form = <DecisionForm canDecide={canDecide} busy={change.busy} onSubmit={decide} />;
-  return <Section title={approval.title} meta={<Tag tone={TONE[approval.status]}>{approval.status === "pending" ? "Needs you" : sentence(human(approval.status))}</Tag>}>
+  return <Section title={approval.title} meta={<span><Place environment={approval.environment} /> <Tag tone={TONE[approval.status]}>{approval.status === "pending" ? "Needs you" : sentence(human(approval.status))}</Tag></span>}>
     <Outcome change={change} />
     {approval.amount_minor != null && <p className="r-amount">{amount(approval.amount_minor, currency)}</p>}
     <p className="r-summary">{approval.summary}</p>

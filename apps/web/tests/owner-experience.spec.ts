@@ -5,7 +5,7 @@ import { signInAsNewOwner } from "./sign-in";
 const ROUTES: [string, RegExp][] = [
   ["/live", /live/i], ["/", /feed/i], ["/profile", /you|profile/i], ["/insights", /insights/i], ["/automations", /automations/i], ["/explore", /skills|explore/i],
   ["/approvals", /final say/i], ["/incidents", /recovery/i], ["/activity", /activity|history/i], ["/audit", /activity|history/i], ["/connections", /tools|connections/i],
-  ["/knowledge", /knowledge/i], ["/costs", /cost/i], ["/security", /security|team/i], ["/discover", /plan|business/i], ["/blueprint", /blueprint/i],
+  ["/knowledge", /what gluons knows/i], ["/costs", /cost/i], ["/security", /security|team/i], ["/discover", /plan|business/i], ["/blueprint", /blueprint/i],
   ["/providers", /providers/i], ["/business-launch", /launch/i], ["/business-setup", /setup|business/i], ["/channels", /channels/i], ["/assistant", /assistant/i],
   ["/assisted-setup", /setup/i], ["/data", /data/i],
 ];

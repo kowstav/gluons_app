@@ -64,6 +64,8 @@ test("an owner allows, refuses, approves, checks, pauses, stops and takes back p
     await waitForRequest(page);
     await expect(request(page)).toContainText("$801.00");
     await expect(request(page)).toContainText("Harbor Bistro");
+    // Practice never looks like a real account.
+    await expect(request(page).getByText("Simulator", { exact: true })).toBeVisible();
     await expect(request(page).getByRole("columnheader")).toHaveText(["Item", "Quantity", "Price each"]);
     await fitsTheScreen(page);
     await page.screenshot({ path: testInfo.outputPath("request.png"), fullPage: true });

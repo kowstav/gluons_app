@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import or_, select, tuple_
+from sqlalchemy.orm import Session
 
 from gluons import audit, events
 from gluons.authz import Principal, Role
@@ -22,12 +23,22 @@ from gluons.db.session import tenant_tx
 from gluons.runtime.lifecycle import TRIAL_HANDOFF_SOURCE
 
 
-def serialize_run(run: Run) -> dict[str, Any]:
+def _environments(session: Session, run_ids: list[str]) -> dict[str, str]:
+    """Where each task's writes went. Production wins, so a real write is never described as practice."""
+    found: dict[str, str] = {}
+    for run_id, environment in session.execute(select(ActionReceipt.run_id, ActionReceipt.environment).where(ActionReceipt.run_id.in_(run_ids)).distinct()):
+        if found.get(run_id) != "production":
+            found[run_id] = environment
+    return found
+
+
+def serialize_run(run: Run, environment: str | None = None) -> dict[str, Any]:
     return {
         "id": run.id,
         "automation_id": run.automation_id,
         "skill_id": run.skill_id,
         "mode": run.mode,
+        "environment": environment,
         "status": run.status,
         "source": run.source,
         "source_event_id": run.source_event_id,
@@ -73,7 +84,9 @@ def list_runs(principal: Principal, automation_id: str | None = None, *, limit: 
         query = select(Run).order_by(Run.created_at.desc()).limit(limit)
         if automation_id:
             query = query.where(Run.automation_id == automation_id)
-        return [serialize_run(r) for r in session.execute(query).scalars()]
+        runs = session.execute(query).scalars().all()
+        places = _environments(session, [r.id for r in runs])
+        return [serialize_run(r, places.get(r.id)) for r in runs]
 
 
 def get_run(principal: Principal, run_id: str, *, details: bool = True) -> dict[str, Any]:
@@ -82,13 +95,14 @@ def get_run(principal: Principal, run_id: str, *, details: bool = True) -> dict[
         run = session.get(Run, run_id)
         if run is None:
             raise not_found("Run")
+        place = _environments(session, [run_id]).get(run_id)
         if not details:
-            return serialize_run(run)
+            return serialize_run(run, place)
         steps = session.execute(select(StepRun).where(StepRun.run_id == run_id).order_by(StepRun.started_at)).scalars()
         events = session.execute(select(RunEvent).where(RunEvent.run_id == run_id).order_by(RunEvent.seq)).scalars()
         receipts = session.execute(select(ActionReceipt).where(ActionReceipt.run_id == run_id)).scalars()
         return {
-            **serialize_run(run),
+            **serialize_run(run, place),
             "steps": [
                 {
                     "node_id": s.node_id,
