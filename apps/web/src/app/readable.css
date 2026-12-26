@@ -18,3 +18,6 @@
 .social-shell .t-page .tabs button{min-height:44px;font-size:14.5px;color:var(--g-ink-2)}.social-shell .t-page .tabs button.selected{color:var(--g-action);border-bottom-color:var(--g-action)}
 .t-page .empty-state h3{font-size:17px;color:var(--g-ink)}.t-page .empty-state p{font-size:14.5px;color:var(--g-ink-2)}
 @media (min-width:900px){.r-savings{grid-template-columns:1fr 1fr}.r-savings>.t-more,.r-savings>section:nth-child(n+3){grid-column:1/-1}.r-actions{max-width:420px}}
+.k-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.knowledge-item.t-page p{color:inherit;font-size:15px;line-height:1.55;margin:12px 0}.knowledge-item.t-page p.t-muted{color:#5c6b61;font-size:13.5px}
+.knowledge-item.t-page summary strong{color:inherit;font-size:15px}.knowledge-item.t-page .t-list{font-size:14px;line-height:1.5}

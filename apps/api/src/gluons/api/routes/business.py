@@ -22,6 +22,13 @@ class DocumentBody(BaseModel):
     audience: list[Literal["voice"]] = Field(default_factory=list, max_length=1)
 
 
+class DocumentChange(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    body: str = Field(min_length=1, max_length=100_000)
+    source: str | None = Field(default=None, max_length=2000)
+    expected_version: int = Field(ge=1)
+
+
 class TrialConfiguration(BaseModel):
     pass_criteria: dict[str, Any] | None = None
     expected_outcomes: dict[str, Any] | None = None
@@ -60,6 +67,21 @@ def documents(principal: PrincipalDep) -> dict:
 @router.post("/knowledge/documents", status_code=201)
 def add_document(body: DocumentBody, principal: PrincipalDep) -> dict:
     return knowledge.add_document(principal, **body.model_dump())
+
+
+@router.put("/knowledge/documents/{document_id}")
+def change_document(document_id: str, body: DocumentChange, principal: PrincipalDep) -> dict:
+    return knowledge.change_document(principal, document_id, **body.model_dump())
+
+
+@router.delete("/knowledge/documents/{document_id}")
+def remove_document(document_id: str, principal: PrincipalDep, expected_version: int = Query(ge=1)) -> dict:
+    return knowledge.remove_document(principal, document_id, expected_version=expected_version)
+
+
+@router.get("/knowledge/documents/{document_id}/history")
+def document_history(document_id: str, principal: PrincipalDep) -> dict:
+    return {"history": knowledge.history(principal, document_id)}
 
 
 @router.get("/reports/operational")

@@ -12,6 +12,8 @@ export const metadata: Metadata = {
   description: "One place to discover, approve and supervise your business automations.",
   manifest: "/manifest.webmanifest",
   applicationName: "Gluons",
+  icons: { icon: "/icon.svg", apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Gluons", statusBarStyle: "default" },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F5F6F3" };
 

@@ -21,7 +21,7 @@ from gluons.core import GluonsError, new_id, utcnow
 from gluons.db.models import ActionReceipt, Automation, Connection, Incident, Organization, Run, StepRun
 from gluons.db.session import tenant_tx
 from gluons.net import SideEffectBlocked
-from gluons.runtime import handoffs
+from gluons.runtime import explain, handoffs
 from gluons.runtime.state import TERMINAL_RUN_STATES, transition_run
 from gluons.runtime.step import StepContext, StepOutcome
 from gluons.skills.contract import Node, SkillContract
@@ -408,6 +408,10 @@ def diagnose(tenant_id: str, run_id: str) -> dict[str, Any]:
             session.execute(select(StepRun).where(StepRun.run_id == run_id).order_by(StepRun.started_at)).scalars().all()
         )
         failing = next((s for s in reversed(steps) if s.status not in ("completed", "running")), None)
+        # A refused action isn't a failed step: the workflow takes its "denied" path and records why.
+        refused = [reason for s in steps if s.output and s.output.get("action_status") == "denied" for reason in s.output.get("reasons") or []]
+        explanation = None if run.status in ("completed", "running", "queued") and not refused else explain.explain(
+            failing.error if failing else None, run.error, *refused, ended=run.status in TERMINAL_RUN_STATES)
         audit.record(
             session,
             tenant_id=tenant_id,
@@ -420,6 +424,7 @@ def diagnose(tenant_id: str, run_id: str) -> dict[str, Any]:
         return {
             "run_id": run_id,
             "status": run.status,
+            "explanation": explanation,
             "error": run.error,
             "stuck_at": failing.node_id if failing else run.cursor,
             "step_status": failing.status if failing else None,

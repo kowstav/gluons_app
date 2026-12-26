@@ -18,7 +18,7 @@ from gluons.core import GluonsError, new_id, utcnow
 from gluons.db.models import Automation, Incident, Job, Organization, OutboxEvent
 from gluons.db.session import system_tx, tenant_tx
 from gluons.observability import bind, configure_logging
-from gluons.runtime import engine, lifecycle
+from gluons.runtime import daily, engine, lifecycle
 
 logger = logging.getLogger("gluons.worker")
 
@@ -335,20 +335,30 @@ def scheduler_tick() -> None:
     with system_tx() as session:
         automations = list(
             session.execute(
-                select(Automation)
+                select(Automation, Organization.timezone)
                 .join(Organization, Organization.id == Automation.tenant_id)
                 .where(
                     Organization.deleted_at.is_(None),
                     Automation.status.in_(("active", "trial_shadow", "trial_replay")),
-                    Automation.trigger["kind"].as_string() == "interval",
+                    Automation.trigger["kind"].as_string().in_(("interval", "daily")),
                 )
-            ).scalars()
+            ).all()
         )
-    for automation in automations:
+    for automation, timezone in automations:
         try:
-            _enqueue_interval_run(automation, now)
+            if automation.trigger["kind"] == "daily":
+                _enqueue_daily_run(automation, timezone, now)
+            else:
+                _enqueue_interval_run(automation, now)
         except Exception:
-            logger.exception("interval schedule enqueue failed", extra={"automation_id": automation.id, "tenant_id": automation.tenant_id})
+            logger.exception("schedule enqueue failed", extra={"automation_id": automation.id, "tenant_id": automation.tenant_id})
+
+
+def _enqueue_daily_run(automation: Automation, timezone: str | None, now: Any) -> None:
+    slot = daily.due(automation.trigger, timezone, now, automation.created_at)
+    if slot is not None:
+        lifecycle.submit_event(automation.tenant_id, automation.id, source="schedule", source_event_id=f"schedule:{slot}",
+                               payload={"scheduled_at": now.isoformat(), "scheduled_for": slot, "time_zone": timezone}, actor="scheduler")
 
 
 def _enqueue_interval_run(automation: Automation, now: Any) -> None:

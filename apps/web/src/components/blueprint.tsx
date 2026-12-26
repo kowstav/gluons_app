@@ -26,7 +26,7 @@ type LaunchPlan = {
     payment_rail?: Record<string, unknown> | null;
   };
 };
-type BlueprintAutomation = Automation & { trigger?: { kind?: string; initial_state?: string; seconds?: number; provider?: string; event_types?: string[] } };
+type BlueprintAutomation = Automation & { trigger?: { kind?: string; initial_state?: string; seconds?: number; at?: string; weekdays?: number[]; provider?: string; event_types?: string[] } };
 
 const WAITING_FOR_OWNER = new Set(["draft", "configuring", "ready", "awaiting_activation"]);
 const STOPPABLE = new Set(["trial_shadow", "trial_replay", "active", "waiting_external"]);
@@ -44,6 +44,8 @@ function triggerText(automation: BlueprintAutomation) {
     const days = trigger.seconds / 86400;
     return Number.isInteger(days) ? `Every ${days === 1 ? "day" : `${days} days`}` : `Every ${Math.round(trigger.seconds / 3600)} hours`;
   }
+  if (trigger.kind === "daily" && trigger.at) return `${trigger.weekdays?.length && trigger.weekdays.length < 7
+    ? trigger.weekdays.map(day => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day]).join(", ") : "Every day"} at ${trigger.at}, your business's time`;
   if (trigger.kind === "provider_event") return `When ${human(trigger.provider)} sends ${(trigger.event_types || []).join(", ")}`;
   return "When you start it";
 }
