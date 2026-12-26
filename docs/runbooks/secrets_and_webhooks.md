@@ -14,7 +14,7 @@ Add a new secret version, then redeploy so services read it. Disable the old ver
 
 | Secret | What rotation affects |
 |---|---|
-| `GLUONS_VAULT_KEK_B64` (local) or the KMS key (hosted) | Every stored provider token. Rotate through KMS. Never replace the local key without re-encrypting, or stored tokens become unreadable. |
+| `GLUONS_VAULT_KEK_B64` (local) or the KMS key (hosted) | Every stored provider token and authenticator secret. Follow [Replacing the encryption key](#replacing-the-encryption-key). Never remove an old key before that check says it can go. |
 | `GLUONS_SIGNING_KEY_B64` | Signed policies, approval decisions and Gmail intake grants stop verifying. Plan a re-signing pass with owners. Do not rotate casually. |
 | `GLUONS_META_APP_SECRET` | WhatsApp webhook signatures. Rotate in Meta first, then deploy at once, because Meta signs with the new value straight away. |
 | `GLUONS_META_WEBHOOK_VERIFY_TOKEN` | Only the initial webhook handshake. |
@@ -22,6 +22,29 @@ Add a new secret version, then redeploy so services read it. Disable the old ver
 | `GLUONS_ELEVENLABS_TOOL_SECRET` | Every route's derived tool header. Rebind each route with `gluons phone-bind` and update the header in ElevenLabs. |
 | `GLUONS_SHOPIFY_CLIENT_SECRET` | OAuth and webhook signatures for every store. |
 | Google OAuth client secret | New consents and token refresh. Existing refresh tokens survive if the client ID stays the same. |
+
+## Replacing the encryption key
+
+Each stored credential has its own data key, and only that small key is encrypted by Cloud KMS. Replacing the KMS key version means unwrapping and wrapping the data keys again. No credential is decrypted, and services keep working throughout.
+
+Cloud KMS makes a new version every 90 days by itself, and the worker moves stored credentials to it once a day. To do it now, or to check:
+
+```bash
+gluons rotate-keys --check   # counts only, changes nothing
+gluons rotate-keys           # moves up to 2,000 at a time and can be run again
+```
+
+1. Run `gluons rotate-keys` until `credentials_on_an_older_key` and `authenticators_on_an_older_key` are both 0.
+2. `unreadable` must be 0. Anything counted there was left untouched. Find out which key it needs before you go on.
+3. Wait one hour, so sign-ins and store installs under way can finish, and run `--check` again. It must say `"older_keys_can_be_retired": true`.
+4. **Disable** the old KMS version. Don't destroy it yet. Open one connection, sign in once with an authenticator, and watch for a day.
+5. Backups made before the rotation still need the old version. Destroy it only once every such backup has expired.
+
+If a version may have leaked, make a new one first, then follow the same steps. Also replace the provider tokens themselves, because someone with the old key and a copy of the database could have read them.
+
+**Local key.** Put the old value of `GLUONS_VAULT_KEK_B64` in `GLUONS_VAULT_PREVIOUS_KEKS_B64`, set the new one, restart, run the command, then clear the previous value.
+
+This is tested with local keys and a stand-in for the KMS client. A drill against real Cloud KMS on staging is still to do.
 
 ## Webhook endpoints
 

@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     allowed_web_origins: str = "http://localhost:3000"
 
     vault_kek_b64: str = DEV_VAULT_KEK_B64
+    # Local keys that were replaced, comma separated. They only open old secrets until `gluons rotate-keys` has moved them.
+    vault_previous_keks_b64: str = ""
     kms_key_name: str | None = None
     signing_key_b64: str = DEV_SIGNING_KEY_B64
 
