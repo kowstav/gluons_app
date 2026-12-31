@@ -33,6 +33,11 @@ variable "environment" { type = string }
 variable "deploy_services" { type = bool }
 variable "api_image" { type = string }
 variable "web_image" { type = string }
+variable "apple_app_ids" {
+  type        = string
+  default     = ""
+  description = "TEAMID.bundle-id of each Apple app that may open this site's links and use its passkeys, separated by commas."
+}
 variable "public_ingress" {
   type        = string
   description = "INGRESS_TRAFFIC_ALL, or INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER once the load balancer exists, so Cloud Armor cannot be bypassed through run.app."
@@ -220,8 +225,15 @@ resource "google_cloud_run_v2_service" "web" {
         }
       }
 
-      # No environment. NEXT_PUBLIC_API_URL is compiled into the bundle, so CI builds one
-      # web image per environment instead of promoting a single digest.
+      # NEXT_PUBLIC_API_URL is compiled into the bundle, so CI builds one web image per
+      # environment instead of promoting a single digest. This is the only setting read at run time.
+      dynamic "env" {
+        for_each = var.apple_app_ids == "" ? [] : [var.apple_app_ids]
+        content {
+          name  = "GLUONS_APPLE_APP_IDS"
+          value = env.value
+        }
+      }
     }
   }
 

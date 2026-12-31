@@ -19,6 +19,7 @@ from gluons.authz import Principal, Role
 from gluons.core import GluonsError, auth_required, utcnow, validation_failed
 from gluons.db.models import (
     AgentBinding,
+    AppDevice,
     ExternalIdentityLink,
     IdentitySession,
     Invitation,
@@ -38,6 +39,7 @@ NOT_INCLUDED = [
     "Business records. Each business owner downloads those under Your data.",
     "Decisions you approved or refused. They are part of each business's signed record, under your account id.",
     "Passwords, authenticator secrets, recovery codes, passkey keys and session cookies, because each of them could sign someone in.",
+    "The address Apple gives each device for alerts. It means nothing outside Apple's service.",
 ]
 
 
@@ -92,6 +94,7 @@ def export(view: SessionView) -> dict[str, Any]:
                                 .order_by(ExternalIdentityLink.linked_at)).all()
         sessions = session.scalars(select(IdentitySession).where(IdentitySession.user_id == user.id)
                                    .order_by(IdentitySession.created_at.desc())).all()
+        devices = session.scalars(select(AppDevice).where(AppDevice.user_id == user.id).order_by(AppDevice.created_at)).all()
         one_time = session.scalars(select(UserToken).where(UserToken.user_id == user.id).order_by(UserToken.created_at)).all()
         result: dict[str, Any] = {
             "format": "gluons.account-export.v1", "exported_at": utcnow().isoformat(),
@@ -109,6 +112,8 @@ def export(view: SessionView) -> dict[str, Any]:
             "sessions": [{"id": row.id, "method": row.authentication_method, "network_address": row.ip, "browser": row.user_agent,
                           "created_at": _iso(row.created_at), "last_seen_at": _iso(row.last_seen_at),
                           "expires_at": _iso(row.expires_at), "ended_at": _iso(row.revoked_at)} for row in sessions],
+            "app_devices": [{"platform": row.platform, "app_version": row.app_version, "session_id": row.session_id,
+                             "alerts_on_since": _iso(row.created_at), "last_opened_at": _iso(row.registered_at)} for row in devices],
             "one_time_links": [{"kind": row.kind, "created_at": _iso(row.created_at), "expires_at": _iso(row.expires_at),
                                 "used_at": _iso(row.used_at)} for row in one_time],
             "businesses": [], "not_included": NOT_INCLUDED,
@@ -161,6 +166,7 @@ def close(view: SessionView, *, confirm_email: str) -> dict[str, Any]:
         now, address = utcnow(), user.email
         session.execute(delete(OwnerPasskey).where(OwnerPasskey.user_id == user.id))
         session.execute(delete(PasskeyChallenge).where(PasskeyChallenge.user_id == user.id))
+        session.execute(delete(AppDevice).where(AppDevice.user_id == user.id))
         session.execute(update(UserToken).where(UserToken.user_id == user.id, UserToken.used_at.is_(None)).values(used_at=now))
         for link in session.scalars(select(ExternalIdentityLink).where(ExternalIdentityLink.user_id == user.id).with_for_update()):
             link.subject, link.revoked_at = f"erased:{link.id}", link.revoked_at or now

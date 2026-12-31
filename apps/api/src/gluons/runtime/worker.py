@@ -109,6 +109,12 @@ def _deliver_notifications(job: Job, worker_id: str) -> None:
     events.deliver_urgent()
 
 
+@handler("notifications.push")
+def _push_notifications(job: Job, worker_id: str) -> None:
+    from gluons import push
+    push.deliver()
+
+
 @handler("connections.health")
 def _connection_health(job: Job, worker_id: str) -> None:
     from gluons.connections.health import check_all
@@ -118,7 +124,7 @@ def _connection_health(job: Job, worker_id: str) -> None:
 @handler("housekeeping.purge")
 def _housekeeping(job: Job, worker_id: str) -> None:
     """Rows anyone can create without signing in, ended sign-ins and provider webhook data past their retention."""
-    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, provider_webhooks, ratelimit
+    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, provider_webhooks, push, ratelimit
     from gluons.commerce.install import purge_stale as purge_installs
     from gluons.oauth.service import purge_stale as purge_oauth
     purge_oauth()
@@ -128,6 +134,7 @@ def _housekeeping(job: Job, worker_id: str) -> None:
     passkey_sign_in.purge_expired()
     ratelimit.purge()
     identity.purge_ended()
+    push.purge_replaced()
     provider_webhooks.purge_expired()
 
 
@@ -319,7 +326,7 @@ def drain(worker_id: str = "drain", *, max_rounds: int = 100) -> int:
     return total
 
 
-PERIODIC: dict[str, int] = {"approvals.expire": 60, "reconcile.sweep": 300, "outbox.publish": 15, "gmail.maintain": 300, "notifications.deliver": 60, "housekeeping.purge": 3600, "connections.health": 21600, "organizations.purge": 3600}
+PERIODIC: dict[str, int] = {"approvals.expire": 60, "reconcile.sweep": 300, "outbox.publish": 15, "gmail.maintain": 300, "notifications.deliver": 60, "notifications.push": 15, "housekeeping.purge": 3600, "connections.health": 21600, "organizations.purge": 3600}
 
 # Register analytics periodic handlers (`trials.expire`, `reports.anomalies`) on worker startup.
 import gluons.analytics_jobs as _analytics_jobs  # noqa: E402, F401

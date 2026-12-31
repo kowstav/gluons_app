@@ -34,7 +34,7 @@ from test_assistant_oauth import issue
 
 # Tables without a business id. Each needs a reason here, so a new one is noticed.
 NOT_ABOUT_ONE_BUSINESS = {
-    "users", "user_tokens", "identity_sessions", "owner_passkeys", "external_identity_links",  # covered by account export and closing
+    "users", "user_tokens", "identity_sessions", "owner_passkeys", "external_identity_links", "app_devices",  # covered by account export and closing
     "passkey_challenges", "passkey_sign_in_challenges", "email_sign_in_challenges", "external_identity_intents",  # expire within minutes
     "rate_limits", "oauth_clients", "model_descriptors", "model_eval_results", "skill_evidence", "skill_versions",  # not about a person
 }

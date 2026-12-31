@@ -41,6 +41,7 @@ locals {
     system-role-password   = { env = "GLUONS_SYSTEM_ROLE_PASSWORD", readers = ["migrator"], required = true }
 
     smtp-url                  = { env = "GLUONS_SMTP_URL", readers = ["api", "worker"], required = false }
+    apns-private-key          = { env = "GLUONS_APNS_PRIVATE_KEY", readers = ["worker"], required = false }
     google-client-secret      = { env = "GLUONS_GOOGLE_CLIENT_SECRET", readers = ["api", "mcp", "worker"], required = false }
     meta-app-secret           = { env = "GLUONS_META_APP_SECRET", readers = ["api", "webhooks", "worker"], required = false }
     meta-webhook-verify-token = { env = "GLUONS_META_WEBHOOK_VERIFY_TOKEN", readers = ["webhooks"], required = false }
