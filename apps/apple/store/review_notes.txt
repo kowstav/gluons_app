@@ -1,0 +1,25 @@
+Gluons shows a business owner what their automations are doing and asks them to approve or deny individual actions.
+
+SIGN IN
+On the first screen tap "Use a password instead", then enter the review account given in App Store Connect. It has no second step, and it doesn't need a code from an email.
+
+WHAT YOU WILL SEE
+The review business is fictional. Its records come from a practice simulator and are labelled "Simulator" in the app. Nothing you approve reaches a real company.
+
+WHAT TO TRY
+1. Approvals: open the waiting order, compare it with the customer's message, then approve or deny it.
+2. Problems: open the item and tap Check now.
+3. Live: pause and resume an automation.
+4. You, then Account security: see the sign-in sessions, passkey and second step.
+
+ACCOUNT DELETION
+You, then Your data and closing, then Close my account. It deletes the account from inside the app after a recent sign-in.
+
+PURCHASES
+The app sells nothing and links to no purchase.
+
+NOTIFICATIONS
+Optional. They are requested only after the owner turns them on under You, and the app works fully without them.
+
+ENCRYPTION
+The app uses only the encryption built into iOS and macOS (HTTPS and the keychain).

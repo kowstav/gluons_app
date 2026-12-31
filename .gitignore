@@ -59,3 +59,13 @@ Thumbs.db
 
 # Private founder context: local reference, never part of the source repository.
 GLUONS_COMPLETE_FOUNDER_AND_PRODUCT_MASTER_CONTEXT_*.md
+
+
+# Xcode
+xcuserdata/
+*.xcresult
+.swiftpm/
+DerivedData/
+apps/apple/GluonsKit/.build/
+apps/apple/Config/Local*.xcconfig
+apps/apple/build/

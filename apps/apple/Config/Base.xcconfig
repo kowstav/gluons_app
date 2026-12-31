@@ -1,0 +1,43 @@
+// Settings for every build. Your own values go in Local.xcconfig, which git ignores. See Local.xcconfig.example.
+
+PRODUCT_NAME = Gluons
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+GLUONS_BUNDLE_ID = com.example.gluons
+GLUONS_TEAM_ID =
+// Pages of yours. Each link shows only when its address is set. An archive needs the privacy page, because Apple does.
+GLUONS_PRIVACY_URL =
+GLUONS_HELP_URL =
+
+PRODUCT_BUNDLE_IDENTIFIER = $(GLUONS_BUNDLE_ID)
+DEVELOPMENT_TEAM = $(GLUONS_TEAM_ID)
+
+SDKROOT = auto
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator macosx
+TARGETED_DEVICE_FAMILY = 1,2
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+MACOSX_DEPLOYMENT_TARGET = 14.0
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+
+SWIFT_VERSION = 6.0
+SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
+SWIFT_EMIT_LOC_STRINGS = YES
+STRING_CATALOG_GENERATE_SYMBOLS = NO
+LOCALIZATION_PREFERS_STRING_CATALOGS = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+CLANG_ENABLE_MODULES = YES
+GCC_WARN_UNDECLARED_SELECTOR = YES
+GCC_NO_COMMON_BLOCKS = YES
+ALWAYS_SEARCH_USER_PATHS = NO
+
+CODE_SIGN_STYLE = Automatic
+// Local or Team. Links, passkeys and alerts need an Apple Developer team, and macOS stops a copy that claims them without
+// one. A Local build leaves them out, and the app says so where it matters.
+GLUONS_SIGNING = Local
+GLUONS_MAC_IDENTITY_Local = -
+GLUONS_MAC_IDENTITY_Team = Apple Development
+CODE_SIGN_IDENTITY[sdk=macosx*] = $(GLUONS_MAC_IDENTITY_$(GLUONS_SIGNING))
+GLUONS_APP_ENTITLEMENTS[sdk=iphone*] = Config/iOS-$(GLUONS_SIGNING).entitlements
+GLUONS_APP_ENTITLEMENTS[sdk=macosx*] = Config/macOS-$(GLUONS_SIGNING).entitlements
