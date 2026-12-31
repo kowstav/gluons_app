@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { api, type Automation, type Organization, type Session } from "@/lib/api";
 import Icon, { GMark } from "./icon";
+import { money, StoreCard, useStorePreview } from "./storefront";
 
 export type NavItem = readonly [string, string, string];
 
@@ -89,66 +90,56 @@ export function AppShell({ org, pathname, nav, demo, menu, children }: {
   </div>;
 }
 
-type Report = { run_counts: Record<string, number>; daily_runs_utc?: Record<string, number>; denominators: { runs: number }; pending_approvals: number };
+type Sales = { currency: string; total: string; orders: number; daily_utc: Record<string, string>; sample: boolean };
+type Report = { denominators: { runs: number }; pending_approvals: number; sales: Sales | null };
 type Notice = { id: string; kind: string; severity: string; title: string; created_at: string; acknowledged: boolean };
+// Business types whose plan comes with a store preview. The API answers 404 for the others.
+const SHOWS_A_STORE = new Set(["print_on_demand_merch", "clothing_streetwear_brand"]);
 type ConnectionRow = { id: string; provider: string; account_display: string; status: string; environment: string };
 
-function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return null;
-  const peak = Math.max(1, ...values);
-  const points = values.map((value, index) => `${(index / (values.length - 1)) * 100},${36 - (value / peak) * 32}`).join(" ");
-  return <svg className="g-spark" viewBox="0 0 100 38" preserveAspectRatio="none" aria-hidden="true">
-    <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-  </svg>;
+/** Seven bars, one per day, with today last. Drawn only when there is something to compare. */
+function Week({ values, label }: { values: { day: string; amount: number }[]; label: string }) {
+  const peak = Math.max(...values.map(value => value.amount));
+  if (peak <= 0) return null;
+  return <div className="g-week" role="img" aria-label={label}>{values.map((value, index) =>
+    <span key={value.day} className={index === values.length - 1 ? "g-week-day g-week-day--today" : "g-week-day"}>
+      <i style={{ height: `${Math.max(value.amount ? 8 : 3, (value.amount / peak) * 100)}%` }} />
+      <em>{new Date(`${value.day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "narrow", timeZone: "UTC" })}</em>
+    </span>)}</div>;
 }
 
-/** Top of Live: the week's measured work, the latest activity and which automations are on. */
-export function LiveSummary({ organizationId, permissions }: { organizationId: string; permissions: string[] }) {
+/** Top of Live: this week's sales, the one thing that needs the owner, and the shop. */
+export function LiveSummary({ organizationId, permissions, working }: { organizationId: string; permissions: string[]; working: number }) {
   const can = (permission: string) => permissions.includes(permission);
   const report = useLoad<Report>(can("reports:read") ? "/v1/reports/operational?period_days=7" : null, organizationId);
   const feed = useLoad<{ notifications: Notice[] }>("/v1/notifications", organizationId);
-  const connections = useLoad<{ connections: ConnectionRow[] }>(can("connections:read") ? "/v1/connections" : null, organizationId);
-  const automations = useLoad<{ automations: Automation[] }>(can("automations:read") ? "/v1/automations" : null, organizationId);
-  const days: number[] = [];
-  for (let back = 6; back >= 0; back--) {
-    const key = new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
-    days.push(report.data?.daily_runs_utc?.[key] || 0);
-  }
-  const running = (automations.data?.automations || []).filter(item => ["active", "trial_shadow", "trial_replay", "waiting_external"].includes(item.status));
-  const needsYou = (feed.data?.notifications || []).filter(item => item.severity === "action" && !item.acknowledged).length
-    + (report.data?.pending_approvals || 0);
-  const latest = (feed.data?.notifications || []).slice(0, 4);
+  const plans = useLoad<{ plans: { id: string; branch_status: string | null; state: { archetype?: { id: string } } }[] }>(can("launch:read") ? "/v1/business-launch/plans" : null, organizationId);
+  const open = (plans.data?.plans || []).find(plan => plan.branch_status !== "CANCELLED" && SHOWS_A_STORE.has(plan.state.archetype?.id || ""));
+  const { shop } = useStorePreview(open?.id || null, organizationId);
+  const sales = report.data?.sales;
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(Date.now() - (6 - index) * 86400000).toISOString().slice(0, 10);
+    return { day, amount: Number(sales?.daily_utc[day] || 0) };
+  });
+  const waiting = (feed.data?.notifications || []).filter(item => item.severity === "action" && !item.acknowledged);
+  const approvals = report.data?.pending_approvals || 0;
   return <div className="g-stack">
     <section className="g-card g-kpi" aria-label="This week">
-      <span className="g-label">This week</span>
-      <strong className="g-kpi-number">{report.data ? report.data.denominators.runs.toLocaleString() : "—"}</strong>
-      <span className="g-kpi-caption">runs recorded by your automations</span>
-      <Sparkline values={days} />
-      <div className="g-kpi-row">
-        <div><strong>{running.length}</strong><span>running</span></div>
-        <div><strong>{needsYou}</strong><span>need you</span></div>
-        <div><strong>{connections.data?.connections.length ?? "—"}</strong><span>connected</span></div>
-      </div>
+      <span className="g-label">{sales ? "Sales this week" : "This week"}{sales?.sample && <em className="g-sample">Demo data</em>}</span>
+      <strong className="g-kpi-number">{sales ? money(sales.total, sales.currency) : working}</strong>
+      <span className="g-kpi-caption">{sales ? `${sales.orders} ${sales.orders === 1 ? "order" : "orders"}`
+        : `${working === 1 ? "automation" : "automations"} at work. Sales appear with your first order.`}</span>
+      {sales && <Week values={days} label={`Sales each day: ${days.map(day => money(day.amount, sales.currency)).join(", ")}`} />}
     </section>
-    {latest.length > 0 && <section className="g-card" aria-label="Latest activity">
-      <span className="g-label">Latest activity</span>
-      <ul className="g-list">{latest.map(item => <li key={item.id}>
-        <span className={item.severity === "action" && !item.acknowledged ? "g-dot g-dot--amber" : "g-dot"} />
-        <div><strong>{item.title}</strong><span>{postKind(item.kind)[1]}</span></div>
-        <time dateTime={item.created_at}>{timeAgo(item.created_at)}</time>
-      </li>)}</ul>
-    </section>}
-    {running.length > 0 && <section className="g-card" aria-label="Automations">
-      <span className="g-label">Automations</span>
-      <div className="g-pills">{running.map(item => <Link key={item.id} href={`/tasks/${item.id}`} className="g-pill">
-        <span className={item.status === "waiting_external" ? "g-dot g-dot--amber" : "g-dot"} />
-        {item.name}{item.mode === "shadow" && <em>shadow</em>}
-      </Link>)}</div>
-    </section>}
+    {(waiting.length > 0 || approvals > 0) && <Link className="g-card g-needs" href={waiting.length ? "/" : "/approvals"}>
+      <span><strong>{waiting[0]?.title || `${approvals} ${approvals === 1 ? "action is" : "actions are"} waiting for your approval`}</strong>
+        <span>{waiting.length + approvals > 1 ? `${waiting.length + approvals} things need you` : "Needs you"}</span></span>
+      <Icon name="chevron" size={18} />
+    </Link>}
+    {shop && <StoreCard shop={shop} />}
   </div>;
 }
 
-/** Page 3: who you are, what is connected, and where advanced settings live. */
 function SampleData({ organizationId }: { organizationId: string }) {
   const [state, setState] = useState<"" | "busy" | "done" | string>("");
   const mode = useLoad<{ samples?: boolean }>("/v1/demo", organizationId);
@@ -162,6 +153,7 @@ function SampleData({ organizationId }: { organizationId: string }) {
     <Icon name="layers" size={17} />{state === "busy" ? "Adding sample data…" : state === "done" ? "Sample data added" : state || "Add labelled sample data"}</Link></li>;
 }
 
+/** Page 3: who you are, what is connected, and where advanced settings live. */
 export function You({ session, org, advanced, demo }: {
   session: Session; org: Organization | null; advanced: readonly NavItem[]; demo: boolean;
 }) {

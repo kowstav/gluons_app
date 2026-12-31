@@ -115,4 +115,4 @@ thirty_day_roadmap:
   day_21_30:
     - {id: bulk_po_review, title: "Review the bulk purchase order against margin and buffer"}
     - {id: launch_drop, title: "Launch the capsule drop"}
-    - {id: size_run_review, title: "Review size-run stock in shadow mode", skill: inventory_reorder}
+    - {id: size_run_review, title: "Review size-run stock in a practice run", skill: inventory_reorder}

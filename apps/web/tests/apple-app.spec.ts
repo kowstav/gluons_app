@@ -18,7 +18,7 @@ test("Apple can read which app may open this site's links and use its passkeys",
   // Apple takes the first match, so a page that an owner signs in the browser must come before the pages around it.
   const first = (page: string) => paths.find(item => new RegExp(`^${item["/"].replace(/\*/g, ".*")}$`).test(page));
   for (const page of ["/tasks/tsk_1/policy", "/automations/aut_1/budget"]) expect(first(page)?.exclude, page).toBe(true);
-  for (const page of ["/", "/live", "/approvals/apr_1", "/tasks/tsk_1/runs/run_1"]) expect(first(page), page).toMatchObject({ "/": expect.any(String) });
+  for (const page of ["/", "/live", "/approvals/apr_1", "/tasks/tsk_1/runs/run_1", "/store/lpl_1"]) expect(first(page), page).toMatchObject({ "/": expect.any(String) });
   for (const page of ["/login", "/security", "/connect/shopify/1", "/reset-password", "/invite", "/setup/1"]) expect(first(page), page).toBeUndefined();
 });
 
@@ -50,7 +50,7 @@ test("every page the app opens here exists", async ({ page }) => {
   const pages = await pagesTheAppOpens();
   expect(pages).toEqual(expect.arrayContaining(["/", "/connections", "/forgot-password", "/security"]));
   await page.goto("/forgot-password");
-  await expect(page.getByRole("heading", { name: "Let’s get you back in." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Get back in" })).toBeVisible();
   await signInAsNewOwner(page, "Fictional Harbor Links");
   const missing = page.getByText("This page is unavailable");
   // The app once linked to this one. It shows what a missing page looks like, so the loop below can notice one.

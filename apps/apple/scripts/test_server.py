@@ -68,8 +68,9 @@ def _seed(erp: Any, erp_url: str) -> dict[str, Any]:
     drain()
     erp.fault(drop_response_next=True)
     approve(world, pending_approval(world, lost).id)
-    drain()
+    # Gluons looks for the order again after two seconds. On a slow computer that falls inside this drain, so the ERP is already out of reach.
     with patch.object(ErpOrderConnector, "lookup", unreachable):
+        drain()
         for _ in range(engine.MAX_STEP_ATTEMPTS + 1):
             if run_row(world, lost).status != "reconciliation_required":
                 engine.advance(world.tenant_id, lost, "test")

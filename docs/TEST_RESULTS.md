@@ -2,6 +2,21 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Three pages, the store preview and the public demo launcher (2026-12-31)
+
+Claude, `claude/apple-apps` (ADR-080), on one Intel Mac with the substitutes listed in the next section. **Demo data and offline simulators throughout. No assistant app, provider, tunnel, simulator or physical device was used.**
+
+| Check | Result |
+|---|---|
+| GitHub's first iPhone and iPad run of the app (`d2fb028`) | **Failed, and found a crash on sign-in.** iOS draws colours off the main thread, and the app's own colours insisted on the main one. Fixed. A test on the Mac asks for them off the main thread. It crashes with the old code and passes with the new |
+| Backend suite, real embedded PostgreSQL as the restricted role, in parts | **2655 passed.** Two failed in the first run: a card rule that also forbade the card's own gradients, and a guide that quoted a field like a tool name. Both fixed and passed when run again |
+| `test_public_demo.py` (30, inside that total): which paths are public, whose address the limits count, new keys each time, nothing taken from the owner's shell | Passed over real sockets |
+| `apps/apple/scripts/test.sh`: 50 shared tests and 11 inside the Mac app, now with the demo store and a price settled from a post | Passed |
+| The same tour in a Mac Catalyst copy at 393×852, 28 pictures reviewed | Passed. Not an iPhone: Catalyst has no bottom tab bar |
+| iPhone app, its tests and its outside-in tests, compiled with the iPhone SDK | Compiled |
+| Playwright, whole suite, installed Chrome 159 with one Chrome feature off (`IsolateSandboxedIframes`, which crashes it) | 109 tests. 106 passed. Two still looked for the old "All updates" label, and one lost its trace file to another run. All three passed when run again |
+| `tsc`, `ruff check apps/api`, `scripts/check_traceability.py` | Passed. 86 requirements, 0 problems |
+
 ## iPhone, iPad and Mac app (2026-12-31)
 
 Claude, `claude/apple-apps`: a native app on the real API, alerts on devices, and Apple's association file (ADR-079). Run on one Intel Mac with older versions of `onnxruntime`, `cbor2`, `cryptography` and `argon2-cffi-bindings` than `requirements.lock`, because the locked ones have no Intel Mac builds, and a local shim for `cbor2`. **No simulator, no physical device, no signed build and no Apple service was used.** Apple's push service is a labelled provider double.

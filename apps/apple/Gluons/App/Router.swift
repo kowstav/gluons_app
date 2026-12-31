@@ -1,11 +1,12 @@
 import GluonsKit
 import Observation
 
-/// The parts of the app. A phone shows the everyday ones as tabs and keeps the rest under You.
+/// The parts of the app. Three are for every day. The others open from them, and wait under More beside a sidebar.
 enum Place: String, CaseIterable, Identifiable {
-    case live, feed, approvals, problems, automations, connections, you
+    case live, feed, you, approvals, problems, automations, connections
 
-    static let tabs: [Place] = [.live, .feed, .approvals, .you]
+    static let tabs: [Place] = [.live, .feed, .you]
+    static let more: [Place] = [.approvals, .problems, .automations, .connections]
     var id: Self { self }
 
     var title: String {
@@ -32,19 +33,20 @@ enum Place: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The page that stands in for this place where a phone has no tab for it.
-    var route: Route? {
+    /// Where a phone shows a place that has no tab: the tab that holds it, and the page that stands in for it.
+    var onPhone: (tab: Place, page: Route)? {
         switch self {
-        case .problems: .problems
-        case .automations: .automations
-        case .connections: .connections
+        case .approvals: (.live, .approvals)
+        case .problems: (.live, .problems)
+        case .automations: (.you, .automations)
+        case .connections: (.you, .connections)
         default: nil
         }
     }
 }
 
 enum Route: Hashable {
-    case approval(String), problems, automations, automation(String), run(String), connections
+    case approvals, approval(String), problems, automations, automation(String), run(String), connections, store(String)
     case security, alerts, data
 }
 
@@ -80,9 +82,9 @@ final class Router {
 
     func show(_ place: Place, then route: Route? = nil) {
         var target = place, pages = route.map { [$0] } ?? []
-        if isCompact, let own = place.route {
-            target = .you
-            pages.insert(own, at: 0)
+        if isCompact, let own = place.onPhone {
+            target = own.tab
+            pages.insert(own.page, at: 0)
         }
         self.place = target
         paths[target] = pages
@@ -124,6 +126,7 @@ final class Router {
         case .automations: show(.automations)
         case .automation(let id): show(.automations, then: .automation(id))
         case .run(let id): show(.automations, then: .run(id))
+        case .store(let plan): show(.live, then: .store(plan))
         case .web(let path): return path
         }
         return nil
@@ -135,13 +138,13 @@ final class Router {
         isCompact = compact
         opening = nil
         let pages = paths[place, default: []]
-        if compact, let own = place.route {
-            place = .you
-            paths[.you] = [own] + pages
-        } else if !compact, place == .you, let owner = Place.allCases.first(where: { $0.route != nil && $0.route == pages.first }) {
+        if compact, let own = place.onPhone {
+            place = own.tab
+            paths[own.tab] = [own.page] + pages
+        } else if !compact, let owner = Place.more.first(where: { $0.onPhone?.tab == place && $0.onPhone?.page == pages.first }) {
+            paths[place] = []
             place = owner
             paths[owner] = Array(pages.dropFirst())
-            paths[.you] = []
         }
     }
 }

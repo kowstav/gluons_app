@@ -84,7 +84,7 @@ struct LiveServerTests {
         #expect(folded.first { $0.newest.title.hasPrefix("Blank price") }?.entries.count == 2)
 
         let week = try await business.week()
-        #expect(week.denominators.runs >= 5 && week.days().reduce(0, +) == week.denominators.runs && week.pendingApprovals == 3)
+        #expect(week.denominators.runs >= 5 && week.pendingApprovals == 3 && week.sales == nil, "orders typed into an ERP are not this business's own sales")
         let automation = try #require(try await business.automations().first)
         #expect(automation.id == world.automation && automation.isUnderWay && automation.canPause)
         let detail = try await business.automation(automation.id)
@@ -101,6 +101,26 @@ struct LiveServerTests {
 
         let connection = try #require(try await business.connections().first)
         #expect(connection.isConnected && connection.accountConfirmed)
+    }
+
+    /// The labelled demo business, which is what an investor or a new owner sees first.
+    @Test func aPriceSettledInTheFeedReachesTheStoreOnce() async throws {
+        let model = try newDevice()
+        try await model.signIn { try await model.account.demoSignIn() }
+        let business = try #require(model.business), week = try await business.week(), sales = try #require(week.sales)
+        #expect(sales.sample && sales.orders > 0 && sales.days().map(\.amount).reduce(0, +) == Decimal(string: sales.total), "the bars add up to the total")
+        let plan = try #require(try await business.launchPlans().first(where: \.showsAStore)), before = try await business.store(for: plan.id)
+        #expect(before.products.count == 3 && before.products.allSatisfy { $0.name.isEmpty == false && Decimal(string: $0.price) != nil })
+        let post = try #require(try await business.feed().notifications.first { $0.choices?.isEmpty == false }), choices = try #require(post.choices)
+        #expect(!(try await business.choose(choices[0], for: post.id)).isEmpty)
+        #expect(!(try await business.choose(choices[0], for: post.id)).isEmpty, "a repeated tap changes nothing more")
+        await #expect(throws: APIError.self, "a decided post can't be decided the other way") { try await business.choose(choices[1], for: post.id) }
+        let after = try await business.store(for: plan.id), changed = after.products.filter(\.isYourPrice)
+        #expect(changed.count == 1 && Words.money(changed[0].price) == "$32" && changed[0].id == post.designs?.first)
+        let again = try #require(try await business.feed().notifications.first { $0.id == post.id })
+        #expect(again.acknowledged && again.outcome?.isEmpty == false)
+        await #expect(throws: APIError.self) { try await business.store(for: "lpl_someone_else") }
+        await model.signOut()
     }
 
     @Test func anApprovalIsReadDecidedOnceAndWrittenOnce() async throws {

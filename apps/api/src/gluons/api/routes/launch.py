@@ -41,6 +41,11 @@ def get(plan_id: str, principal: PrincipalDep) -> dict:
     return launch.get_plan(principal, plan_id)
 
 
+@router.get("/{plan_id}/storefront")
+def storefront(plan_id: str, principal: PrincipalDep) -> dict:
+    return launch.storefront_preview(principal, plan_id)
+
+
 @router.post("/{plan_id}/start")
 def start(plan_id: str, body: Versioned, principal: PrincipalDep) -> dict:
     return launch.start(principal, plan_id, body.expected_version)

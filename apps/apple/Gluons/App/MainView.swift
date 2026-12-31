@@ -1,7 +1,7 @@
 import GluonsKit
 import SwiftUI
 
-/// The open business: tabs on a phone, a sidebar on an iPad or Mac.
+/// The open business in three pages: tabs on a phone, a sidebar on an iPad or Mac.
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -14,6 +14,7 @@ struct MainView: View {
     #endif
     let organization: Organization
     @State private var title = ""
+    @AppStorage(Preference.more) private var showsMore = false
 
     private struct ReadKey: Hashable { let revision: Int; let isVisible: Bool }
 
@@ -66,9 +67,9 @@ struct MainView: View {
     private var sidebar: some View {
         NavigationSplitView {
             List(selection: Binding(get: { Optional(router.place) }, set: { if let place = $0 { router.show(place) } })) {
-                ForEach(Place.allCases) { place in
-                    Label(place.title, systemImage: place.symbol).badge(count(place)).tag(place).accessibilityIdentifier("place-\(place.rawValue)")
-                }
+                ForEach(Place.tabs) { row($0) }
+                // Closed until someone wants it, or until a link leads to something inside.
+                Section("More", isExpanded: Binding(get: { showsMore || Place.more.contains(router.place) }, set: { showsMore = $0 })) { ForEach(Place.more) { row($0) } }
             }
             .navigationTitle(organization.name)
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 300)
@@ -76,12 +77,15 @@ struct MainView: View {
         } detail: { detail }
     }
 
+    private func row(_ place: Place) -> some View {
+        Label(place.title, systemImage: place.symbol).badge(count(place)).tag(place).accessibilityIdentifier("place-\(place.rawValue)")
+    }
+
     private func count(_ place: Place) -> Int {
         switch place {
         case .feed: inbox.alerts
         case .approvals: inbox.waiting.count
         case .problems: inbox.problems
-        case .you where isCompact: inbox.problems
         default: 0
         }
     }
@@ -125,6 +129,8 @@ struct MainView: View {
 
     @ViewBuilder private func page(_ route: Route) -> some View {
         switch route {
+        case .approvals: ApprovalsView()
+        case .store(let plan): StoreView(plan: plan)
         case .approval(let id): ApprovalView(id: id)
         case .problems: ProblemsView()
         case .automations: AutomationsView()
@@ -171,7 +177,7 @@ struct BusinessMenu: View {
 }
 
 /// The title of the page on top. Pages underneath give none.
-struct PageTitle: PreferenceKey {
+nonisolated struct PageTitle: PreferenceKey {
     static let defaultValue: String? = nil
     static func reduce(value: inout String?, nextValue: () -> String?) { value = nextValue() ?? value }
 }

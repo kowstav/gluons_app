@@ -13,10 +13,12 @@ async function openAdvanced(page: Page, name: string) {
 }
 
 /** Waits for the server's exact question, then answers it the way an owner would. */
-async function answer(page: Page, prompt: string, choice: string | string[] | { text: string }) {
+async function answer(page: Page, prompt: string, choice: string | string[] | { text: string } | { country: string }) {
   await expect(page.getByRole("heading", { name: prompt, exact: true })).toBeVisible();
   if (typeof choice === "object" && "text" in choice) {
     await page.getByLabel(/^Your answer/).fill(choice.text);
+  } else if (typeof choice === "object" && "country" in choice) {
+    await page.getByLabel(/^Your answer/).selectOption(choice.country);
   } else {
     for (const label of Array.isArray(choice) ? choice : [choice]) await page.getByText(label, { exact: true }).click();
   }
@@ -32,7 +34,7 @@ test("an owner goes from discovery to a blueprint, connects a simulator and dry-
   await page.getByRole("button", { name: "Start discovery" }).click();
 
   await answer(page, "Do you already have a specific business in mind, would you like Gluons to suggest the best fit for you, or are you bringing an existing business onto Gluons?", "Suggest the best fit for me");
-  await answer(page, "Which country are you a tax resident in? Answer with its two-letter code, such as US, GB, DE or IN.", { text: "us" });
+  await answer(page, "Which country do you pay tax in?", { country: "US" });
   await answer(page, "Where will most of your customers be?", "In my own country");
   await answer(page, "How much money can you put into the business before it earns anything?", "$1,000 to $5,000");
   await answer(page, "How many hours a week can you work on it?", "10 to 25 hours a week");

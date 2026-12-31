@@ -16,24 +16,34 @@ extension Color {
     static let attentionSoft = Color(light: 0xFFF6E5, dark: 0x33270F)
     static let danger = Color(light: 0xB3261E, dark: 0xFF9A90)
 
-    init(light: UInt32, dark: UInt32) {
+    nonisolated init(light: UInt32, dark: UInt32) {
         #if canImport(UIKit)
-        self.init(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
+        self.init(uiColor: .adaptive(light: light, dark: dark))
         #else
-        self.init(nsColor: NSColor(name: nil) { NSColor(hex: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light) })
+        self.init(nsColor: .adaptive(light: light, dark: dark))
         #endif
     }
 }
 
 #if canImport(UIKit)
-private typealias PlatformColor = UIColor
+typealias PlatformColor = UIColor
 #else
-private typealias PlatformColor = NSColor
+typealias PlatformColor = NSColor
 #endif
 
-private extension PlatformColor {
-    nonisolated convenience init(hex: UInt32) {
+extension PlatformColor {
+    nonisolated private convenience init(hex: UInt32) {
         self.init(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+
+    /// Off the main actor on purpose. While something animates, SwiftUI on an iPhone asks for the colour on its own drawing thread,
+    /// and a closure tied to the main actor closes the app there.
+    nonisolated static func adaptive(light: UInt32, dark: UInt32) -> PlatformColor {
+        #if canImport(UIKit)
+        UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) }
+        #else
+        NSColor(name: nil) { NSColor(hex: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light) }
+        #endif
     }
 }
 
@@ -106,7 +116,7 @@ struct Card<Content: View>: View {
 }
 
 /// Things side by side that move to the next line when they don't fit, so large text never breaks a word or an amount.
-struct Flow: Layout {
+nonisolated struct Flow: Layout {
     var spacing: CGFloat = 8
     /// Puts the last thing at the far edge of its line.
     var endsAtEdge = false
@@ -176,6 +186,18 @@ struct Badge: View {
         .foregroundStyle(tone)
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(tone.opacity(0.12), in: .capsule)
+    }
+}
+
+/// The picture at the start of a row or a post.
+struct Tile: View {
+    let symbol: String
+    var tone = Color.action
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 40
+
+    var body: some View {
+        Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(tone).frame(width: min(size, 64), height: min(size, 64))
+            .background(tone.opacity(0.1), in: .rect(cornerRadius: 12)).accessibilityHidden(true)
     }
 }
 

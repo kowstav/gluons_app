@@ -38,7 +38,7 @@ _ALLOWED = {q["id"]: {c["id"] for c in q["choices"]} for q in QUESTIONS}
 GUARDRAILS = (
     "Nothing is published, sent to customers or paid for without your approval.",
     "Connecting an account lets Gluons read it. Acting needs a separate approval with a spending limit.",
-    "New automations start in shadow mode, so you see what they would do before they do it.",
+    "New automations start with a practice run that sends nothing, so you see what they would do before they do it.",
 )
 
 _CREATIVE = re.compile(r"\b(designs?|artwork|mockups?|brand(ing)?|logo|content|recipes?|menu|lessons?|course|write|writing|photos?)\b", re.I)
@@ -74,7 +74,7 @@ def _place(milestone: Milestone, fit: dict[str, str]) -> tuple[Bucket, str]:
     if milestone.skill:
         if style == "show_me":
             return "you_decide", "Gluons drafts it. You review each draft before it runs."
-        return "gluons", "Gluons runs this in shadow mode first, then asks before anything goes out."
+        return "gluons", "Gluons practises this first without sending anything, then asks before it goes out."
     if _MONEY.search(milestone.title):
         return "you_decide", "This spends money, so Gluons prepares the options and you choose."
     if _PUBLISH.search(milestone.title):

@@ -32,6 +32,7 @@ struct GluonsApp: App {
 enum Preference {
     static let menuBar = "showsMenuBar"
     static let lock = "appLock"
+    static let more = "showsMore"
     static let askedForAlerts = "askedForAlerts"
 }
 

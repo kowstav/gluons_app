@@ -25,7 +25,7 @@ async function setUpAuthenticator(page: Page) {
 async function backToTheSecondStep(page: Page, email: string) {
   await page.context().clearCookies();
   await page.goto("/login");
-  await enterEmailCode(page, email, "One more check.");
+  await enterEmailCode(page, email, "One more check");
 }
 
 test("an owner sets up an authenticator, uses a recovery code, and moves to a new phone", async ({ page }, testInfo) => {

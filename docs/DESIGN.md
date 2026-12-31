@@ -37,7 +37,7 @@ look native anywhere and a real screen recording from a host can replace the moc
 - Light, quiet surfaces (`canvas` #F5F6F3, white cards), one dark brand colour (`brand` #0F2A1F)
   and one action green (`action` #1D7A50). Mint (#9BE7BF) is only used on the dark brand mark.
 - Amber is reserved for "you decide" and "needs you". Nothing else uses it.
-- Inter throughout; Inter Display for big numbers. Tight tracking on titles and numbers.
+- Inter on the web, the system font in the native app. Tight tracking on titles and numbers.
 - No gradients, glows, sparkle icons, emoji or illustrations beyond product mock-ups.
 - Icons: 1.9 px stroke line icons, rounded caps.
 
@@ -69,15 +69,15 @@ chat headers, 30 to 38 pt in sheets, banners and the app header.
 | Connect once sheet | Bottom sheet, 28 radius, dims the chat | Pre-filled fields (business, owner, ships from), service rows with status (Ready, spinner, tick), one primary button "Continue with one sign-in". |
 | Notification banner | System-style banner from Gluons | One sentence. Says when nothing needs the person, too. |
 | App shell | Full-screen sheet opened from chat | Header: mark, business name, live status line, close button. Bottom tab bar with Live, Feed, You. |
-| KPI card | Today's sales, delta, sparkline, 3 small figures | One big number only. |
-| Live orders list | Newest first, max 4 rows | Each row: product, city, time ago. New rows slide in. |
-| Automations row | Pills with a green live dot | A pill turns amber with a short reason if something is wrong. |
-| Feed post | Social-style card | Avatar icon by category, title, category and time, body, optional image, actions (like, reply). |
-| Needs you post | Feed post with amber outline | Always has the decision inline: primary action + "Not now". After the decision, the post rewrites itself into the outcome. |
-| Recap post | Weekly summary with 7 bars | Last bar in action green. |
+| Sales card | This week's sales, orders, seven day bars | One big number only. Today's bar in action green. "Demo data" beside anything that isn't a real sale. A business without sales sees its automations at work instead, never a zero dressed up as a chart. |
+| Needs you card | The newest decision, in amber | At most one, with a count when there are more. |
+| Store card | The three products someone's store starts with | Says "Store preview, not published" until a real store is connected. Opens the store page: products, prices, and what each price is made of. |
+| Running now | One row per automation, with Pause | A trial says "nothing sent" in the row itself. |
+| Feed post | Social-style card | Category icon, category and time, title, one or two sentences, a product picture when the post is about a product. No likes or replies: nobody is there to like it. |
+| Needs you post | Feed post in amber | The decision is inline, named by its result ("Raise to $32", "Keep $29"). After the decision, the post says the outcome. |
 | Profile card | Avatar initials, name, business and city | |
 | Connection row | Service icon, provider, category, "Connected" with dot | |
-| Advanced settings row | Single quiet row | Hint: "Rarely needed. Just ask in chat." |
+| Advanced settings row | Single quiet row, closed | Holds approvals, problems, automations, account security and data. Hint: your assistant can change most of these. |
 
 ## Screens
 
@@ -103,6 +103,12 @@ chat headers, 30 to 38 pt in sheets, banners and the app header.
 
 `@gluons <goal>` → 2 to 4 questions → reading card → who decides → connect once → build →
 result → (later) banner → app sheet with Live / Feed / You → changes by chat.
+
+## The same on every screen
+
+Gluons Web and the native iPhone, iPad and Mac app have the same three pages, the same words and the same order on each.
+A phone shows them as three tabs. An iPad and a Mac list them in the sidebar, with everything else under a closed "More".
+The native app opens a store link from Gluons Web, and the other way round.
 
 ## Notes for the build
 

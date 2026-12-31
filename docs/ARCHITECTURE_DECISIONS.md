@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## ADR-080 A store preview, posts that carry a decision, and one public address for the demo
+
+**Store preview.** `GET /v1/business-launch/plans/{id}/storefront` shows what a printed-shirt business would sell: three sample designs, a price for each and what the price is made of. Costs are labelled estimates, prices follow one margin rule in `archetypes/storefront.py`, and the preview publishes nothing. The price is saved on the launch plan, so the chat, the web and the native app show the same one.
+
+**Posts with a decision.** A notification may carry facts: product pictures by name, whether it is sample data, and a short list of choices. The server writes the choices and their effect. `POST /v1/notifications/{id}/choose` accepts only an id from that list, once, and a second different answer is refused. The only effect today is a price in the preview. A choice never sends, buys or publishes anything, so it doesn't pass through the gateway. Anything that would must stay an approval (ADR-031).
+
+**Three pages.** Gluons Web and the native app show Live, Feed and You. Approvals, problems and automations still have their own pages and links, one step further in. The figures on Live come from recorded orders. A business with none sees no sales card.
+
+**One public address.** An assistant can only use an HTTPS address, so `scripts/public_demo.py` puts the labelled demo behind one: the website, the API paths it calls, `/mcp` and its sign-in. It runs `GLUONS_ENV=demo` with new keys and an empty database each time, takes nothing from the shell that starts it, gives each visitor their own business, listens only on this computer and deletes the data when it stops. API docs, webhooks and readiness are not passed on. `demo_gateway.py` is not used by any hosted environment. A lasting address still needs `infra/demo/deploy.sh`.
+
 ## ADR-079 One native app for iPhone, iPad and Mac, on the same API
 
 Owners asked to approve and stop work from an iPhone and a Mac. `apps/apple` is one SwiftUI app for all three, with no third-party code.

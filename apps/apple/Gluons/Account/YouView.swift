@@ -1,50 +1,54 @@
 import GluonsKit
 import SwiftUI
 
+/// Who someone is and what is connected. Everything technical waits behind one row, and most of it can be asked for in a chat instead.
 struct YouView: View {
     @Environment(AppModel.self) private var model
     @Environment(Inbox.self) private var inbox
-    @Environment(AppLock.self) private var lock
     let organization: Organization
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var width
-    #endif
-
-    private var isCompact: Bool {
-        #if os(iOS)
-        width == .compact
-        #else
-        false
-        #endif
-    }
+    @State private var loader = Loader<[Connection]>()
+    @State private var showsAdvanced = false
 
     var body: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.session?.user.displayName ?? "").font(.title3.weight(.semibold))
-                    Text(model.session?.user.email ?? "").font(.callout).foregroundStyle(Color.ink2).textSelection(.enabled)
+                HStack(spacing: 14) {
+                    Text(initials).font(.title3.weight(.bold)).foregroundStyle(.white).frame(width: 54, height: 54).background(Color.brand, in: .circle).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(.title3.weight(.semibold))
+                        Text(verbatim: [organization.name, organization.country].compactMap { $0 }.joined(separator: " · ")).font(.callout).foregroundStyle(Color.ink2)
+                    }
                 }
-                LabeledContent("Role", value: Words.sentence(Words.human(organization.role)))
+                .accessibilityElement(children: .combine)
+                if (model.session?.organizations.count ?? 0) > 1 { LabeledContent("Business") { BusinessMenu(organization: organization) } }
             }
-            Section("Business") {
-                LabeledContent("Open now") { BusinessMenu(organization: organization) }
-                // An iPad or Mac has these in the sidebar.
-                if isCompact {
-                    PageRow(route: .problems, count: inbox.problems) { Label("Problems", systemImage: Place.problems.symbol) }
-                    PageRow(route: .automations) { Label("Automations", systemImage: Place.automations.symbol) }
-                    PageRow(route: .connections) { Label("Connections", systemImage: Place.connections.symbol) }
-                }
-                WebLink("Team and email addresses", path: "/security")
-                WebLink("Everything else in Gluons Web", path: "/")
+            Section("Connections") {
+                ForEach(loader.value?.filter(\.isConnected) ?? []) { ConnectedRow(connection: $0) }
+                if let error = loader.error, loader.value == nil { Text(error.localizedDescription).font(.callout).foregroundStyle(Color.ink2) }
+                PageRow(route: .connections) { TitledRow(symbol: "plus", title: "Add or check a service", text: "One sign-in per service") }
             }
-            Section("You and this device") {
-                PageRow(route: .security) { Label("Account security", systemImage: "lock.shield") }
+            Section("Assistants") {
+                WebRow(path: "/assistant-consent") { TitledRow(symbol: "bubble.left.and.text.bubble.right", title: "ChatGPT, Claude and Gemini", text: "Type @gluons to start") }
+            }
+            Section("This device") {
                 PageRow(route: .alerts) { Label("Alerts", systemImage: "bell.badge") }
                 LockToggle()
-                PageRow(route: .data) { Label("Your data and closing", systemImage: "externaldrive") }
             }
             Section {
+                DisclosureGroup(isExpanded: $showsAdvanced) {
+                    PageRow(route: .approvals, count: inbox.waiting.count) { Label("Approvals", systemImage: Place.approvals.symbol) }
+                    PageRow(route: .problems, count: inbox.problems) { Label("Problems", systemImage: Place.problems.symbol) }
+                    PageRow(route: .automations) { Label("Automations", systemImage: Place.automations.symbol) }
+                    PageRow(route: .security) { Label("Account security", systemImage: "lock.shield") }
+                    PageRow(route: .data) { Label("Your data and closing", systemImage: "externaldrive") }
+                    WebLink("Team and email addresses", path: "/security")
+                    WebLink("Everything else in Gluons Web", path: "/")
+                } label: { Label("Advanced settings", systemImage: "slider.horizontal.3") }
+                    .accessibilityIdentifier("advanced")
+            } footer: { Text("You can also ask your assistant to change most of these.") }
+            Section {
+                LabeledContent("Signed in as") { Text(verbatim: model.session?.user.email ?? "").textSelection(.enabled) }
+                LabeledContent("Role", value: Words.sentence(Words.human(organization.role)))
                 if let privacy = Build.privacyPage { Link(destination: privacy) { Label("Privacy", systemImage: "hand.raised") } }
                 if let help = Build.helpPage { Link(destination: help) { Label("Help", systemImage: "questionmark.circle") } }
                 LabeledContent("Version", value: Build.version)
@@ -52,6 +56,65 @@ struct YouView: View {
             }
         }
         .formStyle(.grouped).buttonStyle(.borderless).pageTitle("You")
+        .reads(loader) { organization.can(.readConnections) ? try await $0.connections() : [] }
+    }
+
+    private var name: String { model.session.map { $0.user.displayName.isEmpty ? $0.user.email : $0.user.displayName } ?? "" }
+    private var initials: String { name.split(separator: " ").prefix(2).compactMap(\.first).map { $0.uppercased() }.joined() }
+}
+
+private struct TitledRow: View {
+    let symbol: String
+    let title: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Tile(symbol: symbol)
+            VStack(alignment: .leading, spacing: 1) { Text(title).foregroundStyle(Color.ink); Text(text).font(.callout).foregroundStyle(Color.ink2) }
+        }
+    }
+}
+
+private struct ConnectedRow: View {
+    let connection: Connection
+
+    var body: some View {
+        HStack {
+            TitledRow(symbol: Self.symbol(connection.provider), title: Words.system(connection.provider), text: connection.environment == "simulator" ? "Simulator" : connection.accountDisplay ?? "Your account")
+            Spacer()
+            Label("Connected", systemImage: "checkmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(Color.action)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func symbol(_ provider: String) -> String {
+        switch provider {
+        case "printful", "printify": "printer"
+        case "shopify", "etsy", "tiktok_shop": "storefront"
+        case "stripe", "razorpay", "paddle": "creditcard"
+        case "shippo", "shiprocket": "shippingbox"
+        case "loop_returns": "arrow.uturn.backward"
+        case "klaviyo", "beehiiv", "ghost", "gmail": "envelope"
+        case "erpnext": "tray.full"
+        case "calcom": "calendar"
+        default: "link"
+        }
+    }
+}
+
+/// A row that opens Gluons Web in the browser, where the person signs in themself.
+private struct WebRow<Title: View>: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    let path: String
+    @ViewBuilder let title: Title
+
+    var body: some View {
+        Button { openURL(model.configuration.webPage(path)) } label: {
+            HStack { title; Spacer(); Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Color.ink2).accessibilityHidden(true) }.contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityHint("Opens Gluons in your browser")
     }
 }
 

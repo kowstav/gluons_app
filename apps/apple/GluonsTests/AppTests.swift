@@ -4,6 +4,12 @@ import GluonsKit
 import Testing
 @testable import Gluons
 
+#if os(macOS)
+typealias PlatformPicture = NSImage
+#else
+typealias PlatformPicture = UIImage
+#endif
+
 nonisolated let control = ProcessInfo.processInfo.environment["GLUONS_TEST_CONTROL"] ?? ""
 
 /// These run inside the real app, one at a time, because there is one of it.
@@ -30,10 +36,12 @@ struct AppTests {
         let router = Router()
         router.fit(compact: true)
         #expect(router.go(to: .approvals(id: "apr_1")) == nil)
-        #expect(router.place == .approvals && router.paths[.approvals] == [.approval("apr_1")])
-        // A phone has no Problems tab, so it opens under You.
+        // A phone has three tabs, so a request opens above its list on Live, where it was waiting.
+        #expect(router.place == .live && router.paths[.live] == [.approvals, .approval("apr_1")])
         #expect(router.go(to: .problems(id: "inc_1")) == nil)
-        #expect(router.place == .you && router.paths[.you] == [.problems] && router.problem == "inc_1")
+        #expect(router.place == .live && router.paths[.live] == [.problems] && router.problem == "inc_1")
+        #expect(router.go(to: .store(plan: "lpl_1")) == nil)
+        #expect(router.place == .live && router.paths[.live] == [.store("lpl_1")])
         #expect(router.go(to: .run(id: "run_1")) == nil)
         #expect(router.paths[.you] == [.automations, .run("run_1")])
         #expect(router.go(to: .web(path: "/team")) == "/team")
@@ -56,37 +64,37 @@ struct AppTests {
         let router = Router()
         router.fit(compact: true)
         router.show(.approvals, then: .approval("apr_1"))
-        router.stackChanged(.approvals, to: [])
-        #expect(router.paths[.approvals] == [])
+        router.stackChanged(.live, to: [])
+        #expect(router.paths[.live] == [])
         try await Task.sleep(for: .milliseconds(200))
-        #expect(router.paths[.approvals] == [.approval("apr_1")])
+        #expect(router.paths[.live] == [.approvals, .approval("apr_1")])
         router.appeared(.approval("apr_1"))
         try await Task.sleep(for: .milliseconds(20))
-        router.stackChanged(.approvals, to: [])
+        router.stackChanged(.live, to: [])
         try await Task.sleep(for: .milliseconds(200))
-        #expect(router.paths[.approvals] == [.approval("apr_1")], "a page can be dropped just after it appears")
+        #expect(router.paths[.live] == [.approvals, .approval("apr_1")], "a page can be dropped just after it appears")
         router.appeared(.approval("apr_1"))
         try await Task.sleep(for: .milliseconds(700))
-        router.stackChanged(.approvals, to: [])
+        router.stackChanged(.live, to: [])
         try await Task.sleep(for: .milliseconds(200))
-        #expect(router.paths[.approvals] == [], "going back stays back")
+        #expect(router.paths[.live] == [], "going back stays back")
 
         router.show(.approvals, then: .approval("apr_2"))
-        router.stackChanged(.approvals, to: [])
-        router.select(.live)
+        router.stackChanged(.live, to: [])
+        router.select(.feed)
         try await Task.sleep(for: .milliseconds(200))
-        #expect(router.place == .live && router.paths[.approvals] == [], "a tab someone chose wins over a late link")
+        #expect(router.place == .feed && router.paths[.live] == [], "a tab someone chose wins over a late link")
 
         router.show(.automations, then: .run("run_1"))
         router.stackChanged(.you, to: [.automations])
         router.show(.approvals, then: .approval("apr_3"))
         try await Task.sleep(for: .milliseconds(200))
-        #expect(router.place == .approvals && router.paths[.approvals] == [.approval("apr_3")] && router.paths[.you] == [.automations], "only the newest link is reopened")
+        #expect(router.place == .live && router.paths[.live] == [.approvals, .approval("apr_3")] && router.paths[.you] == [.automations], "only the newest link is reopened")
 
         router.show(.feed)
         router.show(.approvals, then: .approval("apr_4"))
-        for _ in 0..<8 { router.stackChanged(.approvals, to: []); try await Task.sleep(for: .milliseconds(80)) }
-        #expect(router.paths[.approvals] == [], "it gives up rather than fight a stack forever")
+        for _ in 0..<8 { router.stackChanged(.live, to: []); try await Task.sleep(for: .milliseconds(80)) }
+        #expect(router.paths[.live] == [], "it gives up rather than fight a stack forever")
     }
 
     @Test func everyPlaceHasANameAndASymbolThatExists() {
@@ -96,7 +104,34 @@ struct AppTests {
         #else
         #expect(Place.allCases.allSatisfy { UIImage(systemName: $0.symbol) != nil })
         #endif
-        #expect(Place.tabs.allSatisfy(Place.allCases.contains))
+        #expect(Place.tabs == [.live, .feed, .you], "three pages, the same as Gluons Web")
+        #expect(Set(Place.tabs + Place.more) == Set(Place.allCases) && Place.more.allSatisfy { $0.onPhone != nil }, "nothing is out of reach")
+        #expect(["NightOwl", "SlowTide", "DayOne"].allSatisfy { PlatformPicture(named: $0) != nil } && ["night_owl", "slow_tide", "day_one"].allSatisfy(Shirts.has))
+        #expect(!Shirts.has("https://elsewhere.example/a.png") && !Shirts.has(""), "a name from the server can't choose any other picture")
+    }
+
+    /// SwiftUI draws an animation on a thread of its own and asks for colours, layouts and page titles there. A colour that only
+    /// answered on the main thread closed the iPhone app while someone signed in.
+    @Test func coloursLayoutsAndTitlesAnswerAwayFromTheMainThread() async {
+        let colour = PlatformColor.adaptive(light: 0xFF0000, dark: 0x0000FF)
+        let seen = await Task.detached {
+            #expect(pthread_main_np() == 0)
+            var title: String? = "Underneath"
+            PageTitle.reduce(value: &title) { "On top" }
+            #expect(title == "On top" && Flow(spacing: 4).spacing == 4)
+            var red: [CGFloat] = []
+            #if os(macOS)
+            for name in [NSAppearance.Name.aqua, .darkAqua] { NSAppearance(named: name)?.performAsCurrentDrawingAppearance { red.append(colour.usingColorSpace(.sRGB)?.redComponent ?? -1) } }
+            #else
+            for style in [UIUserInterfaceStyle.light, .dark] {
+                var part: CGFloat = -1
+                colour.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&part, green: nil, blue: nil, alpha: nil)
+                red.append(part)
+            }
+            #endif
+            return red
+        }.value
+        #expect(seen == [1, 0], "light, then dark")
     }
 
     @Test func aFailedReadKeepsWhatWasThereAndALateReplyNeverReplacesANewerOne() async throws {

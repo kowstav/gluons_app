@@ -120,22 +120,6 @@ struct QuotedText: View {
     }
 }
 
-struct Sparkline: View {
-    let values: [Int]
-
-    var body: some View {
-        let top = CGFloat(max(values.max() ?? 0, 1))
-        HStack(alignment: .bottom, spacing: 4) {
-            ForEach(Array(values.enumerated()), id: \.offset) { at, value in
-                Capsule().fill(at == values.count - 1 ? Color.mint : Color.mint.opacity(0.45)).frame(width: 8, height: max(4, 40 * CGFloat(value) / top))
-            }
-        }
-        .frame(height: 40, alignment: .bottom)
-        .accessibilityElement()
-        .accessibilityLabel("Runs each day this week, oldest first: \(values.map(String.init).joined(separator: ", "))")
-    }
-}
-
 /// Work that stays in Gluons Web opens in the browser, where the person signs in themself.
 struct WebLink: View {
     @Environment(AppModel.self) private var model

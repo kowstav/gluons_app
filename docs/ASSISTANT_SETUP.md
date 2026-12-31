@@ -11,6 +11,23 @@ Both must be HTTPS in staging/production. Keep development and production OAuth
 clients separate. Discovery is at `/.well-known/oauth-authorization-server` and
 `/.well-known/oauth-protected-resource/mcp` on the API origin.
 
+## Try it today, from this computer
+
+This puts the labelled demo behind a free, temporary HTTPS address. Nothing in it is real: each visitor gets a fictional
+business and offline simulators. It needs [cloudflared](https://github.com/cloudflare/cloudflared/releases), Cloudflare's
+tunnel program, which needs no account for this.
+
+```bash
+python scripts/public_demo.py --cloudflared /path/to/cloudflared
+```
+
+It prints the address to add to an assistant and the one to open on a phone. **Anyone who has the address can open the demo
+while it runs.** They can't reach anything else on the computer. Press Ctrl+C to turn it off and delete its data. The address
+is new each time, so remove the plugin from the assistant afterwards. For an address that stays, use `infra/demo/deploy.sh`.
+
+On the consent page, choose **Open the Northline Tees demo**, then allow the assistant. In a new chat, type
+`@gluons build me an online tshirt store`.
+
 ## Add Gluons to an assistant
 
 Every assistant connects to the same address: the API origin followed by `/mcp`, for
@@ -57,7 +74,7 @@ own consent page, asks for read access only, changes nothing, and prints a resul
 The plan tools (`start_business_discovery`, `answer_business_discovery`,
 `get_business_discovery_state`, `get_owner_fit_questions`, `assess_owner_fit` and
 `materialize_business_blueprint`) render the Gluons card through the
-MCP Apps standard (`ui://gluons/card-v1.html`, `text/html;profile=mcp-app`). ChatGPT and
+MCP Apps standard (`ui://gluons/card-v2.html`, `text/html;profile=mcp-app`). ChatGPT and
 Claude show it inline: question chips, the "you decide / Gluons handles" split and the
 finished plan with an **Open Gluons** button. Hosts without MCP Apps show the same results
 as text. The card loads nothing from other sites and runs every step through the same

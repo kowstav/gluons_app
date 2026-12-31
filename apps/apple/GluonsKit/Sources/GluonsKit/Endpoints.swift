@@ -81,6 +81,12 @@ public struct BusinessAPI: Sendable {
     public func markRead(_ notice: String) async throws { try await client.send(.post, "/v1/notifications/\(notice)/read", organization: id) }
     public func acknowledge(_ notice: String) async throws { try await client.send(.post, "/v1/notifications/\(notice)/acknowledge", organization: id) }
 
+    /// Gives one of the answers a post offered, and returns what that did in words.
+    public func choose(_ choice: Notice.Choice, for notice: String) async throws -> String {
+        struct Reply: Decodable, Sendable { let outcome: String }
+        return try await client.send(.post, "/v1/notifications/\(notice)/choose", body: ["choice": .string(choice.id)], organization: id, as: Reply.self).outcome
+    }
+
     // Live
     public func week() async throws -> WeekReport { try await get("/v1/reports/operational", query: ["period_days": "7"]) }
     public func automations() async throws -> [Automation] {
@@ -99,6 +105,7 @@ public struct BusinessAPI: Sendable {
         struct Reply: Decodable, Sendable { let plans: [LaunchPlan] }
         return try await (get("/v1/business-launch/plans") as Reply).plans
     }
+    public func store(for plan: String) async throws -> StorePreview { try await get("/v1/business-launch/plans/\(plan)/storefront") }
     public func pause(_ automation: Automation) async throws -> Disclosure { try await change(automation, "pause") }
     public func resume(_ automation: Automation) async throws -> Disclosure { try await change(automation, "resume") }
     public func cancel(_ automation: Automation) async throws -> Disclosure { try await change(automation, "cancel") }

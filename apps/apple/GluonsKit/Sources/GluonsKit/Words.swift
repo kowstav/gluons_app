@@ -56,6 +56,16 @@ public enum Words {
         return value.formatted(.currency(code: currency).precision(.fractionLength(digits)))
     }
 
+    /// A price as a shop writes it: $29, not US$29.00.
+    public static func money(_ value: Decimal, currency: String = "USD") -> String {
+        var whole = Decimal(), exact = value
+        NSDecimalRound(&whole, &exact, 0, .plain)
+        return value.formatted(.currency(code: currency).presentation(.narrow).precision(.fractionLength(whole == value ? 0 : 2)))
+    }
+    public static func money(_ text: String, currency: String = "USD") -> String {
+        Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")).map { money($0, currency: currency) } ?? text
+    }
+
     public static func dollars(_ value: Decimal) -> String { value.formatted(.currency(code: "USD").precision(.fractionLength(2...4))) }
     public static func dollars(_ text: String?) -> String? { text.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }.map { dollars($0) } }
     public static func when(_ date: Date?) -> String { date?.formatted(date: .abbreviated, time: .shortened) ?? "Not yet" }

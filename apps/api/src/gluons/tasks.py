@@ -7,13 +7,15 @@ from sqlalchemy import or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from gluons import audit, events
+from gluons.archetypes import storefront
 from gluons.authz import Principal, Role
-from gluons.core import not_found, utcnow
+from gluons.core import conflict, not_found, utcnow
 from gluons.db.models import (
     ActionReceipt,
     Approval,
     Automation,
     Incident,
+    LaunchPlan,
     Notification,
     Run,
     RunEvent,
@@ -229,6 +231,10 @@ def notification_page(principal: Principal, *, unread_only: bool = False, before
                 "acknowledged": n.acknowledged_at is not None,
                 "escalated": n.escalated_at is not None,
                 "email": events.email_state(n),
+                "sample": bool(n.facts.get("sample")),
+                "designs": n.facts.get("designs", []),
+                "choices": [{"id": c["id"], "label": c["label"]} for c in n.facts.get("choices", [])],
+                "outcome": next((c["done"] for c in n.facts.get("choices", []) if c["id"] == n.chosen), None),
                 "created_at": n.created_at.isoformat(),
             }
             for n in rows[:limit]
@@ -260,3 +266,34 @@ def acknowledge_notification(principal: Principal, notification_id: str) -> dict
                          event_type="notification.acknowledged", actor=principal,
                          resource_type="notification", resource_id=row.id)
         return {"id": row.id, "acknowledged_at": row.acknowledged_at.isoformat()}
+
+
+def choose_notification_option(principal: Principal, notification_id: str, choice_id: str) -> dict[str, Any]:
+    """Record the owner's answer to a post that offered choices, and apply what that answer changes in their plan.
+
+    A choice can only change a draft. Anything a provider would see still goes through the gateway and an approval.
+    """
+    principal.require("alerts:acknowledge")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        row = session.scalar(_visible_notifications(principal).where(Notification.id == notification_id).with_for_update())
+        choice = next((c for c in row.facts.get("choices", []) if c["id"] == choice_id), None) if row is not None else None
+        if row is None or choice is None:
+            raise not_found("Choice")
+        if row.chosen == choice_id:
+            return {"id": row.id, "chosen": row.chosen, "outcome": choice["done"]}
+        if row.chosen is not None or row.acknowledged_at is not None:
+            raise conflict("This was already decided.")
+        if price := choice.get("sets_price"):
+            principal.require("launch:write")
+            plan = session.scalar(select(LaunchPlan).where(LaunchPlan.id == price["launch_plan_id"]).with_for_update())
+            if plan is None or plan.stage == "CANCELLED" or plan.branch_status == "CANCELLED":
+                raise conflict("The plan this was about is no longer open.")
+            storefront.set_price(plan, price["product"], price["amount"])
+            plan.version += 1
+            plan.updated_at = utcnow()
+        row.chosen = choice_id
+        row.acknowledged_at = row.read_at = utcnow()
+        row.acknowledged_by = principal.user_id
+        audit.record(session, tenant_id=principal.tenant_id, category="run", event_type="notification.chosen", actor=principal,
+                     resource_type="notification", resource_id=row.id, data={"choice": choice_id, "sets_price": choice.get("sets_price")})
+        return {"id": row.id, "chosen": row.chosen, "outcome": choice["done"]}

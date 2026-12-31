@@ -50,6 +50,21 @@ private struct Owner {
         if tab.waitForExistence(timeout: 3) { tap(tab, title) } else { tap(row, title) }
     }
 
+    /// The way an owner gets there: from what waits on Live.
+    func openWhatWaits() {
+        open("Live")
+        tap(element("needs-you"), "what needs you")
+    }
+
+    /// Apple's own check. It also reports a layout group that belongs to the system's split view and has no name to give; those
+    /// aren't controls and hold no words of their own.
+    func audit() throws {
+        try app.performAccessibilityAudit { issue in
+            guard issue.auditType == .sufficientElementDescription, let element = issue.element else { return false }
+            return [.group, .splitGroup, .other, .scrollView, .window].contains(element.elementType) && element.identifier.isEmpty && element.label.isEmpty
+        }
+    }
+
     /// The confirming button repeats the word on the page, and it is the one in the question on top.
     func answer(_ title: String) {
         #if os(macOS)
@@ -91,7 +106,7 @@ nonisolated final class OwnerUITests: XCTestCase {
         let owner = Owner(), world = try await owner.signIn()
         let before = try await owner.orders()
         let action = try XCTUnwrap(world.approvals?["action"])
-        owner.open("Approvals")
+        owner.openWhatWaits()
         owner.tap(owner.element("approval-\(action)"), "the request")
         owner.tap(owner.element("approve"), "Approve")
         owner.answer("Approve")
@@ -114,14 +129,35 @@ nonisolated final class OwnerUITests: XCTestCase {
     /// Apple's own check for small targets, low contrast, cut text and missing names, on the screens where someone decides.
     @MainActor func testTheMainScreensPassTheAccessibilityAudit() async throws {
         let owner = Owner(), world = try await owner.signIn()
-        for title in ["Live", "Feed", "Approvals", "You"] {
+        for title in ["Live", "Feed", "You"] {
             owner.open(title)
             try await Task.sleep(for: .seconds(2))
-            try owner.app.performAccessibilityAudit()
+            try owner.audit()
         }
-        owner.open("Approvals")
+        owner.openWhatWaits()
+        try await Task.sleep(for: .seconds(2))
+        try owner.audit()
         owner.tap(owner.element("approval-\(try XCTUnwrap(world.approvals?["action"]))"), "the request")
         XCTAssertTrue(owner.element("approve").waitForExistence(timeout: 15))
-        try owner.app.performAccessibilityAudit()
+        try owner.audit()
+    }
+
+    /// The shop someone built in a chat: this week's sales, the store itself, and a price settled from a post.
+    @MainActor func testAnOwnerSettlesAPriceFromAPostAndSeesItInTheStore() async throws {
+        let owner = Owner()
+        owner.app.launchEnvironment["GLUONS_TEST_API"] = api
+        owner.app.launch()
+        owner.tap(owner.element("demo"), "the demo business")
+        XCTAssertTrue(owner.element("store").waitForExistence(timeout: 30), "Live never showed the store")
+        try owner.audit()
+        owner.open("Feed")
+        let raise = owner.element("choice-raise_price")
+        if raise.waitForExistence(timeout: 10) { owner.tap(raise, "Raise the price") }
+        XCTAssertTrue(owner.element("outcome").waitForExistence(timeout: 15), "the post never said what was decided")
+        try owner.audit()
+        owner.open("Live")
+        owner.tap(owner.element("store"), "the store")
+        XCTAssertTrue(owner.app.staticTexts["Your price"].waitForExistence(timeout: 15), "the store never showed the owner's price")
+        try owner.audit()
     }
 }

@@ -42,13 +42,23 @@ public enum Permission: String, Sendable, CaseIterable {
 }
 
 public struct Notice: Decodable, Equatable, Identifiable, Sendable {
+    /// An answer someone can give in the feed. It changes a draft at most; anything a provider would see still asks for approval.
+    public struct Choice: Decodable, Equatable, Identifiable, Sendable { public let id, label: String }
     public let id, kind, severity, title, body: String
     public let link, recipientRole, email: String?
     public var read: Bool
     public var acknowledged: Bool
     public let escalated: Bool
     public let createdAt: Date
+    public let sample: Bool?
+    /// Products the post is about. Only pictures shipped with the app are shown.
+    public let designs: [String]?
+    public let choices: [Choice]?
+    /// What the chosen answer did, in words.
+    public var outcome: String?
 
+    /// The tag beside the time already says it is demo data, so the sentence doesn't have to.
+    public var text: String { sample == true && body.hasSuffix(" (Demo data)") ? String(body.dropLast(12)) : body }
     public var needsYou: Bool { severity == "action" && !acknowledged }
 
     /// The feed also announces each request, so a request and the post about it are one thing that waits, not two.
@@ -70,19 +80,46 @@ public struct FeedPage: Decodable, Equatable, Sendable {
 
 public struct WeekReport: Decodable, Equatable, Sendable {
     public struct Denominators: Decodable, Equatable, Sendable { public let runs: Int }
-    public let dailyRunsUtc: [String: Int]
-    public let denominators: Denominators
     public let pendingApprovals: Int
+    public let denominators: Denominators
+    public let sales: Sales?
+}
+
+/// What the business sold in the period. Totals come from the server; the app never adds up money itself.
+public struct Sales: Decodable, Equatable, Sendable {
+    public struct Day: Equatable, Identifiable, Sendable {
+        public let id: String
+        public let date: Date
+        public let amount: Decimal
+    }
+    public let currency, total: String
+    public let orders: Int
+    public let dailyUtc: [String: String]
+    public let sample: Bool
 
     /// Oldest first. Days are UTC, as the server counts them.
-    public func days(_ count: Int = 7, until now: Date = Date()) -> [Int] {
+    public func days(_ count: Int = 7, until now: Date = Date()) -> [Day] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         return (0..<count).reversed().map { back in
-            let parts = calendar.dateComponents([.year, .month, .day], from: now.addingTimeInterval(Double(-back) * 86_400))
-            return dailyRunsUtc[String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)] ?? 0
+            let date = now.addingTimeInterval(Double(-back) * 86_400), parts = calendar.dateComponents([.year, .month, .day], from: date)
+            let key = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+            return Day(id: key, date: date, amount: dailyUtc[key].flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) } ?? 0)
         }
     }
+}
+
+/// The shop a launch plan describes, before anything is published.
+public struct StorePreview: Decodable, Equatable, Identifiable, Sendable {
+    public struct Product: Decodable, Equatable, Identifiable, Sendable {
+        public let id, name, colour, price, marginPct, priceSource: String
+        public var isYourPrice: Bool { priceSource == "owner" }
+    }
+    public struct Costs: Decodable, Equatable, Sendable { public let shirt, shipping: String }
+    public let launchPlanId, name, currency, marginFloorPct, note: String
+    public let estimatedCosts: Costs
+    public let products: [Product]
+    public var id: String { launchPlanId }
 }
 
 public struct Automation: Decodable, Equatable, Identifiable, Sendable {
@@ -98,19 +135,24 @@ public struct Automation: Decodable, Equatable, Identifiable, Sendable {
     public var isTrial: Bool { status.hasPrefix("trial_") }
     /// Shown on Live, the same set as Gluons Web.
     public var isUnderWay: Bool { isTrial || ["active", "waiting_external", "reconciliation_required", "cancel_requested"].contains(status) }
+    /// Set up, and waiting for the owner before it does anything.
+    public var hasNotStarted: Bool { ["draft", "configuring", "ready", "awaiting_activation"].contains(status) }
     public var hasEnded: Bool { ["cancelled", "completed", "failed_terminal"].contains(status) }
     public var canPause: Bool { !hasEnded && !["paused", "cancel_requested", "draft", "configuring", "ready"].contains(status) }
     public var canResume: Bool { status == "paused" }
 }
 
 public struct LaunchPlan: Decodable, Equatable, Identifiable, Sendable {
-    public struct State: Decodable, Equatable, Sendable { public let started: Bool? }
+    public struct Archetype: Decodable, Equatable, Sendable { public let id: String }
+    public struct State: Decodable, Equatable, Sendable { public let started: Bool?; public let archetype: Archetype? }
     public let id, goal, stage: String
     public let branchStatus: String?
     public let version: Int
     public let state: State
 
     public var isUnderWay: Bool { state.started == true && !["PAUSED", "CANCELLED"].contains(branchStatus ?? "") }
+    /// The business types whose plan comes with a store preview, as in Gluons Web.
+    public var showsAStore: Bool { branchStatus != "CANCELLED" && ["print_on_demand_merch", "clothing_streetwear_brand"].contains(state.archetype?.id) }
 }
 
 public struct Disclosure: Decodable, Equatable, Sendable { public let disclosure: String? }

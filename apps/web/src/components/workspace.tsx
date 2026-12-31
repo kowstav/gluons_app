@@ -1,17 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Automation } from "@/lib/api";
 import Icon from "./icon";
-import { postKind, timeAgo } from "./gluons-app";
+import { LiveSummary, postKind, timeAgo } from "./gluons-app";
+import { Shirts } from "./storefront";
 
 const human = (value: string) => value.replaceAll("_", " ").replaceAll(".", " ").toLowerCase();
 
 type Notice = {
   id: string; kind: string; severity: string; title: string; body: string; link: string | null; email?: string | null;
   read: boolean; acknowledged: boolean; escalated: boolean; created_at: string; recipient_role?: string | null;
+  sample?: boolean; designs?: string[]; choices?: { id: string; label: string }[]; outcome?: string | null;
 };
+type FeedAction = "read" | "acknowledge" | { choice: string };
 type FeedPage = { notifications: Notice[]; next_cursor: string | null };
 
 function formatDate(options: Intl.DateTimeFormatOptions, timeZone?: string | null) {
@@ -34,6 +37,16 @@ function groupByDay(entries: Notice[], timeZone?: string | null) {
   return days;
 }
 
+/** Today, Yesterday and weekdays read faster than dates. Older days keep their date. */
+function dayName(day: string, timeZone?: string | null) {
+  const format = formatDate({ dateStyle: "long" }, timeZone);
+  for (let back = 0; back < 7; back++) {
+    const date = new Date(Date.now() - back * 86400000);
+    if (day === format.format(date)) return back === 0 ? "Today" : back === 1 ? "Yesterday" : formatDate({ weekday: "long" }, timeZone).format(date);
+  }
+  return day;
+}
+
 function Feedback({ error, retry }: { error: string; retry?: () => void }) {
   return error && <div className="error-box" role="alert"><Icon name="alert" size={18} /><span>{error}</span>
     {retry && <button className="text-button" onClick={retry}>Try again</button>}
@@ -42,7 +55,7 @@ function Feedback({ error, retry }: { error: string; retry?: () => void }) {
 
 function FeedPost({ entries, canAcknowledge, timeZone, act }: {
   entries: Notice[]; canAcknowledge: boolean; timeZone?: string | null;
-  act: (entry: Notice, action: "read" | "acknowledge") => Promise<void>;
+  act: (entry: Notice, action: FeedAction) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
@@ -56,8 +69,10 @@ function FeedPost({ entries, canAcknowledge, timeZone, act }: {
   const tone = needsAction ? "action" : ["warning", "error", "critical"].includes(newest.severity) ? "notice" : "regular";
   const time = formatDate({ timeStyle: "short" }, timeZone);
   const link = current.link && /^\/(?!\/)[^\\\s]*$/.test(current.link) ? current.link : null;
+  // The tag beside the time already says it, so the sentence doesn't have to.
+  const body = current.sample ? current.body.replace(/\s*\(Demo data\)$/, "") : current.body;
 
-  async function handle(action: "read" | "acknowledge") {
+  async function handle(action: FeedAction) {
     setBusy(true);
     setError("");
     try { await act(current, action); }
@@ -72,21 +87,34 @@ function FeedPost({ entries, canAcknowledge, timeZone, act }: {
 
   const [kindIcon, category] = postKind(newest.kind);
   const decide = canAcknowledge && current.severity === "action" && !current.acknowledged;
+  const choices = decide ? current.choices || [] : [];
   return <article className={`feed-post feed-post--${tone}`}>
     <h3><button type="button" className="feed-post-button" aria-expanded={open}
       aria-controls={`feed-detail-${newest.id}`} onClick={() => setOpen(!open)}>
-      <span className="feed-post-icon"><Icon name={needsAction ? "reply" : kindIcon} size={21} /></span>
+      <span className="feed-post-icon"><Icon name={kindIcon} size={20} /></span>
       <span className="feed-post-heading">
-        <span className="feed-post-title">{newest.title}</span>
-        <span className="feed-post-meta">{needsAction && <span className="feed-needs-you">Needs you</span>}<span>{category}</span>
+        <span className="feed-post-meta">{needsAction ? <span className="feed-needs-you">Needs you</span> : <span className="feed-from">{category}</span>}
           <time dateTime={newest.created_at} title={time.format(new Date(newest.created_at))}>{timeAgo(newest.created_at)}</time>
-          {unread > 0 && <span>{unread} unread</span>}
+          {newest.sample && <span>Demo data</span>}
         </span>
+        <span className="feed-post-title">{newest.title}</span>
       </span>
       {entries.length > 1 && <span className="feed-count" aria-label={`${entries.length} notifications`}>×{entries.length}</span>}
-      <Icon name={open ? "down" : "chevron"} size={16} />
+      {unread > 0 && <span className="feed-unread"><span className="sr-only">Unread</span></span>}
+      <Icon name="dots" size={18} className="feed-more" />
     </button></h3>
-    {!open && newest.body && <p className="feed-post-body">{newest.body}</p>}
+    {body && <p className="feed-post-body">{body}</p>}
+    <Shirts designs={current.designs || []} />
+    <Feedback error={error} />
+    {decide && <div className="feed-decision">
+      {choices.length ? choices.map((choice, at) => <button key={choice.id} className={at ? "button secondary" : "button primary"} disabled={busy}
+        onClick={() => void handle({ choice: choice.id })}>{choice.label}</button>)
+        : <><button className="button primary" disabled={busy} onClick={() => void handle("acknowledge")}>Acknowledge</button>
+          {!current.read
+            ? <button className="button secondary" disabled={busy} onClick={() => void handle("read")}>Not now</button>
+            : link && <Link href={link} className="button secondary">Review</Link>}</>}
+    </div>}
+    {current.acknowledged && current.severity === "action" && <p className="feed-outcome" role="status"><Icon name="check" size={16} />{current.outcome || "You acknowledged this."}</p>}
     <div id={`feed-detail-${newest.id}`} className="feed-post-detail" hidden={!open}>
       {entries.length > 1 && <div className="feed-carousel">
         <button className="button secondary compact" disabled={slide === 0 || busy} aria-label="Previous notification"
@@ -95,7 +123,6 @@ function FeedPost({ entries, canAcknowledge, timeZone, act }: {
         <button className="button secondary compact" disabled={slide >= entries.length - 1 || busy}
           aria-label="Next notification" onClick={() => changeSlide(slide + 1)}>→</button>
       </div>}
-      {current.body && <p className="feed-full-body">{current.body}</p>}
       <div className="feed-post-meta">{current.acknowledged && <span>Acknowledged</span>}
         {current.escalated && <span>Escalated</span>}{current.recipient_role && <span>For {human(current.recipient_role)}</span>}
         {current.email === "grouped" && <span>No separate email, because many came at once</span>}
@@ -106,14 +133,6 @@ function FeedPost({ entries, canAcknowledge, timeZone, act }: {
         {!current.read && !decide && <button className="button secondary compact" disabled={busy} onClick={() => void handle("read")}>Mark as read</button>}
       </div>
     </div>
-    <Feedback error={error} />
-    {decide && <div className="feed-decision">
-      <button className="button primary" disabled={busy} onClick={() => void handle("acknowledge")}>Acknowledge</button>
-      {!current.read
-        ? <button className="button secondary" disabled={busy} onClick={() => void handle("read")}>Not now</button>
-        : link && <Link href={link} className="button secondary">Review</Link>}
-    </div>}
-    {current.acknowledged && current.severity === "action" && <p className="feed-outcome"><Icon name="check" size={15} />You acknowledged this.</p>}
   </article>;
 }
 
@@ -164,12 +183,14 @@ export function Feed({ organizationId, timeZone, canAcknowledge }: {
     };
   }, [load]);
 
-  async function act(entry: Notice, action: "read" | "acknowledge") {
-    await api(`/v1/notifications/${encodeURIComponent(entry.id)}/${action}`,
-      { method: "POST", expectedOrganization: organizationId });
+  async function act(entry: Notice, action: FeedAction) {
+    const path = `/v1/notifications/${encodeURIComponent(entry.id)}/`;
+    const chosen = typeof action === "object"
+      ? await api<{ outcome: string }>(`${path}choose`, { method: "POST", body: action, expectedOrganization: organizationId })
+      : await api<null>(path + action, { method: "POST", expectedOrganization: organizationId }).then(() => null);
     if (activeOrg.current !== organizationId) return;
     setEntries(existing => existing.map(item => item.id !== entry.id ? item
-      : { ...item, read: action === "read" || item.read, acknowledged: action === "acknowledge" || item.acknowledged }));
+      : { ...item, read: action !== "acknowledge" || item.read, acknowledged: action !== "read" || item.acknowledged, outcome: chosen?.outcome ?? item.outcome }));
   }
 
   const days = groupByDay(entries.filter(entry => !unreadOnly || !entry.read), timeZone);
@@ -180,7 +201,7 @@ export function Feed({ organizationId, timeZone, canAcknowledge }: {
       </button>
     </header>
     <div className="stream-filters" aria-label="Filter notifications">
-      <button aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All updates</button>
+      <button aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</button>
       <button aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread</button>
     </div>
     <Feedback error={error} retry={() => void load()} />
@@ -192,7 +213,7 @@ export function Feed({ organizationId, timeZone, canAcknowledge }: {
       {!unreadOnly && <Link href="/assistant" className="button secondary">Connect an assistant<Icon name="arrow" size={15} /></Link>}
     </div>}
     {[...days].map(([day, groups]) => <section className="feed-day" key={day} aria-label={day}>
-      <h2>{day}</h2>
+      <h2>{dayName(day, timeZone)}</h2>
       {[...groups].map(([key, items]) => <FeedPost key={key} entries={items} canAcknowledge={canAcknowledge} timeZone={timeZone} act={act} />)}
     </section>)}
     {cursor && <button className="button secondary stream-more" disabled={loading} onClick={() => void load(cursor)}>
@@ -223,32 +244,35 @@ function useWorkspaceResource<T>(path: string | null, organizationId: string, re
 }
 
 type LaunchPlan = { id: string; goal: string; stage: string; branch_status: string | null; version: number; state: { started?: boolean } };
-type Activity = { id: string; name: string; status: string; mode: string; version: number; href: string; endpoint: string; canStop: boolean };
+type Activity = { id: string; name: string; status: string; icon: string; version: number; href: string; endpoint: string; canStop: boolean };
+// What each state means to an owner. A trial never sends anything, and that is the part they care about.
+const STATUS_WORDS: Record<string, string> = {
+  active: "On", waiting_external: "Waiting for a reply", reconciliation_required: "Needs a check", cancel_requested: "Stopping",
+  trial_shadow: "Trial. Nothing is sent.", trial_replay: "Trial on past cases. Nothing is sent.",
+};
+const NOT_STARTED = new Set(["draft", "configuring", "ready", "awaiting_activation"]);
 const visibleStatuses = new Set(["active", "waiting_external", "reconciliation_required", "trial_replay", "trial_shadow", "cancel_requested"]);
 
-export function Live({ organizationId, permissions = [], summary }: { organizationId: string; permissions?: string[]; summary?: ReactNode }) {
+export function Live({ organizationId, permissions = [] }: { organizationId: string; permissions?: string[] }) {
   const can = (permission: string) => permissions.includes(permission);
   const automations = useWorkspaceResource<{ automations: Automation[] }>(can("automations:read") ? "/v1/automations" : null, organizationId, true);
   const plans = useWorkspaceResource<{ plans: LaunchPlan[] }>(can("launch:read") ? "/v1/business-launch/plans" : null, organizationId, true);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState<string | null>(null);
-  const automationItems = (automations.data?.automations || []).filter(task => visibleStatuses.has(task.status)).map(task => ({
-    id: task.id, name: task.name, version: task.version, status: task.status, mode: human(task.mode),
-    href: `/tasks/${task.id}`, endpoint: `/v1/automations/${task.id}/pause`,
-    canStop: can("tasks:control") && task.status !== "cancel_requested",
-  }));
-  const launchItems = (plans.data?.plans || []).filter(plan => plan.state.started && !["PAUSED", "CANCELLED"].includes(plan.branch_status || "")).map(plan => ({
-    id: plan.id, name: plan.goal, version: plan.version, status: plan.branch_status || plan.stage, mode: "Launch plan",
-    href: `/business-launch/plans/${plan.id}`, endpoint: `/v1/business-launch/plans/${plan.id}/pause`, canStop: can("launch:write"),
-  }));
-  const trial = (item: Activity) => item.status.startsWith("trial_");
-  const groups = [
-    { label: "Automations", items: automationItems.filter(item => !trial(item)) },
-    { label: "Trials", items: automationItems.filter(trial) },
-    { label: "Launch plans in progress", items: launchItems },
-  ].filter(group => group.items.length);
+  const all = automations.data?.automations || [];
+  const items: Activity[] = [
+    ...all.filter(task => visibleStatuses.has(task.status)).map(task => ({
+      id: task.id, name: task.name, version: task.version, status: STATUS_WORDS[task.status] || human(task.status),
+      icon: task.status.startsWith("trial_") ? "clock" : "pulse", href: `/tasks/${task.id}`, endpoint: `/v1/automations/${task.id}/pause`,
+      canStop: can("tasks:control") && task.status !== "cancel_requested",
+    })),
+    ...(plans.data?.plans || []).filter(plan => plan.state.started && !["PAUSED", "CANCELLED"].includes(plan.branch_status || "")).map(plan => ({
+      id: plan.id, name: plan.goal, version: plan.version, status: `Launch plan · ${human(plan.branch_status || plan.stage)}`, icon: "layers",
+      href: `/business-launch/plans/${plan.id}`, endpoint: `/v1/business-launch/plans/${plan.id}/pause`, canStop: can("launch:write"),
+    })),
+  ];
+  const paused = all.filter(task => NOT_STARTED.has(task.status)).length;
   const loading = (can("automations:read") && !automations.data && !automations.error)
     || (can("launch:read") && !plans.data && !plans.error);
 
@@ -266,39 +290,27 @@ export function Live({ organizationId, permissions = [], summary }: { organizati
   }
 
   return <div className="workspace-stream report-workspace">
-    <header className="stream-heading"><div><h1>Live</h1><p>See what’s running and stop new work when you need to.</p></div></header>
-    {summary}
-    {groups.length > 0 && <h2 className="g-section-title">Running now</h2>}
-    {groups.length > 0 && <div className="stream-filters" aria-label="Filter active work">
-      <button aria-pressed={filter === null} onClick={() => setFilter(null)}>All work · {groups.reduce((total, group) => total + group.items.length, 0)}</button>
-      {groups.map(group => <button key={group.label} aria-pressed={filter === group.label}
-        onClick={() => setFilter(group.label)}>{group.label} · {group.items.length}</button>)}
-    </div>}
+    <header className="stream-heading"><div><h1>Live</h1></div></header>
+    <LiveSummary organizationId={organizationId} permissions={permissions} working={items.length} />
     <Feedback error={error} /><Feedback error={automations.error} retry={() => void automations.load()} />
     <Feedback error={plans.error} retry={() => void plans.load()} />
     {notice && <div className="success-box" role="status">{notice}</div>}
     {loading && <p className="stream-status" role="status">Checking active work…</p>}
-    {!loading && !automations.error && !plans.error && !groups.length && <div className="stream-empty">
+    {!loading && !automations.error && !plans.error && !items.length && <div className="stream-empty">
       <span className="feed-post-icon"><Icon name="pulse" size={23} /></span>
-      <h2>No work running</h2><p>Active automations, trials and launch plans will appear here.</p>
-      {can("automations:read") && <Link className="button secondary" href="/automations">View automation drafts</Link>}
+      <h2>No work running</h2><p>{paused ? "Your automations are set up and paused. Start one with a trial that sends nothing." : "Automations and launch plans appear here once they start."}</p>
+      {can("automations:read") && <Link className="button secondary" href="/automations">View automations</Link>}
     </div>}
-    {groups.filter(group => !filter || filter === group.label).map(group => <section key={group.label} className="feed-day">
-      <h2>{group.label}</h2>
-      {group.items.map(item => <article className="live-post" key={item.id}>
-        <span className="feed-post-icon"><Icon name={trial(item) ? "spark" : "pulse"} size={21} /></span>
-        <div className="live-post-info">
-          <Link href={item.href} className="feed-post-title">{item.name}</Link>
-          <p className="feed-post-meta"><span>{human(item.status)}</span><span>{item.mode}</span></p>
-        </div>
-        {item.canStop && <button className="button danger-outline compact" disabled={busy !== null}
-          aria-label={`Stop new work for ${item.name}`} onClick={() => void stop(item)}>
-          <Icon name="stop" size={14} />{busy === item.id ? "Pausing…" : "Stop new work"}
-        </button>}
-      </article>)}
-    </section>)}
-    {filter && groups.length > 0 && !groups.some(group => group.label === filter) &&
-      <p className="stream-status">This group is clear. <button className="text-button" onClick={() => setFilter(null)}>View all work</button></p>}
+    {items.length > 0 && <section className="g-card" aria-label="Running now">
+      <h2 className="g-label">Running now</h2>
+      <ul className="g-rows">{items.map(item => <li key={item.id}>
+        <span className="g-tile"><Icon name={item.icon} size={20} /></span>
+        <div><Link href={item.href}><strong>{item.name}</strong></Link><span>{item.status}</span></div>
+        {item.canStop && <button className="g-stop" disabled={busy !== null} aria-label={`Pause ${item.name}`}
+          onClick={() => void stop(item)}>{busy === item.id ? "Pausing…" : "Pause"}</button>}
+      </li>)}</ul>
+      {paused > 0 && can("automations:read") && <Link className="g-more" href="/automations">{paused} more {paused === 1 ? "is" : "are"} paused until you approve<Icon name="chevron" size={15} /></Link>}
+    </section>}
   </div>;
 }
 

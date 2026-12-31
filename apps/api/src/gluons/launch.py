@@ -15,10 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gluons import approvals, audit
+from gluons.archetypes import storefront
 from gluons.authz import Principal
 from gluons.commerce import readiness
 from gluons.core import conflict, fingerprint, forbidden, new_id, not_found, utcnow, validation_failed
-from gluons.db.models import Approval, ApprovalDecision, AuditEvent, Connection, LaunchEvidence, LaunchPlan
+from gluons.db.models import Approval, ApprovalDecision, AuditEvent, Connection, LaunchEvidence, LaunchPlan, Organization
 from gluons.db.session import tenant_tx
 from gluons.runtime.state import check_version
 
@@ -123,6 +124,16 @@ def list_plans(principal: Principal) -> list[dict[str, Any]]:
     principal.require("launch:read")
     with tenant_tx(principal.tenant_id, principal.user_id) as session:
         return [_serialize(session, plan) for plan in session.scalars(select(LaunchPlan).order_by(LaunchPlan.created_at.desc()))]
+
+
+def storefront_preview(principal: Principal, plan_id: str) -> dict[str, Any]:
+    """The shop this plan would open with. A plan without printed products has none to show."""
+    principal.require("launch:read")
+    with tenant_tx(principal.tenant_id, principal.user_id) as session:
+        shown = storefront.preview(_load(session, plan_id), session.get(Organization, principal.tenant_id).name)
+        if shown is None:
+            raise not_found("Store preview")
+        return shown
 
 
 def get_plan(principal: Principal, plan_id: str) -> dict[str, Any]:

@@ -245,6 +245,15 @@ def acknowledge(notification_id: str, principal: PrincipalDep) -> dict[str, Any]
     return tasks.acknowledge_notification(principal, notification_id)
 
 
+class Choice(BaseModel):
+    choice: str = Field(min_length=1, max_length=40)
+
+
+@router.post("/notifications/{notification_id}/choose")
+def choose(notification_id: str, body: Choice, principal: PrincipalDep) -> dict[str, Any]:
+    return tasks.choose_notification_option(principal, notification_id, body.choice)
+
+
 @router.get("/billing/usage")
 def billing_usage(principal: PrincipalDep) -> dict[str, Any]:
     principal.require("billing:read")

@@ -1,6 +1,7 @@
 import GluonsKit
 import SwiftUI
 
+/// What the business is doing right now: this week's sales, the one thing that waits for a person, the shop and what runs.
 struct LiveView: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -16,155 +17,117 @@ struct LiveView: View {
         var notices: [Notice]
         var automations: [Automation]
         var plans: [LaunchPlan]
-        var connected: Int
-        var isDemo: Bool
+        var shop: StorePreview?
+
+        var working: [Work] { automations.filter(\.isUnderWay).map(Work.automation) + plans.filter(\.isUnderWay).map(Work.plan) }
+        var notStarted: Int { automations.count(where: \.hasNotStarted) }
     }
 
     enum Work: Identifiable {
         case automation(Automation), plan(LaunchPlan)
         var id: String { switch self { case .automation(let item): item.id; case .plan(let item): item.id } }
         var name: String { switch self { case .automation(let item): item.name; case .plan(let item): item.goal } }
+        var status: String { switch self { case .automation(let item): item.status == "active" ? "On" : StatusBadge.words(item.status); case .plan(let item): "Launch plan · \(Words.human((item.branchStatus ?? item.stage).lowercased()))" } }
+        var symbol: String { switch self { case .automation(let item): item.isTrial ? "clock" : "waveform.path.ecg"; case .plan: "square.stack.3d.up" } }
     }
 
     var body: some View {
         Page {
-            PageIntro("See what's running and stop new work when you need to.")
             if let live = loader.value { content(live) }
         }
         .pageTitle("Live")
         .toolbar { if !isWide, organization.can(.emergencyStop), !organization.isStopped { StopEverythingButton(organization: organization) } }
-        .confirmationDialog("Stop new work in \(pausing?.name ?? "")?", isPresented: Binding(get: { pausing != nil }, set: { if !$0 { pausing = nil } }), titleVisibility: .visible, presenting: pausing) { work in
-            Button("Stop new work", role: .destructive) { pause(work) }
-        } message: { _ in Text("Work that a provider already accepted can't be taken back. You can continue later.") }
+        .confirmationDialog("Pause \(pausing?.name ?? "")?", isPresented: Binding(get: { pausing != nil }, set: { if !$0 { pausing = nil } }), titleVisibility: .visible, presenting: pausing) { work in
+            Button("Pause", role: .destructive) { pause(work) }
+        } message: { _ in Text("It takes on no new work until you continue it. Work that a provider already accepted can't be taken back.") }
         .loads(loader) { business in
             async let week = organization.can(.readReports) ? business.week() : nil
             async let feed = business.feed()
             async let automations = organization.can(.readAutomations) ? business.automations() : []
             async let plans = organization.can(.readLaunches) ? business.launchPlans() : []
-            async let connections = organization.can(.readConnections) ? business.connections() : []
-            let linked = try await connections
-            return try await Live(week: week, notices: feed.notifications, automations: automations.filter(\.isUnderWay), plans: plans.filter(\.isUnderWay),
-                                  connected: linked.count(where: \.isConnected), isDemo: !linked.isEmpty && linked.allSatisfy { $0.environment == "simulator" })
+            let open = try await plans
+            let shop = open.first(where: \.showsAStore)
+            return try await Live(week: week, notices: feed.notifications, automations: automations, plans: open, shop: shop == nil ? nil : business.store(for: shop!.id))
         }
     }
 
     @ViewBuilder private func content(_ live: Live) -> some View {
-        let working = live.automations.filter { !$0.isTrial }, trials = live.automations.filter(\.isTrial)
-        if inbox.needsYou > 0 { needsYou }
-        summary(live)
+        if let sales = live.week?.sales { SalesCard(sales: sales) } else { working(live.working.count) }
+        if inbox.needsYou > 0 { needsYou(live) }
+        if let shop = live.shop {
+            Button { router.push(.store(shop.launchPlanId)) } label: { StoreCard(shop: shop) }
+                .buttonStyle(.plain).accessibilityLabel("See the \(shop.name) store preview").accessibilityIdentifier("store")
+        }
         if inbox.problems > 0 {
             Button { router.show(.problems) } label: {
-                Card(tone: .attentionSoft) {
-                    row("\(inbox.problems) \(inbox.problems == 1 ? "problem" : "problems") to look at", "Gluons stopped rather than guess.", symbol: "exclamationmark.triangle.fill", tone: .attention)
-                }
+                Card(tone: .attentionSoft) { AttentionRow(title: "\(inbox.problems) \(inbox.problems == 1 ? "problem" : "problems") to look at", text: "Gluons stopped rather than guess.") }
             }
             .buttonStyle(.plain)
         }
         Outcome(change: change)
-        group("Automations", working.map(Work.automation))
-        group("Trials", trials.map(Work.automation))
-        group("Launch plans in progress", live.plans.map(Work.plan))
-        if live.automations.isEmpty, live.plans.isEmpty {
-            Card { EmptyNote(title: "No work running", text: "Set up an automation in Gluons Web. It shows here as soon as it starts.", symbol: "moon.zzz"); WebLink("Set up an automation", path: "/automations").frame(maxWidth: .infinity) }
-        }
-        if !live.notices.isEmpty {
-            Text("Latest activity").font(.headline).accessibilityAddTraits(.isHeader)
-            Card {
-                ForEach(live.notices.prefix(4)) { notice in
-                    if notice.id != live.notices.first?.id { Divider() }
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(notice.title).font(.callout.weight(.medium))
-                            Text(Words.topic(notice.kind)).font(.caption).foregroundStyle(Color.ink2)
-                        }
-                        Spacer()
-                        Text(Words.ago(notice.createdAt)).font(.caption).foregroundStyle(Color.ink2).fixedSize()
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+        if live.working.isEmpty {
+            Card { EmptyNote(title: "No work running", text: live.notStarted > 0 ? "Your automations are set up and paused. Start one with a trial that sends nothing." : "Automations and launch plans appear here once they start.", symbol: "moon.zzz") }
+        } else { running(live) }
+    }
+
+    private func working(_ count: Int) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("This week").font(.callout).foregroundStyle(Color.ink2)
+                Text(count.formatted()).font(.system(.largeTitle, weight: .bold)).monospacedDigit()
+                Text("\(count == 1 ? "automation" : "automations") at work. Sales appear with your first order.").font(.callout).foregroundStyle(Color.ink2)
             }
+            .accessibilityElement(children: .combine)
         }
     }
 
-    private var needsYou: some View {
-        Button { router.show(inbox.waiting.isEmpty ? .feed : .approvals) } label: {
-            Card(tone: .attentionSoft) {
-                row("\(inbox.needsYou) \(inbox.needsYou == 1 ? "thing needs" : "things need") you", inbox.waiting.first?.title ?? "Open your feed to see what.", symbol: "hand.point.up.left.fill", tone: .attention)
-            }
+    private func needsYou(_ live: Live) -> some View {
+        let first = inbox.waiting.first?.title ?? live.notices.first(where: \.needsYou)?.title ?? "Something needs you"
+        return Button { router.show(inbox.waiting.isEmpty ? .feed : .approvals) } label: {
+            Card(tone: .attentionSoft) { AttentionRow(title: first, text: inbox.needsYou == 1 ? "Needs you" : "\(inbox.needsYou) things need you") }
         }
         .buttonStyle(.plain).accessibilityIdentifier("needs-you")
     }
 
-    private func row(_ title: String, _ text: String, symbol: String, tone: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(tone).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(.semibold).foregroundStyle(tone)
-                Text(text).font(.callout).foregroundStyle(Color.ink2).lineLimit(4)
-            }
-            Spacer()
-            Image(systemName: "chevron.forward").foregroundStyle(Color.ink2).accessibilityHidden(true)
-        }
-    }
-
-    private func summary(_ live: Live) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(organization.isStopped ? "Paused · new actions blocked" : live.isDemo ? "Live · demo data and simulators" : "Live", systemImage: "circle.fill")
-                .labelStyle(StatusLabel(color: organization.isStopped ? Color(light: 0xF0C26B, dark: 0xF0C26B) : .mint))
-            if let week = live.week {
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("This week").font(.callout)
-                        Text(week.denominators.runs.formatted()).font(.system(.largeTitle, design: .default, weight: .bold)).monospacedDigit()
-                        Text("runs recorded by your automations").font(.callout)
+    private func running(_ live: Live) -> some View {
+        Card {
+            Text("Running now").font(.callout.weight(.medium)).foregroundStyle(Color.ink2).accessibilityAddTraits(.isHeader)
+            ForEach(live.working) { item in
+                if item.id != live.working.first?.id { Divider() }
+                HStack(spacing: 12) {
+                    Tile(symbol: item.symbol)
+                    Button { if case .automation(let automation) = item { router.push(.automation(automation.id)) } } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name).fontWeight(.semibold).multilineTextAlignment(.leading)
+                            Text(item.status).font(.callout).foregroundStyle(Color.ink2).multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                     }
-                    .accessibilityElement(children: .combine)
-                    Spacer()
-                    Sparkline(values: week.days())
+                    .buttonStyle(.plain)
+                    if canPause(item) { Button("Pause") { pausing = item }.buttonStyle(.secondary).disabled(change.isBusy).accessibilityLabel("Pause \(item.name)") }
                 }
             }
-            ViewThatFits {
-                HStack(spacing: 24) { figures(live) }
-                VStack(alignment: .leading, spacing: 6) { figures(live) }
-            }
-        }
-        .foregroundStyle(.white).padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Color.brand, in: .rect(cornerRadius: 20))
-    }
-
-    @ViewBuilder private func figures(_ live: Live) -> some View {
-        figure(live.automations.count + live.plans.count, "running")
-        figure(inbox.needsYou, inbox.needsYou == 1 ? "needs you" : "need you")
-        figure(live.connected, "connected")
-    }
-
-    private func figure(_ count: Int, _ name: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text(count.formatted()).font(.title3.weight(.bold)).monospacedDigit()
-            Text(name).font(.callout)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func group(_ title: String, _ items: [Work]) -> some View {
-        if !items.isEmpty {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(items) { item in
-                Card {
-                    switch item {
-                    case .automation(let automation):
-                        Button { router.push(.automation(automation.id)) } label: { AutomationRow(automation: automation) }.buttonStyle(.plain)
-                        if organization.can(.controlTasks), automation.canPause { stop(item) }
-                    case .plan(let plan):
-                        Text(plan.goal).fontWeight(.semibold)
-                        Text(Words.sentence(Words.human(plan.stage.lowercased()))).font(.callout).foregroundStyle(Color.ink2)
-                        if organization.can(.writeLaunches) { stop(item) }
+            if live.notStarted > 0 {
+                Divider()
+                Button { router.show(.automations) } label: {
+                    HStack {
+                        Text("\(live.notStarted) more \(live.notStarted == 1 ? "is" : "are") paused until you approve").font(.callout).multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).accessibilityHidden(true)
                     }
+                    .foregroundStyle(Color.ink2).contentShape(.rect)
                 }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    private func stop(_ item: Work) -> some View { Button("Stop new work") { pausing = item }.buttonStyle(.secondary).disabled(change.isBusy).accessibilityLabel("Stop new work in \(item.name)") }
+    private func canPause(_ work: Work) -> Bool {
+        switch work {
+        case .automation(let item): organization.can(.controlTasks) && item.canPause
+        case .plan: organization.can(.writeLaunches)
+        }
+    }
 
     private func pause(_ work: Work) {
         Task { await change.report(model: model) {
@@ -179,12 +142,57 @@ struct LiveView: View {
     }
 }
 
-private struct StatusLabel: LabelStyle {
-    let color: Color
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) {
-            configuration.icon.font(.system(size: 7)).foregroundStyle(color)
-            configuration.title.font(.caption.weight(.semibold))
+/// This week's sales as the server added them up, with a bar for each day.
+struct SalesCard: View {
+    let sales: Sales
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 50
+
+    var body: some View {
+        let days = sales.days()
+        Card {
+            VStack(alignment: .leading, spacing: 4) {
+                Flow(endsAtEdge: sales.sample) {
+                    Text("Sales this week").font(.callout.weight(.medium)).foregroundStyle(Color.ink2)
+                    if sales.sample { Badge("Demo data") }
+                }
+                Text(Words.money(sales.total, currency: sales.currency)).font(.system(size: size, weight: .bold)).tracking(-1.2).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
+                Text("\(sales.orders) \(sales.orders == 1 ? "order" : "orders")").font(.callout).foregroundStyle(Color.ink2)
+            }
+            .accessibilityElement(children: .combine)
+            if let peak = days.map(\.amount).max(), peak > 0 { bars(days, peak: peak) }
+        }
+    }
+
+    private func bars(_ days: [Sales.Day], peak: Decimal) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            ForEach(days) { day in
+                let share = CGFloat(truncating: (day.amount / peak) as NSDecimalNumber), isToday = day.id == days.last?.id
+                VStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 6).fill(isToday ? Color.action : Color.action.opacity(0.24)).frame(height: max(day.amount > 0 ? 7 : 3, 74 * share))
+                    Text(day.date, format: Date.FormatStyle(timeZone: .gmt).weekday(.narrow)).font(.caption.weight(isToday ? .bold : .regular)).foregroundStyle(isToday ? Color.ink : Color.ink2)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(minHeight: 96, alignment: .bottom).padding(.top, 4)
+        .accessibilityElement().accessibilityLabel("Sales each day, oldest first: \(days.map { Words.money($0.amount, currency: sales.currency) }.joined(separator: ", "))")
+    }
+}
+
+/// Amber means a person is needed. The whole card opens what it is about.
+struct AttentionRow: View {
+    let title: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.semibold).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                Text(text).font(.callout).foregroundStyle(Color.attention).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward").foregroundStyle(Color.attention).accessibilityHidden(true)
         }
     }
 }

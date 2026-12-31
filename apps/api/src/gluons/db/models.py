@@ -1043,6 +1043,8 @@ class Notification(Base):
     acknowledged_by: Mapped[str | None] = mapped_column(String(40))
     emailed_user_ids: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False, server_default="{}")
     pushed_device_ids: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False, server_default="{}")
+    facts: Mapped[dict] = _json()  # Amounts and offered choices behind the words. See events.Facts.
+    chosen: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = _created()
 
 

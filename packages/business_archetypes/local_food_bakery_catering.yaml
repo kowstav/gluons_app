@@ -97,7 +97,7 @@ thirty_day_roadmap:
     - {id: allergen_list, title: "Write allergen information for every item"}
     - {id: delivery, title: "Choose hyperlocal delivery or self-delivery", setup_area: shipping_and_fulfillment}
   day_11_20:
-    - {id: order_intake_shadow, title: "Run order intake in shadow mode", skill: multichannel_order_entry}
+    - {id: order_intake_shadow, title: "Run order intake in a practice run", skill: multichannel_order_entry}
     - {id: ingredient_plan, title: "Plan ingredients from confirmed orders", skill: restaurant_inventory_planning}
     - {id: tasting, title: "Run a tasting for local customers"}
   day_21_30:

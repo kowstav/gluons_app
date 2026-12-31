@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from gluons import audit, events
 from gluons.authz import Principal
 from gluons.core import new_id, not_found, utcnow
-from gluons.db.models import ActionReceipt, Approval, Automation, Incident, Run, Trial, TrialMeasurement, UsageEvent
+from gluons.db.models import ActionReceipt, Approval, Automation, Incident, Notification, Run, Trial, TrialMeasurement, UsageEvent
 from gluons.db.session import tenant_tx
 from gluons.trials import plain_number
 
@@ -48,15 +48,32 @@ def operational(principal: Principal, *, period_days: int = 30) -> dict[str, Any
             ActionReceipt.created_at >= since, ActionReceipt.verified.is_(True)).group_by(ActionReceipt.environment)).all())
         cost = session.execute(select(UsageEvent.cost_basis, func.sum(UsageEvent.cost_usd)).where(
             UsageEvent.occurred_at >= since).group_by(UsageEvent.cost_basis)).all()
+        orders = session.execute(select(func.timezone("UTC", Notification.created_at), Notification.facts).where(
+            Notification.created_at >= since, Notification.kind == "order_received", Notification.facts.has_key("amount"))).all()
         total = sum(statuses.values())
         failed = statuses.get("failed", 0) + statuses.get("reconciliation_required", 0)
         return {"period_days": period_days, "period_start": since.isoformat(), "basis": "measured_database_records",
                 "run_counts": statuses, "daily_runs_utc": days, "verified_actions_by_environment": environments,
+                "sales": _sales([(at.date().isoformat(), facts) for at, facts in orders]),
                 "denominators": {"runs": total, "verified_actions": sum(environments.values())},
                 "failure_rate": {"failed_runs": failed, "of_runs": total, "rate": round(failed / total, 6) if total else None},
                 "costs_usd_by_basis": {basis: str(amount) for basis, amount in cost},
                 "pending_approvals": session.execute(select(func.count()).select_from(Approval).where(Approval.status == "pending", Approval.expires_at > utcnow())).scalar_one(),
                 "automations": session.execute(select(func.count()).select_from(Automation)).scalar_one()}
+
+
+def _sales(orders: list[tuple[str, dict[str, Any]]]) -> dict[str, Any] | None:
+    """What order posts recorded, in the currency most of them used. Sample data keeps its label."""
+    if not orders:
+        return None
+    currencies = [facts.get("currency", "USD") for _, facts in orders]
+    currency = max(sorted(set(currencies)), key=currencies.count)
+    counted = [(day, facts) for day, facts in orders if facts.get("currency", "USD") == currency]
+    days: dict[str, Decimal] = {}
+    for day, facts in counted:
+        days[day] = days.get(day, Decimal(0)) + Decimal(facts["amount"])
+    return {"currency": currency, "total": str(sum(days.values(), Decimal(0))), "orders": sum(int(facts.get("orders", 1)) for _, facts in counted),
+            "daily_utc": {day: str(amount) for day, amount in sorted(days.items())}, "sample": any(facts.get("sample") for _, facts in counted)}
 
 
 def _aggregate(rows: Iterable[TrialMeasurement]) -> list[dict[str, Any]]:

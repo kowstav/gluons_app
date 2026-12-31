@@ -1297,7 +1297,7 @@ def test_plan_tools_render_the_gluons_card_in_mcp_app_hosts(mcp_url, world):
     for name in ("start_business_discovery", "answer_business_discovery", "get_business_discovery_state",
                  "get_owner_fit_questions", "assess_owner_fit", "materialize_business_blueprint"):
         meta = tools[name].meta or {}
-        assert meta["ui"]["resourceUri"] == "ui://gluons/card-v1.html" == meta["openai/outputTemplate"]
+        assert meta["ui"]["resourceUri"] == "ui://gluons/card-v2.html" == meta["openai/outputTemplate"]
         assert tools[name].annotations.open_world_hint is False
     # Matching a goal is a step for the assistant. A card there would put an extra tap before the first question.
     for name in ("get_assistant_guide", "match_business_goal"):
@@ -1307,7 +1307,7 @@ def test_plan_tools_render_the_gluons_card_in_mcp_app_hosts(mcp_url, world):
     async def read():
         async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {pair['access_token']}"}, timeout=30) as http:
             async with Client(streamable_http_client(mcp_url, http_client=http)) as client:
-                return await client.read_resource("ui://gluons/card-v1.html")
+                return await client.read_resource("ui://gluons/card-v2.html")
 
     card = anyio.run(read).contents[0]
     assert card.mime_type == "text/html;profile=mcp-app"
@@ -1326,4 +1326,4 @@ def test_plan_tools_render_the_gluons_card_in_mcp_app_hosts(mcp_url, world):
     assert card.meta["ui"]["csp"] == {"connectDomains": [], "resourceDomains": []}
     assert card.meta["openai/widgetCSP"] == {"connect_domains": [], "resource_domains": [],
                                              "redirect_domains": get_settings().web_origins}
-    assert not re.search(r"""(?:src|href)=["']https?:|@import|url\(""", card.text)
+    assert not re.search(r"""(?:src|href)=["']https?:|@import|url\((?!#)""", card.text), "only a gradient drawn in the card itself"

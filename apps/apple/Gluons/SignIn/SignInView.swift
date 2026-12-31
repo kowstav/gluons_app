@@ -22,7 +22,7 @@ struct SignInView: View {
             Outcome(change: change)
             if let demo, demo.enabled, challenge == nil {
                 Divider()
-                Button("Open the \(demo.business ?? "sample") demo") { run { try await model.account.demoSignIn() } }.buttonStyle(.secondaryWide).disabled(change.isBusy)
+                Button("Open the \(demo.business ?? "sample") demo") { run { try await model.account.demoSignIn() } }.buttonStyle(.secondaryWide).disabled(change.isBusy).accessibilityIdentifier("demo")
                 Text("A fictional business with offline simulators. Nothing real is contacted.").font(.footnote).foregroundStyle(Color.ink2)
             }
             Text("Your provider accounts stay yours. Connecting a service never grants permission to act.").font(.footnote).foregroundStyle(Color.ink2)

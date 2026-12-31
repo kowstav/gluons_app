@@ -8,6 +8,7 @@ public enum Destination: Hashable, Sendable {
     case automations
     case automation(id: String)
     case run(id: String)
+    case store(plan: String)
     case web(path: String)
 
     /// Reads a path the server gave with an alert. Text from outside can choose a page, never an address or an action.
@@ -25,6 +26,7 @@ public enum Destination: Hashable, Sendable {
         case ("connections", 1): self = .connections
         case ("approvals", 1): self = .approvals(id: nil)
         case ("approvals", 2) where isID(parts[1]): self = .approvals(id: parts[1])
+        case ("store", 2) where isID(parts[1]): self = .store(plan: parts[1])
         case ("incidents", 1): self = .problems(id: nil)
         case ("incidents", 2) where isID(parts[1]): self = .problems(id: parts[1])
         case ("automations", 1): self = .automations

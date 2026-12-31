@@ -87,7 +87,7 @@ test("Feed groups updates, Live pauses work and Insights shows recorded progress
     return route.fulfill({ json: { disclosure: "An action already in progress may still finish." } });
   });
   await navigate(page, "Live");
-  await page.getByRole("button", { name: "Stop new work for Order intake" }).click();
+  await page.getByRole("button", { name: "Pause Order intake" }).click();
   // Live reloads after the pause, so its own "Checking active work" status can briefly show too.
   await expect(page.getByRole("status").filter({ hasText: "Order intake paused." })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No work running" })).toBeVisible();
@@ -347,7 +347,7 @@ test("owner can verify, create a business, trial, pause, cancel and manage its r
   await page.getByLabel("Country code", { exact: true }).fill("IN");
   await page.getByRole("button", { name: "Create business workspace" }).click();
   await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "All updates", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "All", exact: true })).toBeVisible();
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("workspace-feed.png"), fullPage: true });
 

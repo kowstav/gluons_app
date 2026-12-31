@@ -25,7 +25,8 @@ def main() -> int:
     try:
         import uvicorn
 
-        uvicorn.run("gluons.api.app:app", host="0.0.0.0", port=int(os.environ.get("PORT", "8080")),  # noqa: S104 - container
+        # A container answers on every address. scripts/public_demo.py keeps it to the computer it runs on.
+        uvicorn.run("gluons.api.app:app", host=os.environ.get("GLUONS_DEMO_BIND", "0.0.0.0"), port=int(os.environ.get("PORT", "8080")),  # noqa: S104 - container
                     access_log=False, proxy_headers=True, forwarded_allow_ips="*")
         return 0
     finally:

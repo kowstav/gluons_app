@@ -32,7 +32,7 @@ struct Tour {
         wanted = .some(expected(place, route))
     }
 
-    private func expected(_ place: Place, _ route: Route?) -> Route? { route ?? (app.router.isCompact ? place.route : nil) }
+    private func expected(_ place: Place, _ route: Route?) -> Route? { route ?? (app.router.isCompact ? place.onPhone?.page : nil) }
 
     /// A phone reports the pages of one stack in no fixed order, so there the stack itself says which is on top.
     private func isShown(_ route: Route?) -> Bool {
@@ -68,6 +68,7 @@ struct Tour {
         let world: World = try await Self.seed(control, "/world")
         try await until("the sign-in screen") { model.phase == .signedOut }
         try await picture("01-sign-in")
+        try await shop(model)
         try await model.signIn { try await model.account.signIn(email: world.email, password: world.password) }
         if model.organization == nil {
             try await picture("02-businesses")
@@ -122,6 +123,30 @@ struct Tour {
         Seen.isOffline = false
         await model.signOut()
         try await until("the sign-in screen again") { model.phase == .signedOut }
+    }
+
+    /// The labelled demo business: the shop someone built in a chat, with sales, posts with pictures and a price to settle.
+    private mutating func shop(_ model: AppModel) async throws {
+        try await model.signIn { try await model.account.demoSignIn() }
+        try await until("the demo's inbox") { app.inbox.hasRead }
+        guard let business = model.business, let plan = try await business.launchPlans().first(where: \.showsAStore) else { throw Failure(description: "The demo has no store") }
+        show(.live)
+        try await picture("03-shop-live")
+        show(.feed)
+        try await picture("04-shop-feed")
+        show(.you)
+        try await picture("05-shop-you")
+        show(.live, then: .store(plan.id))
+        try await picture("06-shop-store")
+        look(dark: true)
+        show(.live)
+        try await picture("07-shop-live-dark")
+        show(.feed)
+        try await picture("08-shop-feed-dark")
+        look(dark: false)
+        await model.signOut()
+        wanted = nil
+        try await until("the sign-in screen after the demo") { model.phase == .signedOut }
     }
 
     /// The pictures for the App Store: the real app with the labelled practice business, in the order people decide things.
@@ -274,6 +299,11 @@ struct Tour {
     }
 
     private mutating func picture(_ name: String) async throws {
+        // A slow computer can take seconds to finish a jump, so the screen decides when it is there and not a clock.
+        if let wanted {
+            for _ in 0..<500 where !isShown(wanted) { try await Task.sleep(for: .milliseconds(20)) }
+            guard isShown(wanted) else { throw Failure(description: "\(name) should show \(String(describing: wanted)), and shows \(Seen.routes)") }
+        }
         // Long enough for this screen's reads from a local server and its transition.
         try await Task.sleep(for: .milliseconds(1100))
         guard let data = photograph(), data.count > 8_000 else { throw Failure(description: "\(name) came out blank") }

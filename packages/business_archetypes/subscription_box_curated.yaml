@@ -97,7 +97,7 @@ thirty_day_roadmap:
   day_11_20:
     - {id: packaging, title: "Finalise packaging and inserts"}
     - {id: skip_flow, title: "Add skip and pause options before cancellation"}
-    - {id: component_review, title: "Run the component review in shadow mode", skill: inventory_reorder}
+    - {id: component_review, title: "Run the component review in a practice run", skill: inventory_reorder}
   day_21_30:
     - {id: launch_preorders, title: "Open subscriptions for the first box"}
     - {id: ship_first_box, title: "Ship the first box", setup_area: shipping_and_fulfillment}

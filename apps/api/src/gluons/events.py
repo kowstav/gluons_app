@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,35 @@ TRIAL_SAFETY_ALERT = "trial_safety_escalation"
 STORM_LIMIT, STORM_WINDOW, GROUPED = 5, timedelta(hours=1), "alerts_grouped"
 IN_FEED_ONLY = datetime(9999, 1, 1, tzinfo=UTC)
 NEVER_GROUPED = frozenset({TRIAL_SAFETY_ALERT, "safety_escalation", GROUPED})
+
+
+class SetPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    launch_plan_id: str
+    product: str
+    amount: str
+
+
+class Choice(BaseModel):
+    """One answer a post offers. `done` is what the post says after the owner picks it."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    label: str = Field(min_length=1, max_length=40)
+    done: str = Field(min_length=1, max_length=200)
+    sets_price: SetPrice | None = None
+
+
+class Facts(BaseModel):
+    """What a post says, as data: the money an order brought in, and the choices it offers."""
+
+    model_config = ConfigDict(extra="forbid")
+    sample: bool = False
+    amount: str | None = Field(default=None, pattern=r"^\d{1,9}(\.\d{2})?$")
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    orders: int | None = Field(default=None, ge=1)
+    designs: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]] = Field(default_factory=list, max_length=3)  # Pictures to show.
+    choices: list[Choice] = Field(default_factory=list, max_length=3)
 
 
 def emit(session: Session, tenant_id: str | None, topic: str, payload: dict[str, Any]) -> None:
@@ -41,6 +71,7 @@ def notify(
     recipient_role: Role | None = None,
     deliver_after: datetime | None = None,
     escalate_after: datetime | None = None,
+    facts: Facts | None = None,
 ) -> None:
     custom_route = alert_routing.resolve(session, tenant_id, kind, utcnow()) if severity == "action" else None
     if custom_route is not None:
@@ -66,6 +97,7 @@ def notify(
             recipient_role=recipient_role,
             deliver_after=deliver_after,
             escalate_after=escalate_after,
+            facts=facts.model_dump(mode="json", exclude_none=True) if facts is not None else {},
         )
     )
 

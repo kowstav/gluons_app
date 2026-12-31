@@ -108,8 +108,33 @@ import Testing
         #expect(FeedDay.group([], timeZone: .gmt).isEmpty)
     }
 
-    @Test func theWeekCountsUTCDays() throws {
-        let report: WeekReport = try decode(#"{"daily_runs_utc":{"2026-03-04":3,"2026-02-26":1,"2026-02-25":9},"denominators":{"runs":4,"verified_actions":0},"pending_approvals":0}"#)
-        #expect(report.days(until: try #require(Timestamp.parse("2026-03-04T00:30:00Z"))) == [1, 0, 0, 0, 0, 0, 3])
+    @Test func theWeekCountsUTCDaysAndLeavesTheAddingToTheServer() throws {
+        let report: WeekReport = try decode(#"{"denominators":{"runs":4},"pending_approvals":0,"sales":{"currency":"USD","total":"551.00","orders":16,"daily_utc":{"2026-03-04":"145.50","2026-02-26":"58.00","2026-02-25":"999.00"},"sample":true}}"#)
+        let sales = try #require(report.sales), days = sales.days(until: try #require(Timestamp.parse("2026-03-04T00:30:00Z")))
+        #expect(days.map(\.amount) == [58, 0, 0, 0, 0, 0, 145.5] && days.last?.id == "2026-03-04")
+        #expect(sales.total == "551.00" && sales.orders == 16 && sales.sample)
+        let quiet: WeekReport = try decode(#"{"denominators":{"runs":0},"pending_approvals":0,"sales":null}"#)
+        #expect(quiet.sales == nil)
+    }
+
+    @Test func shopPricesReadTheWayAShopWritesThem() {
+        #expect(Words.money("29", currency: "USD") == "$29" && Words.money("29.00") == "$29" && Words.money("12.8") == "$12.80")
+        #expect(Words.money("0") == "$0" && Words.money("1234.5").filter(\.isNumber) == "123450")
+        #expect(Words.money("soon") == "soon", "text that isn't a number stays as it came")
+    }
+
+    @Test func aPostOffersAnswersAndSaysItsDemoDataOnce() throws {
+        let post: Notice = try decode(#"{"id":"n","kind":"cost_drift","severity":"action","title":"T","body":"Up 9%. (Demo data)","link":"/live","recipient_role":null,"email":null,"read":false,"acknowledged":false,"escalated":false,"created_at":"2026-03-04T10:00:00Z","sample":true,"designs":["night_owl"],"choices":[{"id":"raise_price","label":"Raise to $32"},{"id":"keep_price","label":"Keep $29"}],"outcome":null}"#)
+        #expect(post.text == "Up 9%." && post.choices?.map(\.id) == ["raise_price", "keep_price"] && post.designs == ["night_owl"] && post.needsYou)
+        let old = try notice("n", "2026-03-04T10:00:00Z")
+        #expect(old.choices == nil && old.sample == nil && old.text == old.body, "an older server says nothing about these")
+    }
+
+    @Test func onlyAPlanForAShopShowsAStore() throws {
+        let plan = { (type: String?, status: String?) -> LaunchPlan in
+            try decode(#"{"id":"p","goal":"g","stage":"PLANNED","branch_status":\#(status.map { "\"\($0)\"" } ?? "null"),"version":1,"state":{\#(type.map { "\"archetype\":{\"id\":\"\($0)\"}" } ?? "")}}"#)
+        }
+        #expect(try plan("print_on_demand_merch", nil).showsAStore && plan("clothing_streetwear_brand", "PAUSED").showsAStore)
+        #expect(try !plan("local_home_service", nil).showsAStore && !plan(nil, nil).showsAStore && !plan("print_on_demand_merch", "CANCELLED").showsAStore)
     }
 }

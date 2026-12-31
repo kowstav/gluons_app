@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { countries } from "@/lib/countries";
 import Icon from "./icon";
 import { Alert, DISCOVERY_ID, Heading, Section, Tag, Waiting, human, usd } from "./business-ui";
 
@@ -281,7 +282,10 @@ function QuestionForm({ question, choices, heading, busy, onAnswer }: {
         <input type="number" inputMode="decimal" value={text} onChange={event => { setText(event.target.value); setProblem(""); }}
           min={question.min ?? undefined} max={question.max ?? undefined} step={question.integer ? 1 : "any"} disabled={busy} required />
       </label>}
-      {type === "text" && <label>Your answer
+      {question.format === "country_code" ? <label>Your answer
+        <select value={text.toUpperCase()} onChange={event => { setText(event.target.value); setProblem(""); }} disabled={busy} required>
+          <option value="" disabled>Choose a country</option>{countries().map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+      </label> : type === "text" && <label>Your answer
         <input value={text} onChange={event => { setText(event.target.value); setProblem(""); }} disabled={busy} required
           maxLength={question.max_length ?? 200} autoComplete="off" />
       </label>}

@@ -18,8 +18,7 @@ struct FeedView: View {
 
     var body: some View {
         Page {
-            PageIntro("Updates and decisions from your business.")
-            Picker("Show", selection: $showsUnread) { Text("All updates").tag(false); Text("Unread").tag(true) }.choiceStyle().frame(maxWidth: 320, alignment: .leading)
+            Picker("Show", selection: $showsUnread) { Text("All").tag(false); Text("Unread").tag(true) }.choiceStyle().frame(maxWidth: 320, alignment: .leading)
             Outcome(change: change)
             if loader.value != nil { days }
         }
@@ -57,7 +56,8 @@ struct FeedView: View {
         calendar.timeZone = organization.timeZone
         if calendar.isDateInToday(day) { return "Today" }
         if calendar.isDateInYesterday(day) { return "Yesterday" }
-        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day()
+        // A day this week is known by its name.
+        var style = Date.now.timeIntervalSince(day) < 6 * 86_400 ? Date.FormatStyle.dateTime.weekday(.wide) : .dateTime.weekday(.wide).month(.wide).day()
         style.timeZone = organization.timeZone
         return day.formatted(style)
     }
@@ -65,54 +65,107 @@ struct FeedView: View {
     private func post(_ post: FeedDay.Post) -> some View {
         let notice = post.newest, waits = post.needsYou && !setAside.contains(post.id)
         return Card(tone: waits ? .attentionSoft : .surface) {
-            Flow(endsAtEdge: true) {
-                if waits { Badge("Needs you", tone: .attention, symbol: "hand.point.up.left.fill") } else { Badge(Words.topic(notice.kind)) }
-                if post.entries.count > 1 { Badge("\(post.entries.count) times") }
-                HStack(spacing: 8) {
-                    if post.unread > 0 { Circle().fill(Color.action).frame(width: 8, height: 8).accessibilityLabel("Unread") }
-                    Text(Words.ago(notice.createdAt)).font(.caption).foregroundStyle(Color.ink2)
-                }
-            }
-            Text(notice.title).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            if !notice.body.isEmpty { Text(notice.body).font(.callout).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
-            if let note = emailNote(notice) { Label(note, systemImage: "envelope").font(.caption).foregroundStyle(Color.ink2) }
-            if notice.acknowledged, notice.severity == "action" { Text("You acknowledged this.").font(.caption).foregroundStyle(Color.ink2) }
-            if post.entries.count > 1 {
-                DisclosureGroup("Earlier", isExpanded: Binding(get: { open.contains(post.id) }, set: { if $0 { open.insert(post.id) } else { open.remove(post.id) } })) {
-                    ForEach(post.entries.dropFirst()) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.body.isEmpty ? entry.title : entry.body).font(.callout)
-                            Text(Words.when(entry.createdAt)).font(.caption).foregroundStyle(Color.ink2)
+            HStack(alignment: .top, spacing: 12) {
+                Tile(symbol: Self.symbol(notice.kind), tone: waits ? .attention : .action)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Flow(spacing: 6) {
+                            Text(waits ? "Needs you" : Words.topic(notice.kind)).fontWeight(.semibold).foregroundStyle(waits ? Color.attention : Color.ink2)
+                            Text(Words.ago(notice.createdAt))
+                            if notice.sample == true { Text("Demo data") }
+                            if post.entries.count > 1 { Badge("\(post.entries.count) times") }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                        .font(.subheadline).foregroundStyle(Color.ink2)
+                        Spacer(minLength: 0)
+                        if post.unread > 0 { Circle().fill(Color.action).frame(width: 8, height: 8).padding(.top, 6).accessibilityLabel("Unread") }
+                        more(post)
                     }
+                    Text(notice.title).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.callout)
             }
-            actions(post, waits: waits)
+            if !notice.text.isEmpty { Text(notice.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+            Shirts(designs: notice.designs ?? [], height: (notice.designs ?? []).count > 1 ? 136 : 208)
+            if let note = emailNote(notice) { Label(note, systemImage: "envelope").font(.caption).foregroundStyle(Color.ink2) }
+            if notice.acknowledged, notice.severity == "action" {
+                Label(notice.outcome ?? "You acknowledged this.", systemImage: "checkmark.circle.fill").font(.callout.weight(.medium)).foregroundStyle(Color.action).accessibilityIdentifier("outcome")
+            }
+            if open.contains(post.id) { earlier(post) }
+            if waits { Flow { decisions(post, notice) }.disabled(change.isBusy) }
         }
         .accessibilityIdentifier("post")
     }
 
-    @ViewBuilder private func actions(_ post: FeedDay.Post, waits: Bool) -> some View {
-        let notice = post.newest
-        Flow { buttons(post, notice, waits) }.disabled(change.isBusy)
+    private static func symbol(_ kind: String) -> String {
+        switch kind {
+        case "order_received": "bag"
+        case "cost_drift": "chart.line.uptrend.xyaxis"
+        case "shipping_exception": "shippingbox"
+        case "social_drafts": "megaphone"
+        case "draft_ready": "doc.text"
+        case "plan_ready": "square.stack.3d.up"
+        case "connection_ready": "link"
+        case "return_requested": "arrow.uturn.backward"
+        case "approval_requested": "checkmark.seal"
+        default: "bell"
+        }
     }
 
-    @ViewBuilder private func buttons(_ post: FeedDay.Post, _ notice: Notice, _ waits: Bool) -> some View {
-        if let link = notice.link, link != "/", let destination = Destination(path: link) {
-            Button(waits ? "Review" : "Open") {
-                if post.unread > 0 { mark(post) }
-                if let path = router.go(to: destination) { openURL(model.configuration.webPage(path)) }
+    @ViewBuilder private func earlier(_ post: FeedDay.Post) -> some View {
+        ForEach(post.entries.dropFirst()) { entry in
+            Divider()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.text.isEmpty ? entry.title : entry.text).font(.callout)
+                Text(Words.when(entry.createdAt)).font(.caption).foregroundStyle(Color.ink2)
             }
-            .buttonStyle(SecondaryButton())
         }
-        if waits, organization.can(.acknowledgeAlerts) {
-            Button("Acknowledge") { settle(post, acknowledge: true) }.buttonStyle(.secondary)
-            Button("Not now") { setAside.insert(post.id) }.buttonStyle(.borderless).foregroundStyle(Color.ink2)
-        } else if post.unread > 0 {
-            Button("Mark read") { settle(post, acknowledge: false) }.buttonStyle(.borderless)
+    }
+
+    /// What someone rarely needs stays out of the post itself.
+    @ViewBuilder private func more(_ post: FeedDay.Post) -> some View {
+        let notice = post.newest, page = notice.link.flatMap { $0 == "/" ? nil : Destination(path: $0) }
+        if page != nil || post.unread > 0 || post.entries.count > 1 {
+            Menu {
+                if let page { Button("Open what this is about", systemImage: "arrow.up.forward") { follow(page, from: post) } }
+                if post.unread > 0 { Button("Mark as read", systemImage: "envelope.open") { settle(post, acknowledge: false) } }
+                if post.entries.count > 1 {
+                    Button(open.contains(post.id) ? "Hide earlier ones" : "Show earlier ones", systemImage: "clock.arrow.circlepath") { if open.remove(post.id) == nil { open.insert(post.id) } }
+                }
+            } label: { Image(systemName: "ellipsis").frame(width: 28, height: 20).contentShape(.rect.inset(by: -8)) }
+                .menuIndicator(.hidden).menuStyle(.button).buttonStyle(.plain).foregroundStyle(Color.ink2).fixedSize().disabled(change.isBusy)
+                .accessibilityLabel("More about \(notice.title)")
         }
+    }
+
+    @ViewBuilder private func decisions(_ post: FeedDay.Post, _ notice: Notice) -> some View {
+        let page = notice.link.flatMap { $0 == "/" ? nil : Destination(path: $0) }
+        if organization.can(.acknowledgeAlerts), let choices = notice.choices, !choices.isEmpty {
+            ForEach(choices) { choice in
+                if choice.id == choices.first?.id { Button(choice.label) { choose(choice, post) }.buttonStyle(.primary).accessibilityIdentifier("choice-\(choice.id)") }
+                else { Button(choice.label) { choose(choice, post) }.buttonStyle(.secondary).accessibilityIdentifier("choice-\(choice.id)") }
+            }
+        } else {
+            if let page, page != .live { Button("Review") { follow(page, from: post) }.buttonStyle(.primary) }
+            if organization.can(.acknowledgeAlerts) {
+                Button("Acknowledge") { settle(post, acknowledge: true) }.buttonStyle(.secondary)
+                Button("Not now") { setAside.insert(post.id) }.buttonStyle(.secondary)
+            }
+        }
+    }
+
+    private func follow(_ page: Destination, from post: FeedDay.Post) {
+        if post.unread > 0 { mark(post) }
+        if let path = router.go(to: page) { openURL(model.configuration.webPage(path)) }
+    }
+
+    /// The answer belongs to the newest entry. Older repeats of the same alert are settled with it.
+    private func choose(_ choice: Notice.Choice, _ post: FeedDay.Post) {
+        Task { await change.run(model: model) {
+            guard let business = model.business else { return }
+            let outcome = try await business.choose(choice, for: post.newest.id)
+            for entry in post.entries.dropFirst() where entry.needsYou { try await business.acknowledge(entry.id) }
+            refresh(post, acknowledged: true, outcome: outcome)
+            model.changed()
+        } }
     }
 
     private func emailNote(_ notice: Notice) -> String? {
@@ -140,12 +193,13 @@ struct FeedView: View {
         } }
     }
 
-    private func refresh(_ post: FeedDay.Post, acknowledged: Bool) {
+    private func refresh(_ post: FeedDay.Post, acknowledged: Bool, outcome: String? = nil) {
         let ids = Set(post.entries.map(\.id))
         let settle = { (notice: inout Notice) in
             guard ids.contains(notice.id) else { return }
             notice.read = true
             if acknowledged { notice.acknowledged = true }
+            if notice.id == post.newest.id, let outcome { notice.outcome = outcome }
         }
         for at in older.indices { settle(&older[at]) }
         loader.update { page in page = FeedPage(notifications: page.notifications.map { var notice = $0; settle(&notice); return notice }, nextCursor: page.nextCursor) }

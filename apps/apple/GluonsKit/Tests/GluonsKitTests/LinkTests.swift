@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct LinkTests {
     @Test(arguments: [("/", Destination.feed), ("/live", .live), ("/profile", .you), ("/connections", .connections), ("/approvals", .approvals(id: nil)),
-                      ("/approvals/apr_1f", .approvals(id: "apr_1f")), ("/incidents/inc_2", .problems(id: "inc_2")), ("/tasks/aut_3", .automation(id: "aut_3")),
+                      ("/approvals/apr_1f", .approvals(id: "apr_1f")), ("/incidents/inc_2", .problems(id: "inc_2")), ("/store/lpl_1", .store(plan: "lpl_1")), ("/tasks/aut_3", .automation(id: "aut_3")),
                       ("/automations/aut_3", .automation(id: "aut_3")), ("/tasks/aut_3/runs/run_4", .run(id: "run_4")), ("/runs/run_4?x=1#y", .run(id: "run_4")),
                       ("/tasks/aut_3/policy", .web(path: "/tasks/aut_3/policy")), ("/providers?tab=events", .web(path: "/providers?tab=events")), ("/data", .web(path: "/data"))])
     func everyLinkTheServerSendsOpensSomewhere(_ path: String, _ expected: Destination) { #expect(Destination(path: path) == expected) }

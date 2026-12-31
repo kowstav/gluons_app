@@ -95,7 +95,7 @@ thirty_day_roadmap:
     - {id: shipping, title: "Set up labels for self-fulfilled orders", setup_area: shipping_and_fulfillment}
   day_11_20:
     - {id: first_channel, title: "Launch the first channel"}
-    - {id: stock_review, title: "Run the daily stock review in shadow mode", skill: inventory_reorder}
+    - {id: stock_review, title: "Run the daily stock review in a practice run", skill: inventory_reorder}
     - {id: stockout_pause, title: "Test the stockout pause in the simulator"}
   day_21_30:
     - {id: second_channel, title: "Add the second channel"}

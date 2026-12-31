@@ -39,6 +39,8 @@ private struct LoadModifier<Value>: ViewModifier {
     @Environment(\.isCovered) private var isCovered
     let loader: Loader<Value>
     let key: String
+    /// Only part of the screen comes from the server, so the rest never waits behind a spinner.
+    var isPart = false
     let work: (BusinessAPI) async throws -> Value
 
     private struct Key: Hashable { let revision: Int; let business: String?; let isVisible: Bool; let key: String }
@@ -62,7 +64,7 @@ private struct LoadModifier<Value>: ViewModifier {
     private func page(_ content: Content) -> some View {
         content
             .overlay {
-                if loader.value == nil {
+                if loader.value == nil, !isPart {
                     if let error = loader.error {
                         ContentUnavailableView {
                             Label("Can't show this", systemImage: "exclamationmark.icloud")
@@ -107,6 +109,11 @@ extension View {
     /// Reads when shown, when something changes, every 30 seconds while visible, and when pulled.
     func loads<Value>(_ loader: Loader<Value>, key: String = "", _ work: @escaping (BusinessAPI) async throws -> Value) -> some View {
         modifier(LoadModifier(loader: loader, key: key, work: work))
+    }
+
+    /// The same, for a screen that shows most of itself without the server.
+    func reads<Value>(_ loader: Loader<Value>, _ work: @escaping (BusinessAPI) async throws -> Value) -> some View {
+        modifier(LoadModifier(loader: loader, key: "", isPart: true, work: work))
     }
 }
 

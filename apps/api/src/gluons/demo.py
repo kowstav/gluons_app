@@ -7,15 +7,16 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
 
 from gluons import discovery_sessions, events, identity
-from gluons.archetypes import materializer
+from gluons.archetypes import materializer, storefront
 from gluons.config import get_settings
 from gluons.core import GluonsError, new_id, utcnow
-from gluons.db.models import Automation, Notification, Organization, User
+from gluons.db.models import Automation, LaunchPlan, Notification, Organization, User
 from gluons.db.session import public_tx, tenant_tx
 from gluons.providers import accounts
 from gluons.question_chains import get_chains
@@ -36,24 +37,52 @@ ANSWERS: dict[str, Any] = {
     "pod_partner": "printful", "primary_channel": "shopify", "payment_processor": "stripe",
 }
 
-# Feed posts, newest last. Minutes are how long ago each happened.
-POSTS: tuple[dict[str, Any], ...] = (
-    {"minutes": 2880, "kind": "plan_ready", "severity": "info", "title": "Your launch plan is ready",
+# One sample week of the shop, oldest first. Minutes are how long ago each happened; `orders` and `shirts` price themselves.
+WEEK: tuple[dict[str, Any], ...] = (
+    {"minutes": 8700, "kind": "plan_ready", "title": "Your launch plan is ready",
      "body": "12 steps over 30 days. Gluons handles 5, you decide 5, and 2 are yours to do.", "link": "/blueprint"},
-    {"minutes": 2700, "kind": "connection_ready", "severity": "info", "title": "Printful connected",
+    {"minutes": 8500, "kind": "connection_ready", "title": "Printful connected",
      "body": "Gluons read your catalog: 14 blanks available. Nothing was changed.", "link": "/profile"},
-    {"minutes": 1500, "kind": "draft_ready", "severity": "info", "title": "Returns policy drafted",
+    {"minutes": 7200, "kind": "draft_ready", "title": "Returns policy drafted",
      "body": "Custom-goods wording that keeps fault replacement rights. Ready for your review.", "link": "/blueprint"},
-    {"minutes": 900, "kind": "order_received", "severity": "info", "title": "First order: 2 × Night Owl tee",
-     "body": "$58.00 paid through Stripe. Printful will print and ship it. Gluons is tracking the label.", "link": "/live"},
-    {"minutes": 420, "kind": "cost_drift", "severity": "action", "title": "Blank price went up 9%",
-     "body": "Bella+Canvas 3001 now costs $13.95. Your margin on the Night Owl tee drops to 27%, below your 30% floor. "
-             "Raise the price to $32 or switch blanks?", "link": "/live"},
-    {"minutes": 180, "kind": "social_drafts", "severity": "info", "title": "3 design posts drafted",
-     "body": "Instagram and TikTok captions for the Night Owl drop. Nothing is posted until you approve.", "link": "/live"},
+    {"minutes": 6100, "kind": "order_received", "title": "First order: 2 Night Owl tees", "designs": ("night_owl",), "orders": 1, "shirts": 2,
+     "body": "{total} paid through Stripe. Printful prints and ships it.", "link": "/live"},
+    {"minutes": 4500, "kind": "order_received", "title": "2 more orders", "orders": 2, "shirts": 2,
+     "body": "{total} today. Both are at the printer.", "link": "/live"},
+    {"minutes": 3000, "kind": "order_received", "title": "3 orders today", "orders": 3, "shirts": 3,
+     "body": "{total}. Night Owl is still the favourite.", "link": "/live"},
+    {"minutes": 1560, "kind": "order_received", "title": "Best day yet: 6 orders", "orders": 6, "shirts": 7,
+     "body": "{total}, most of it from the Night Owl post.", "link": "/live"},
+    {"minutes": 180, "kind": "social_drafts", "title": "3 posts ready for the Night Owl drop", "designs": ("night_owl", "slow_tide", "day_one"),
+     "body": "Captions for Instagram and TikTok. Nothing goes out until you approve.", "link": "/live"},
+    {"minutes": 95, "kind": "order_received", "title": "4 orders this morning", "orders": 4, "shirts": 5,
+     "body": "{total}. Gluons is tracking every label.", "link": "/live"},
     {"minutes": 35, "kind": "shipping_exception", "severity": "warning", "title": "One package is running late",
      "body": "Order #1042 hasn't moved for 3 days. Gluons drafted a note to the customer for you to send.", "link": "/live"},
+    {"minutes": 12, "kind": "cost_drift", "severity": "action", "title": "Night Owl costs more to print now", "designs": ("night_owl",),
+     "body": "The blank went from ${old_cost} to ${new_cost}. At ${price} your margin is {margin}%, under your {floor}% floor.", "link": "/live"},
 )
+NEW_SHIRT_COST = Decimal("13.95")
+
+
+def _post(event: dict[str, Any], plan_id: str | None) -> tuple[str, events.Facts]:
+    """Fill a sample post's figures from the same price and margin rules the store preview uses."""
+    floor = storefront.DEFAULT_FLOOR
+    price, raised = storefront.price_for(floor), storefront.price_for(floor, NEW_SHIRT_COST)
+    designs = list(event.get("designs", ()))
+    if "shirts" in event:
+        total = price * event["shirts"]
+        return event["body"].format(total=f"${total:.0f}"), events.Facts(sample=True, amount=str(total), currency="USD", orders=event["orders"], designs=designs)
+    if event["kind"] != "cost_drift":
+        return event["body"], events.Facts(sample=True, designs=designs)
+    choices = [] if plan_id is None else [
+        events.Choice(id="raise_price", label=f"Raise to ${raised:.0f}",
+                      done=f"Night Owl is ${raised:.0f} in your store preview. You keep {storefront.margin(raised, NEW_SHIRT_COST):.0f}%.",
+                      sets_price=events.SetPrice(launch_plan_id=plan_id, product="night_owl", amount=str(raised))),
+        events.Choice(id="keep_price", label=f"Keep ${price:.0f}", done=f"Night Owl stays at ${price:.0f}. You keep {storefront.margin(price, NEW_SHIRT_COST):.0f}%.")]
+    body = event["body"].format(old_cost=storefront.SHIRT_COST, new_cost=NEW_SHIRT_COST, price=f"{price:.0f}",
+                                margin=f"{storefront.margin(price, NEW_SHIRT_COST):.0f}", floor=f"{floor:.0f}")
+    return body, events.Facts(sample=True, choices=choices, designs=designs)
 
 
 def _allowed() -> None:
@@ -131,14 +160,19 @@ def _start_shadow_trials(principal) -> None:
 def _post_updates(tenant_id: str) -> None:
     now = utcnow()
     with tenant_tx(tenant_id) as session:
-        for post in POSTS:
-            events.notify(session, tenant_id, kind=post["kind"], title=post["title"], body=f"{post['body']} ({LABEL})",
-                          severity=post["severity"], link=post["link"])
-        session.flush()
-        rows = session.scalars(select(Notification).where(Notification.tenant_id == tenant_id)
-                               .order_by(Notification.created_at)).all()
-        for row, post in zip(rows[-len(POSTS):], POSTS, strict=True):
-            row.created_at = now - timedelta(minutes=post["minutes"])
+        plan_id = session.scalar(select(LaunchPlan.id).where(LaunchPlan.archetype_id.in_(storefront.PRINTED_SHIRTS))
+                                 .order_by(LaunchPlan.created_at.desc()).limit(1))
+        for event in WEEK:
+            body, facts = _post(event, plan_id)
+            before = set(session.scalars(select(Notification.id).where(Notification.tenant_id == tenant_id)))
+            events.notify(session, tenant_id, kind=event["kind"], title=event["title"], body=f"{body} ({LABEL})",
+                          severity=event.get("severity", "info"), link=event["link"], facts=facts)
+            session.flush()
+            row = session.scalar(select(Notification).where(Notification.tenant_id == tenant_id, Notification.id.not_in(before),
+                                                            Notification.kind == event["kind"]))
+            row.created_at = now - timedelta(minutes=event["minutes"])
+            if event["minutes"] > 1440:
+                row.read_at = row.created_at  # Only the last day is new to the owner.
         org = session.get(Organization, tenant_id)
         if org is not None:
             org.timezone = "America/Los_Angeles"
