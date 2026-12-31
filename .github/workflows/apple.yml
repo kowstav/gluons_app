@@ -1,0 +1,118 @@
+# The iPhone, iPad and Mac app, against the real API. No job signs anything or holds an Apple credential.
+name: Apple app
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/apple.yml'
+      - 'apps/apple/**'
+      - 'apps/api/src/gluons/**'
+      - 'apps/api/migrations/**'
+      - 'apps/sandbox_erp/**'
+      - 'requirements.lock'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apple.yml'
+      - 'apps/apple/**'
+      - 'apps/api/src/gluons/**'
+      - 'apps/api/migrations/**'
+      - 'apps/sandbox_erp/**'
+      - 'requirements.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: '3.13.18'
+  # The version the app is built with. The runner's default moves on its own.
+  DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Shared code and Mac app, arguments: '--ui'}
+          - {name: iPhone, arguments: '--iphone "iPhone 17"'}
+          - {name: iPad, arguments: '--iphone "iPad Pro 13-inch (M5)"'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            apps/api/pyproject.toml
+      - name: Install the API that the app runs against
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -c requirements.lock -e "apps/api[dev,dev-postgres,mcp,optimization,documents]"
+      - name: Test
+        run: apps/apple/scripts/test.sh ${{ matrix.arguments }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: apple-${{ strategy.job-index }}
+          path: |
+            apps/apple/build/*.xcresult
+            apps/apple/build/*.log
+          retention-days: 7
+
+  release:
+    name: Release builds compile
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Store text and both unsigned releases
+        run: apps/apple/scripts/release.sh check
+
+  pictures:
+    # Only when asked, because they are for the store page and not a check.
+    name: Store pictures, ${{ matrix.device }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ['iPhone 17 Pro Max', 'iPad Pro 13-inch (M5)']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            apps/api/pyproject.toml
+      - name: Install the API that the app runs against
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -c requirements.lock -e "apps/api[dev,dev-postgres,mcp,optimization,documents]"
+      - name: Take the pictures
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: apps/apple/scripts/test.sh --pictures --iphone "$DEVICE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-pictures-${{ strategy.job-index }}
+          path: apps/apple/store/screenshots
+          retention-days: 30

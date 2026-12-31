@@ -2,6 +2,25 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## iPhone, iPad and Mac app (2026-12-31)
+
+Claude, `claude/apple-apps`: a native app on the real API, alerts on devices, and Apple's association file (ADR-079). Run on one Intel Mac with older versions of `onnxruntime`, `cbor2`, `cryptography` and `argon2-cffi-bindings` than `requirements.lock`, because the locked ones have no Intel Mac builds, and a local shim for `cbor2`. **No simulator, no physical device, no signed build and no Apple service was used.** Apple's push service is a labelled provider double.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, in four parts, then the device and data-rights files | **2608 passed**, 0 failed |
+| `apps/apple/scripts/test.sh`, shared code: 46 tests, 13 of them against the live local API | Passed |
+| `apps/apple/scripts/test.sh`, inside the Mac app: every screen, 196 page jumps, and each decision pressed in the app and then checked on the server and in the ERP simulator | 9 passed, 1 skipped (store pictures, which passed on their own) |
+| The same tour in a Mac Catalyst copy at 393×852, 375×667 and 1024×768 | Passed. This is not an iPhone: Catalyst has no bottom tab bar and doesn't enlarge text |
+| iPhone app, its tests and its outside-in tests, compiled with the iPhone SDK, and an optimised release without its icons | Compiled. The outside-in tests have never run |
+| Release archive for the Mac, Apple silicon and Intel, unsigned | Built, with no test code inside |
+| Playwright, whole suite, installed Chrome 159 | 87 passed, 20 failed. All 20 are `assistant-card.spec.ts`, where Chrome itself crashes (`Check failed: has_site_`). Two of them, run on an untouched copy of `main`, crash the same way. Playwright's own browser was not installed |
+| `npm run build` and `npm run lint`. The association file was read from the production build with and without an app id | Passed. 200 and 404 |
+| Migration `0024` to `0025` against a fresh install, and back | Matches |
+| `ruff check apps/api`, `scripts/check_traceability.py` | Passed. 86 requirements, 0 problems |
+| Terraform | Files parse. `fmt` and `validate` were not run, because Terraform isn't installed here |
+| `.github/workflows/apple.yml` | Valid YAML. Never run |
+
 ## Loop Returns cash-refund approval and dispositions (2026-12-12)
 
 Claude, `claude/business-engine`: Loop Returns processing that includes a cash refund is a separate action with its own permission, verified only when Loop records the approved refund, and item dispositions are sent and read back (ADR-060). This is simulator and provider-double evidence only: no Loop shop or key was used. The web app did not change in this round, so Playwright was not rerun.

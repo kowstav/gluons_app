@@ -77,6 +77,7 @@ labelled as a simulator. On Windows, use `.venv/Scripts/python.exe`.
 | Provider connectors (about 20) | Built with offline simulators; each needs its own sandbox proof before live use |
 | ERPNext order flow | Verified against a disposable upstream ERPNext sandbox with independent readback |
 | Gmail intake | OAuth flow built; live mailbox consent still to be completed |
+| iPhone, iPad and Mac app | Built and tested on a Mac against the local API; not yet signed or run on a physical iPhone |
 | Hosting | Terraform for Google Cloud; staging runs scanned images in short approved windows |
 
 Provider-double and simulator tests are labelled as such. See the [verification ledger](docs/execution/06_VERIFICATION_AND_RELEASE.md),
@@ -88,6 +89,7 @@ Provider-double and simulator tests are labelled as such. See the [verification 
 |---|---|
 | `apps/api/` | FastAPI modular monolith, durable worker and MCP server |
 | `apps/web/` | Next.js app: Live, Feed, You, the chat demo at `/try`, and advanced pages |
+| `apps/apple/` | Native iPhone, iPad and Mac app. [How to run, test and release it](docs/runbooks/apple_apps.md) |
 | `apps/sandbox_erp/` | Labelled ERP simulator with a Frappe-compatible REST subset |
 | `packages/business_archetypes/`, `packages/question_chains/` | Expert knowledge for each business type |
 | `packages/skills/` | Executable skill contracts and evaluations |
@@ -103,6 +105,7 @@ cd apps/api && PYTHONPATH=tests ../../.venv/bin/python -m pytest
 .venv/bin/python scripts/check_traceability.py
 npm run build --prefix apps/web
 cd apps/web && npx playwright test
+apps/apple/scripts/test.sh   # on a Mac with Xcode
 ```
 
 Browser tests start an isolated API and PostgreSQL. The `iphone` project walks the full investor tour and

@@ -21,6 +21,7 @@ Add a new secret version, then redeploy so services read it. Disable the old ver
 | `GLUONS_ELEVENLABS_WEBHOOK_SECRET` | Post-call signatures. A rotation can miss a call, and `POST /v1/phone-routes/{id}/reconcile/{conversation_id}` recovers it. |
 | `GLUONS_ELEVENLABS_TOOL_SECRET` | Every route's derived tool header. Rebind each route with `gluons phone-bind` and update the header in ElevenLabs. |
 | `GLUONS_SHOPIFY_CLIENT_SECRET` | OAuth and webhook signatures for every store. |
+| `GLUONS_APNS_PRIVATE_KEY` | Alerts on Apple devices. Add the new key and its `GLUONS_APNS_KEY_ID` together, deploy, then revoke the old key. Email alerts carry on meanwhile. |
 | Google OAuth client secret | New consents and token refresh. Existing refresh tokens survive if the client ID stays the same. |
 
 ## Replacing the encryption key

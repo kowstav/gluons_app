@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## ADR-079 One native app for iPhone, iPad and Mac, on the same API
+
+Owners asked to approve and stop work from an iPhone and a Mac. `apps/apple` is one SwiftUI app for all three, with no third-party code.
+
+- **Native, not the web page in a wrapper.** Apple rejects apps that only repackage a website, and a wrapper can't offer passkeys, alerts and Face ID on its own terms.
+- **It decides nothing by itself.** It reads and writes the same routes as Gluons Web, under the same permissions, and a decision names its business as ADR-075 requires. The server never trusts a claim from the app.
+- **The web keeps the serious setup.** Signing a permission, setting a budget and connecting an account open in the browser, so there is one place where authority is given.
+- **One server per build.** The address is fixed when the app is built, must be https, and a release can't be pointed elsewhere. A test server can be chosen only in a debug build.
+- **The sign-in is the browser's.** The session and its CSRF value live in the device's keychain, not in a cookie store or a backup. They end the same way, and the app adds no longer-lived token.
+- **An alert carries a title and a page, never a body.** The body can quote a customer. When the sign-in has ended by itself, the alert names no business. Signing out, or ending that sign-in from elsewhere, stops its alerts at once. Email stays the way an alert is promised.
+- **A push is an external send that isn't a business action.** Like account email, it goes from the worker directly to one fixed host, not through `gateway.execute`. It is off until configured, and the file transport is refused when hosted.
+- **Offline, it shows what it last read and says so.** It never queues a decision, because an approval sent later could be for something the owner no longer wants.
+
 ## ADR-078 Wrong passwords and wrong codes are counted apart
 
 One count for both let a stranger who only knew an email address keep a signed-in owner from using their authenticator, and let someone guessing codes block the password. Each now has its own count and its own fifteen-minute pause. A correct password never clears the count of wrong codes, and neither does a password reset, so knowing the password or reading the mailbox gives no more guesses at the second step. Passkeys and email codes work during either pause.

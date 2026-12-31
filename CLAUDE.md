@@ -19,6 +19,7 @@ ADR-022. Never run cloud apply or paid provider actions without owner approval.
 ## Layout
 - `apps/api/src/gluons/`: FastAPI modular monolith, worker, MCP server.
 - `apps/web/`: Next.js owner app. Talks only to the real API.
+- `apps/apple/`: native iPhone, iPad and Mac app on the real API. Test with `apps/apple/scripts/test.sh`.
 - `apps/sandbox_erp/`: labelled simulator with a Frappe-compatible REST subset.
 - `packages/skills/<slug>/`: executable skill contracts and evals.
 - `infra/terraform/`: Google Cloud. `docs/runbooks/`: operations.

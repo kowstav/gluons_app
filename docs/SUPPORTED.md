@@ -69,6 +69,7 @@ approval each time.
 | ChatGPT on the web | Connected to staging by the founder on November 27, 2026 |
 | ChatGPT on iPhone, Claude, Gemini | Built to the same standard. Not yet checked by a person. |
 | Web app: current Chrome, Edge, Safari and Firefox | Tested automatically in Chromium, at phone and desktop sizes. Others not yet checked. |
+| iPhone, iPad and Mac app | Built and tested on a Mac against the local API. Not yet signed, run on a physical iPhone or offered in the App Store. |
 | Phone app from the browser's Add to Home Screen | Works in Chromium. Not yet checked on a physical phone. |
 
 `docs/ASSISTANT_SETUP.md` says how to connect each one and what each plan allows.
