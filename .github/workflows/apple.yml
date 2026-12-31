@@ -29,7 +29,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHON_VERSION: '3.13.18'
+  # GitHub builds 3.13.18, which the other workflows use, for Linux only. This is the newest it has for Macs.
+  PYTHON_VERSION: '3.13.17'
   # The version the app is built with. The runner's default moves on its own.
   DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
 
