@@ -35,7 +35,7 @@ struct ApprovalRow: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(approval.title).fontWeight(.semibold).multilineTextAlignment(.leading)
-                Text(approval.summary).font(.callout).foregroundStyle(Color.ink2).lineLimit(3).multilineTextAlignment(.leading)
+                Text(approval.summary).font(.callout).foregroundStyle(Color.ink2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Flow {
                     if let amount = approval.amount { Text(amount).font(.callout.weight(.semibold)).monospacedDigit() }
                     if let place = Words.place(approval.environment) { Badge(place) }
@@ -93,7 +93,7 @@ struct ApprovalView: View {
             }
             Text(approval.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text(approval.summary).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
-            if let amount = approval.amount { Text(amount).font(.title.weight(.bold)).monospacedDigit() }
+            if let amount = approval.amount { Text(amount).font(.title.weight(.bold)).monospacedDigit().accessibilityLabel("Amount, \(amount)") }
             VStack(alignment: .leading, spacing: 4) {
                 // A question for a person has no outside action to name.
                 if approval.kind != "review" { Text("\(Words.action(approval.action)) in \(approval.externalSystem.map { Words.system($0) } ?? "Gluons")") }
@@ -117,15 +117,15 @@ struct ApprovalView: View {
             }
         }
         let sources = Facts.read(approval.sourceEvidence, currency: approval.currency)
-        if !sources.isEmpty { Card { DisclosureGroup("Where this came from") { FactsView(facts: sources).padding(.top, 8) } } }
-        Card { DisclosureGroup("The exact record") { ScrollView(.horizontal) { Text(verbatim: approval.record.prettyPrinted).font(.caption.monospaced()).textSelection(.enabled).padding(.top, 8) } } }
+        if !sources.isEmpty { Card { Fold("Where this came from") { FactsView(facts: sources).padding(.top, 8) } } }
+        Card { Fold("The exact record") { ScrollView(.horizontal) { Text(verbatim: approval.record.prettyPrinted).font(.caption.monospaced()).textSelection(.enabled).padding(.top, 8) } } }
     }
 
     @ViewBuilder private func decision(_ approval: Approval) -> some View {
         if canDecide {
             Card {
                 Text("Nothing is sent until you approve, and only this exact record can be sent.").font(.callout).foregroundStyle(Color.ink2)
-                TextField("Note", text: $note, prompt: Text("Optional, kept with your decision"), axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...4).accessibilityIdentifier("note")
+                TextField("Note", text: $note, prompt: Text("Optional, kept with your decision"), axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...4).accessibilityLabel("Note").accessibilityIdentifier("note")
                 ViewThatFits(in: .horizontal) {
                     HStack { buttons }
                     VStack { buttons }

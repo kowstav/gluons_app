@@ -21,6 +21,8 @@ struct Tour {
     /// The page that should be on top, or nil for a section's own screen. Unset before the business opens.
     private var wanted: Route??
     private var last: Data?
+    /// What VoiceOver couldn't explain, screen by screen.
+    private(set) var unclear: [String] = []
 
     init(control: String, keep: @escaping (String, Data) throws -> Void) {
         self.control = control
@@ -306,9 +308,14 @@ struct Tour {
         }
         // Long enough for this screen's reads from a local server and its transition.
         try await Task.sleep(for: .milliseconds(1100))
+        for _ in 0..<750 where !Seen.waiting.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        guard Seen.waiting.isEmpty else { throw Failure(description: "\(name) was still loading after 15 seconds") }
         guard let data = photograph(), data.count > 8_000 else { throw Failure(description: "\(name) came out blank") }
         last = data
         try keep(name, data)
+        #if os(macOS) && !targetEnvironment(macCatalyst)
+        for problem in Hands().unclear() { unclear.append("\(name): \(problem)") }
+        #endif
         if let wanted, !isShown(wanted) { throw Failure(description: "\(name) should show \(String(describing: wanted)), and shows \(Seen.routes)") }
     }
 }

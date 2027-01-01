@@ -85,7 +85,7 @@ struct FeedView: View {
                         .accessibilityAddTraits(.isHeader).accessibilityValue(post.unread > 0 ? "Unread" : "")
                 }
             }
-            if !notice.text.isEmpty { Text(notice.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+            if !notice.text.isEmpty { Text(notice.text).fixedSize(horizontal: false, vertical: true).copyableByPointer() }
             Shirts(designs: notice.designs ?? [], height: (notice.designs ?? []).count > 1 ? 136 : 208)
             if let note = emailNote(notice) { Label(note, systemImage: "envelope").font(.caption).foregroundStyle(Color.ink2) }
             if notice.acknowledged, notice.severity == "action" {
@@ -94,7 +94,6 @@ struct FeedView: View {
             if open.contains(post.id) { earlier(post) }
             if waits { Flow { decisions(post, notice) }.disabled(change.isBusy) }
         }
-        .accessibilityIdentifier("post")
     }
 
     private static func symbol(_ kind: String) -> String {

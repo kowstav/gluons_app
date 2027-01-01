@@ -69,11 +69,11 @@ private struct LoadModifier<Value>: ViewModifier {
                         ContentUnavailableView {
                             Label("Can't show this", systemImage: "exclamationmark.icloud")
                         } description: {
-                            Text(error.localizedDescription)
+                            Text(error.localizedDescription).foregroundStyle(Color.ink2)
                         } actions: {
                             Button("Try again") { Task { await read() } }.buttonStyle(.primary)
                         }
-                    } else { ProgressView().controlSize(.large).accessibilityLabel("Loading") }
+                    } else { ProgressView().controlSize(.large).accessibilityLabel("Loading").countedAsWaiting() }
                 }
             }
             .refreshable { await read() }
@@ -197,7 +197,7 @@ struct EmptyNote: View {
     let text: String
     let symbol: String
 
-    var body: some View { ContentUnavailableView(title, systemImage: symbol, description: Text(text)).padding(.vertical, 24).frame(maxWidth: .infinity) }
+    var body: some View { ContentUnavailableView(title, systemImage: symbol, description: Text(text).foregroundStyle(Color.ink2)).padding(.vertical, 24).frame(maxWidth: .infinity) }
 }
 
 #if DEBUG
@@ -208,12 +208,32 @@ struct EmptyNote: View {
     static var routes: [Route] = []
     /// How often each kind of page finished reading. A page that never read anything can't say it is out of date.
     static var reads: [String: Int] = [:]
+    /// Pages showing only a spinner. A picture of one proves nothing about the page.
+    static var waiting: Set<UUID> = []
     /// Lets a test see a screen whose next read fails.
     static var isOffline = false
+}
+
+/// A page under another one can still be loading, and isn't on screen.
+private struct Waiting: ViewModifier {
+    @Environment(\.isCovered) private var isCovered
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content.onChange(of: isCovered, initial: true) { if isCovered { Seen.waiting.remove(id) } else { Seen.waiting.insert(id) } }.onDisappear { Seen.waiting.remove(id) }
+    }
 }
 #endif
 
 extension View {
+    @ViewBuilder func countedAsWaiting() -> some View {
+        #if DEBUG
+        modifier(Waiting())
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder func seen(at route: Route) -> some View {
         #if DEBUG
         onAppear { Seen.routes.append(route) }.onDisappear { if let at = Seen.routes.lastIndex(of: route) { Seen.routes.remove(at: at) } }

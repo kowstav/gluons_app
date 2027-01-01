@@ -37,9 +37,9 @@ struct SignInView: View {
             #if os(iOS)
             .keyboardType(.emailAddress).textInputAutocapitalization(.never)
             #endif
-            .onSubmit { usesPassword ? focus = .password : send() }.accessibilityIdentifier("email")
+            .onSubmit { usesPassword ? focus = .password : send() }.accessibilityLabel("Email").accessibilityIdentifier("email")
         if usesPassword {
-            SecureField("Password", text: $password).textContentType(.password).focused($focus, equals: .password).onSubmit(send).accessibilityIdentifier("password")
+            SecureField("Password", text: $password).textContentType(.password).focused($focus, equals: .password).onSubmit(send).accessibilityLabel("Password").accessibilityIdentifier("password")
         }
         Button(usesPassword ? "Sign in" : "Email me a code", action: send).buttonStyle(.primaryWide).disabled(change.isBusy || !isReady).accessibilityIdentifier("continue")
         if PasskeyAvailability.isAvailable {
@@ -58,7 +58,7 @@ struct SignInView: View {
 
     @ViewBuilder private func codeStep(_ challenge: String) -> some View {
         Text("We sent an 8-digit code to \(email). It expires in 10 minutes.").foregroundStyle(Color.ink2)
-        TextField("Code", text: $code, prompt: Text("8-digit code"))
+        TextField("Code", text: $code, prompt: Text("8-digit code")).accessibilityLabel("Code")
             .textContentType(.oneTimeCode).focused($focus, equals: .code).font(.title3.monospacedDigit())
             #if os(iOS)
             .keyboardType(.numberPad)

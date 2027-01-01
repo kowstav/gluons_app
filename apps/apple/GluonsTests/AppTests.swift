@@ -24,6 +24,7 @@ struct AppTests {
         }
         try await tour.run()
         #expect(names.count >= 20)
+        #expect(tour.unclear.isEmpty, Comment(rawValue: tour.unclear.joined(separator: "\n")))
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["GLUONS_STORE_PICTURES"] != nil, "scripts/test.sh --pictures takes these"), .timeLimit(.minutes(3)))
@@ -132,6 +133,26 @@ struct AppTests {
             return red
         }.value
         #expect(seen == [1, 0], "light, then dark")
+    }
+
+    /// 4.5 to 1 is the least that stays easy to read. The thin layer behind a button or a badge takes some of it away.
+    @Test(arguments: [ColorScheme.light, .dark]) func wordsStayReadableOnEveryGround(scheme: ColorScheme) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        func parts(_ color: Color) -> (rgb: [Double], alpha: Double) { let it = color.resolve(in: environment); return ([it.red, it.green, it.blue].map(Double.init), Double(it.opacity)) }
+        func light(_ rgb: [Double]) -> Double { zip([0.2126, 0.7152, 0.0722], rgb).map { $0 * ($1 <= 0.04045 ? $1 / 12.92 : pow(($1 + 0.055) / 1.055, 2.4)) }.reduce(0, +) }
+        func contrast(_ one: [Double], _ other: [Double]) -> Double { let pair = [light(one), light(other)].sorted(); return (pair[1] + 0.05) / (pair[0] + 0.05) }
+        #expect(abs(contrast([0, 0, 0], [1, 1, 1]) - 21) < 0.01 && contrast(parts(.canvas).rgb, parts(.canvas).rgb) == 1, "the measure itself")
+        let words: [(String, Color)] = [("ink", .ink), ("ink2", .ink2), ("action", .action), ("attention", .attention), ("danger", .danger)]
+        for (ground, base) in [("canvas", Color.canvas), ("surface", .surface), ("attentionSoft", .attentionSoft)] {
+            let under = parts(base).rgb
+            for (name, color) in words {
+                let wash = parts(Wash(color).resolve(in: environment)), ink = parts(color).rgb
+                let washed = zip(ink, under).map { $0 * wash.alpha + $1 * (1 - wash.alpha) }
+                #expect(wash.alpha > 0 && contrast(ink, under) >= 4.5 && contrast(ink, washed) >= 4.5, "\(name) on \(ground): \(contrast(ink, under)) plain, \(contrast(ink, washed)) washed")
+            }
+        }
+        #expect(contrast(parts(.onAction).rgb, parts(.action).rgb) >= 4.5 && contrast([1, 1, 1], parts(.brand).rgb) >= 4.5)
     }
 
     @Test func aFailedReadKeepsWhatWasThereAndALateReplyNeverReplacesANewerOne() async throws {

@@ -169,7 +169,7 @@ struct AuthenticatorSection: View {
     }
 
     private var codeField: some View {
-        TextField("Authenticator code", text: $code, prompt: Text("123456")).textContentType(.oneTimeCode).autocorrectionDisabled().textFieldStyle(.roundedBorder).font(.body.monospacedDigit()).frame(maxWidth: 260).accessibilityIdentifier("authenticator-code")
+        TextField("Authenticator code", text: $code, prompt: Text("123456")).accessibilityLabel("Authenticator code").textContentType(.oneTimeCode).autocorrectionDisabled().textFieldStyle(.roundedBorder).font(.body.monospacedDigit()).frame(maxWidth: 260).accessibilityIdentifier("authenticator-code")
     }
 
     private func answer(_ question: Question, code: String?) {

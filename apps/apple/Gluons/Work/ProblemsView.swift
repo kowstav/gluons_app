@@ -61,7 +61,7 @@ struct ProblemsView: View {
             ForEach(open) { incident($0).id($0.id) }
         }
         if !problems.resolved.isEmpty {
-            Card { DisclosureGroup("Resolved (\(problems.resolved.count))") {
+            Card { Fold("Resolved (\(problems.resolved.count))") {
                 ForEach(problems.resolved) { item in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.summary).font(.callout)
@@ -82,11 +82,11 @@ struct ProblemsView: View {
             }
             Text(item.title).fontWeight(.semibold)
             Text(item.explanation).font(.callout).fixedSize(horizontal: false, vertical: true)
-            if !item.differences.isEmpty { DisclosureGroup("What differs") { ForEach(Array(item.differences.enumerated()), id: \.offset) { _, difference in
+            if !item.differences.isEmpty { Fold("What differs") { ForEach(Array(item.differences.enumerated()), id: \.offset) { _, difference in
                 if let text = difference.string { Text(verbatim: text).frame(maxWidth: .infinity, alignment: .leading) } else { FactsView(facts: Facts.read(difference)).padding(.top, 6) }
             } }.font(.callout) }
             let approved = Facts.read(item.approved)
-            if !approved.isEmpty { DisclosureGroup("What you approved") { FactsView(facts: approved).padding(.top, 6) }.font(.callout) }
+            if !approved.isEmpty { Fold("What you approved") { FactsView(facts: approved).padding(.top, 6) }.font(.callout) }
             if canAct {
                 Flow {
                     Button("Check now") { act { business in
@@ -156,7 +156,7 @@ private struct NoteSheet: View {
                     Text(text.count > 1000 ? "Keep it under 1,000 characters." : "Kept with the record.").foregroundStyle(text.count > 1000 ? Color.danger : Color.ink2)
                 }
             }
-            .formStyle(.grouped).navigationTitle(question.title)
+            .formPage().navigationTitle(question.title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Not now") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(question.button) { done(text) }.disabled(text.count < question.least || text.count > 1000) }

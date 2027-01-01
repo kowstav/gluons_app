@@ -20,7 +20,7 @@ struct FactsView: View {
                             Text(text).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isStaticText)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(fact.label).foregroundStyle(Color.ink2)
@@ -29,7 +29,7 @@ struct FactsView: View {
                 }
             }
         }
-        .font(.callout).textSelection(.enabled)
+        .font(.callout).copyableByPointer()
     }
 }
 
@@ -68,7 +68,7 @@ private struct FactTable: View {
             }
         } else {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
-                GridRow { ForEach(Array(columns.enumerated()), id: \.offset) { _, name in Text(name).font(.caption).foregroundStyle(Color.ink2) } }.accessibilityHidden(true)
+                GridRow { ForEach(Array(columns.enumerated()), id: \.offset) { _, name in Text(name).font(.caption).foregroundStyle(Color.ink2) } }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     Divider().gridCellUnsizedAxes(.horizontal)
                     GridRow(alignment: .firstTextBaseline) {
@@ -97,7 +97,7 @@ struct ChangesView: View {
                 }
             }
         }
-        .font(.callout).textSelection(.enabled)
+        .font(.callout).copyableByPointer()
     }
 
     private func side(_ name: String, _ value: Fact.Value?) -> some View {
@@ -114,7 +114,7 @@ struct QuotedText: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .font(.callout).copyableByPointer().fixedSize(horizontal: false, vertical: true)
             .padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .leading) { Capsule().fill(Color.line).frame(width: 3) }
     }

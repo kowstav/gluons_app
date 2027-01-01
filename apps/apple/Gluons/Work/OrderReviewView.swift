@@ -73,7 +73,7 @@ struct OrderReviewView: View {
             }
             .accessibilityIdentifier("product-\(item.id)")
             LabeledContent("Quantity") {
-                TextField("Quantity", text: line.quantity, prompt: Text("1")).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(maxWidth: 120).monospacedDigit()
+                TextField("Quantity", text: line.quantity, prompt: Text("1")).accessibilityLabel("Quantity").textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(maxWidth: 120).monospacedDigit()
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif

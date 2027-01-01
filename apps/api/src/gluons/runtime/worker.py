@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from gluons import approvals, events, gateway, queue, recovery
 from gluons.config import get_settings
-from gluons.core import GluonsError, new_id, utcnow
+from gluons.core import GluonsError, count, new_id, utcnow
 from gluons.db.models import Automation, Incident, Job, Organization, OutboxEvent
 from gluons.db.session import system_tx, tenant_tx
 from gluons.observability import bind, configure_logging
@@ -264,7 +264,7 @@ def _dead_letter(job: Job, error: str) -> None:
             kind="dead_letter",
             severity="critical",
             run_id=job.payload.get("run_id"),
-            summary=f"Background job {job.kind} stopped after {job.attempts} attempts.",
+            summary=f"Background job {job.kind} stopped after {count(job.attempts, 'attempt')}.",
             diagnosis={"job_id": job.id, "kind": job.kind, "error": error[:2000]},
         )
         session.add(incident)
@@ -319,9 +319,9 @@ def drain(worker_id: str = "drain", *, max_rounds: int = 100) -> int:
     """Runs until nothing is due. Used by tests and one-shot Cloud Run jobs."""
     total = 0
     for _ in range(max_rounds):
-        count = run_once(worker_id)
-        total += count
-        if count == 0:
+        finished = run_once(worker_id)
+        total += finished
+        if finished == 0:
             break
     return total
 

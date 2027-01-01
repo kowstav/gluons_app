@@ -44,6 +44,31 @@ struct Hands {
         elements.contains { names(of: $0).contains(name) && (read("accessibilityActionNames", of: $0, as: [String].self) ?? []).contains("AXPress") }
     }
 
+    /// What someone who can't see the screen would be stuck on: a control with no name or no press, or words with no role.
+    /// Also what a test would be stuck on: several buttons under one name.
+    func unclear() -> [String] {
+        let controls = ["AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXDisclosureTriangle", "AXTextField", "AXTextArea", "AXSlider", "AXLink"]
+        // A name given to a whole card replaces the name of every button in it, and then nothing can find them.
+        var named: [String: Set<String>] = [:]
+        for element in elements where ["AXButton", "AXPopUpButton", "AXMenuButton"].contains(read("accessibilityRole", of: element, as: String.self) ?? "") {
+            guard let identifier = read("accessibilityIdentifier", of: element, as: String.self), !identifier.isEmpty, !identifier.hasPrefix("_"),
+                  NSImage(systemSymbolName: identifier, accessibilityDescription: nil) == nil else { continue } // the system names a button after its symbol
+            named[identifier, default: []].formUnion(["accessibilityTitle", "accessibilityLabel"].compactMap { read($0, of: element, as: String.self) }.filter { !$0.isEmpty })
+        }
+        let shared = named.filter { $0.value.count > 1 }.map { "one name for several: '\($0.key)' \($0.value.sorted())" }.sorted()
+        return shared + elements.compactMap { element in
+            let role = read("accessibilityRole", of: element, as: String.self) ?? "", size = read("accessibilityFrame", of: element, as: NSRect.self)?.size ?? .zero
+            guard size.width > 1, size.height > 1, !["_NSTheme", "NSAccessibilityScroller"].contains(where: String(describing: Swift.type(of: element)).hasPrefix) else { return nil }
+            let identifier = read("accessibilityIdentifier", of: element, as: String.self) ?? ""
+            let spoken = ["accessibilityTitle", "accessibilityLabel"].compactMap { read($0, of: element, as: String.self) }.filter { !$0.isEmpty }
+            let labelled = (read("accessibilityTitleUIElement", of: element, as: NSObject.self)).map { !names(of: $0).isEmpty || read("accessibilityValue", of: $0, as: String.self) != nil } ?? false
+            if role == "AXUnknown" || role.isEmpty, !spoken.isEmpty { return "no role: \(spoken) \(identifier)" }
+            if controls.contains(role), spoken.isEmpty, !labelled { return "no name: \(role) '\(identifier)' \(size) \(Swift.type(of: element))" }
+            if role == "AXDisclosureTriangle", !(read("accessibilityActionNames", of: element, as: [String].self) ?? []).contains("AXPress") { return "no press: \(role) \(spoken) \(identifier)" }
+            return nil
+        }
+    }
+
     func press(_ name: String) async throws {
         let selector = NSSelectorFromString("accessibilityPerformPress")
         for _ in 0..<200 {

@@ -176,7 +176,7 @@ struct SalesCard: View {
             }
         }
         .frame(minHeight: 96, alignment: .bottom).padding(.top, 4)
-        .accessibilityElement().accessibilityLabel("Sales each day, oldest first: \(days.map { Words.money($0.amount, currency: sales.currency) }.joined(separator: ", "))")
+        .accessibilityElement().accessibilityAddTraits(.isStaticText).accessibilityLabel("Sales each day, oldest first: \(days.map { Words.money($0.amount, currency: sales.currency) }.joined(separator: ", "))")
     }
 }
 

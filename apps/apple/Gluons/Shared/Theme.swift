@@ -25,6 +25,31 @@ extension Color {
     }
 }
 
+/// A thin layer of the words' own colour behind them. In light mode it stays this faint because green words on a stronger one, over
+/// a tinted card, fall under 4.5 to 1.
+nonisolated struct Wash: ShapeStyle {
+    let tone: Color
+    var isPressed = false
+
+    init(_ tone: Color, isPressed: Bool = false) { self.tone = tone; self.isPressed = isPressed }
+
+    func resolve(in environment: EnvironmentValues) -> Color { tone.opacity((environment.colorScheme == .dark ? 0.12 : 0.06) + (isPressed ? 0.08 : 0)) }
+}
+
+extension View {
+    /// A form on the same ground as every other page, in place of the system's own grey.
+    func formPage() -> some View { formStyle(.grouped).scrollContentBackground(.hidden).background(Color.canvas) }
+
+    /// Words someone may want to copy. Only with a pointer: on an iPhone each line becomes a target too small to hit.
+    @ViewBuilder func copyableByPointer() -> some View {
+        #if os(macOS)
+        textSelection(.enabled)
+        #else
+        self
+        #endif
+    }
+}
+
 #if canImport(UIKit)
 typealias PlatformColor = UIColor
 #else
@@ -67,7 +92,8 @@ struct SecondaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         ButtonLabel(configuration: configuration, wide: wide)
             .foregroundStyle(tone.opacity(isEnabled ? 1 : 0.45))
-            .background(tone.opacity(configuration.isPressed ? 0.18 : 0.1), in: .rect(cornerRadius: 12))
+            .background(Wash(tone, isPressed: configuration.isPressed), in: .rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(tone.opacity(isEnabled ? 0.24 : 0.12)) }
     }
 }
 
@@ -185,7 +211,7 @@ struct Badge: View {
         .font(.caption.weight(.semibold))
         .foregroundStyle(tone)
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(tone.opacity(0.12), in: .capsule)
+        .background(Wash(tone), in: .capsule)
     }
 }
 

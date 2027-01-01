@@ -20,22 +20,34 @@ struct YouView: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                if (model.session?.organizations.count ?? 0) > 1 { LabeledContent("Business") { BusinessMenu(organization: organization) } }
+                // A menu here leaves a large empty gap under itself in an iPhone's form, so this opens the page that lists them.
+                if (model.session?.organizations.count ?? 0) > 1 {
+                    Button { model.changeBusiness() } label: {
+                        HStack {
+                            Text("Change business")
+                            Spacer()
+                            Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(Color.ink2).accessibilityHidden(true)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("change-business")
+                }
             }
-            Section("Connections") {
+            Section {
                 ForEach(loader.value?.filter(\.isConnected) ?? []) { ConnectedRow(connection: $0) }
                 if let error = loader.error, loader.value == nil { Text(error.localizedDescription).font(.callout).foregroundStyle(Color.ink2) }
                 PageRow(route: .connections) { TitledRow(symbol: "plus", title: "Add or check a service", text: "One sign-in per service") }
-            }
-            Section("Assistants") {
+            } header: { Text("Connections").foregroundStyle(Color.ink2) }
+            Section {
                 WebRow(path: "/add-to-chat") { TitledRow(symbol: "bubble.left.and.text.bubble.right", title: "ChatGPT, Claude and Gemini", text: "Type @gluons to start") }
-            }
-            Section("This device") {
+            } header: { Text("Assistants").foregroundStyle(Color.ink2) }
+            Section {
                 PageRow(route: .alerts) { Label("Alerts", systemImage: "bell.badge") }
                 LockToggle()
-            }
+            } header: { Text("This device").foregroundStyle(Color.ink2) }
             Section {
-                DisclosureGroup(isExpanded: $showsAdvanced) {
+                FoldButton(isOpen: $showsAdvanced) { Label("Advanced settings", systemImage: "slider.horizontal.3") }.accessibilityIdentifier("advanced")
+                if showsAdvanced {
                     PageRow(route: .approvals, count: inbox.waiting.count) { Label("Approvals", systemImage: Place.approvals.symbol) }
                     PageRow(route: .problems, count: inbox.problems) { Label("Problems", systemImage: Place.problems.symbol) }
                     PageRow(route: .automations) { Label("Automations", systemImage: Place.automations.symbol) }
@@ -43,19 +55,18 @@ struct YouView: View {
                     PageRow(route: .data) { Label("Your data and closing", systemImage: "externaldrive") }
                     WebLink("Team and email addresses", path: "/security")
                     WebLink("Everything else in Gluons Web", path: "/")
-                } label: { Label("Advanced settings", systemImage: "slider.horizontal.3") }
-                    .accessibilityIdentifier("advanced")
-            } footer: { Text("You can also ask your assistant to change most of these.") }
+                }
+            } footer: { Text("You can also ask your assistant to change most of these.").foregroundStyle(Color.ink2) }
             Section {
-                LabeledContent("Signed in as") { Text(verbatim: model.session?.user.email ?? "").textSelection(.enabled) }
-                LabeledContent("Role", value: Words.sentence(Words.human(organization.role)))
+                LabeledContent("Signed in as") { Text(verbatim: model.session?.user.email ?? "").foregroundStyle(Color.ink2).copyableByPointer() }
+                LabeledContent("Role") { Text(Words.sentence(Words.human(organization.role))).foregroundStyle(Color.ink2) }
                 if let privacy = Build.privacyPage { Link(destination: privacy) { Label("Privacy", systemImage: "hand.raised") } }
                 if let help = Build.helpPage { Link(destination: help) { Label("Help", systemImage: "questionmark.circle") } }
-                LabeledContent("Version", value: Build.version)
+                LabeledContent("Version") { Text(verbatim: Build.version).foregroundStyle(Color.ink2) }
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }.foregroundStyle(Color.danger).accessibilityIdentifier("sign-out")
             }
         }
-        .formStyle(.grouped).buttonStyle(.borderless).pageTitle("You")
+        .formPage().buttonStyle(.borderless).pageTitle("You")
         .reads(loader) { organization.can(.readConnections) ? try await $0.connections() : [] }
     }
 
@@ -170,10 +181,10 @@ struct AlertSettingsView: View {
                 case .unavailable(let why): Label(why, systemImage: "bell.slash").foregroundStyle(Color.ink2)
                 }
             } footer: {
-                Text("Gluons alerts you when something needs you. An alert shows your business's name and the update's title, also on a locked screen if this device allows that. Emails keep coming either way.")
+                Text("Gluons alerts you when something needs you. An alert shows your business's name and the update's title, also on a locked screen if this device allows that. Emails keep coming either way.").foregroundStyle(Color.ink2)
             }
         }
-        .formStyle(.grouped).pageTitle("Alerts").task { await alerts.refresh() }
+        .formPage().pageTitle("Alerts").task { await alerts.refresh() }
     }
 
     private static var systemSettings: URL? {

@@ -245,9 +245,9 @@ struct ReceiptCard: View {
             Text(Words.action(receipt.action)).fontWeight(.semibold)
             Text(summary.explanation).font(.callout).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
             if receipt.irreversible == true { Text("This can't be undone.").font(.caption).foregroundStyle(Color.ink2) }
-            if let number = receipt.providerObjectId { LabeledContent("Record number") { Text(verbatim: number).textSelection(.enabled) }.font(.callout) }
+            if let number = receipt.providerObjectId { LabeledContent("Record number") { Text(verbatim: number).foregroundStyle(Color.ink2).copyableByPointer() }.font(.callout) }
             let facts = Facts.read(receipt.readback)
-            if !facts.isEmpty { DisclosureGroup("What \(Words.system(receipt.provider)) has on record") { FactsView(facts: facts).padding(.top, 8) }.font(.callout) }
+            if !facts.isEmpty { Fold("What \(Words.system(receipt.provider)) has on record") { FactsView(facts: facts).padding(.top, 8) }.font(.callout) }
         }
     }
 }

@@ -2,6 +2,28 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Add to chat, the public demo's visitors, and the film (2026-12-31)
+
+Claude, `claude/apple-apps`, on the same Intel Mac. **Demo data and offline simulators throughout. No assistant app, tunnel, provider, simulator or physical device was used on this computer.** GitHub's iPhone and iPad runs are listed by commit.
+
+| Check | Result |
+|---|---|
+| GitHub's iPhone, iPad and Mac runs of `5d5c666` | **Failed, past sign-in this time.** One finding was the app's: the unread dot in a post was its own target, far too small for VoiceOver. It is now read with the post's title. The others were the checks: a page counted as open in a tab already left, a read not waited for, a sidebar icon tapped in place of its row, and the system's own title bar and tab bar reported as the app's text |
+| GitHub's iPhone, iPad and Mac runs of `0fc6eb8`, now listing every finding of Apple's accessibility check at once | **Failed, and most of it was the app's.** Mac: closed sections VoiceOver couldn't open, an email and a note field with no name, facts and the sales chart with no role. iPhone: green words on a tinted card at 4.30 to 1, the system's grey headings and notes, a request's summary cut at three lines, lines of a record as targets too small to hit, and a table heading hidden from VoiceOver. iPad, as well: faint counts and a green-on-grey chosen row in the sidebar, and page names cut there at the largest text. All changed, and waiting for the next run to confirm. The check can't measure larger text for what sits in the lowest third of a screen, because it slides out of view, so those findings are left out |
+| The price settled from a post, in the same runs | **Failed.** One name on the whole post replaced the name of each button in it. The test skipped the button it couldn't find and failed later. The name is gone and the test no longer skips |
+| The pictures from GitHub's iPhone and iPad, looked at one by one | **Two faults no test reported.** With two businesses, You had a large empty gap under "Business". Three pictures showed a spinner in place of the page, so the tour hadn't proved those screens. The gap's control is replaced, and the tour now fails on a page still loading |
+| New local checks for the same faults in the Mac app: names, roles, presses, and one name on several buttons. Also the contrast of every text colour on every ground, in light and dark | Failed on the old code for each fault, and passed on the new |
+| Backend suite, real embedded PostgreSQL as the restricted role, in parts, then the device and data-rights files | **2666 passed**, 0 failed |
+| The public demo's gateway with two visitors at once | **Failed before it was ever public.** The shared HTTP client kept cookies, so one visitor's session could go out with another's request. Each request now goes out on its own, and a test holds two visitors apart |
+| `test_public_demo.py` (32), `test_assistant_oauth.py`, `test_account_connections.py` and `test_mcp_tools_contract.py` | 110 passed |
+| A whole plugin conversation with the official protocol client, through the gateway behind a local stand-in HTTPS address: registration, sign-in, consent, token, 82 tools, eight questions, the decision split and the saved plan | Passed. No assistant app and no tunnel took part |
+| `apps/apple/scripts/test.sh`: 50 shared tests and 12 inside the Mac app | Passed |
+| The tour in a Mac Catalyst copy at 393×852, 28 pictures | Passed. Not an iPhone |
+| iPhone app, its tests and its outside-in tests, compiled with the iPhone SDK | Compiled |
+| Playwright, whole suite, installed Chrome 159 with `IsolateSandboxedIframes` off | 113 passed, 0 failed, in 14 minutes |
+| The film, every frame compared with the one before | 2,618 frames. Chrome left grey blocks in 13 of them at 4K, and those were drawn again. The last check finds only the film's own 8 cuts and fast moves. Sound measured at −14.1 LUFS with a −0.7 dBFS peak. It was measured, not listened to |
+| `tsc`, `ruff check apps/api`, `scripts/check_traceability.py` | Passed. 86 requirements, 0 problems |
+
 ## Three pages, the store preview and the public demo launcher (2026-12-31)
 
 Claude, `claude/apple-apps` (ADR-080), on one Intel Mac with the substitutes listed in the next section. **Demo data and offline simulators throughout. No assistant app, provider, tunnel, simulator or physical device was used.**

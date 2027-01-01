@@ -58,8 +58,8 @@ private struct NewBusinessForm: View {
     var body: some View {
         Text("Set up your business.").font(.title.weight(.bold)).accessibilityAddTraits(.isHeader)
         Text("You'll be its owner. Nothing runs until you connect an account and set what Gluons may do.").foregroundStyle(Color.ink2)
-        TextField("Business name", text: $name).textContentType(.organizationName).accessibilityIdentifier("business-name")
-        TextField("What it does (optional)", text: $industry)
+        TextField("Business name", text: $name).accessibilityLabel("Business name").textContentType(.organizationName).accessibilityIdentifier("business-name")
+        TextField("What it does (optional)", text: $industry).accessibilityLabel("What it does, optional")
         Picker("Country", selection: $country) {
             Text("Not chosen").tag("")
             ForEach(Self.countries, id: \.id) { Text($0.name).tag($0.id) }

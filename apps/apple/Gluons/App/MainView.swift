@@ -15,6 +15,8 @@ struct MainView: View {
     let organization: Organization
     @State private var title = ""
     @AppStorage(Preference.more) private var showsMore = false
+    /// Wider with larger text, so the name of a page is never cut.
+    @ScaledMetric(relativeTo: .body) private var sidebarWidth: CGFloat = 220
 
     private struct ReadKey: Hashable { let revision: Int; let isVisible: Bool }
 
@@ -69,16 +71,25 @@ struct MainView: View {
             List(selection: Binding(get: { Optional(router.place) }, set: { if let place = $0 { router.show(place) } })) {
                 ForEach(Place.tabs) { row($0) }
                 // Closed until someone wants it, or until a link leads to something inside.
-                Section("More", isExpanded: Binding(get: { showsMore || Place.more.contains(router.place) }, set: { showsMore = $0 })) { ForEach(Place.more) { row($0) } }
+                Section(isExpanded: Binding(get: { showsMore || Place.more.contains(router.place) }, set: { showsMore = $0 })) { ForEach(Place.more) { row($0) } } header: { Text("More").foregroundStyle(Color.ink2) }
             }
             .navigationTitle(organization.name)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 300)
+            .navigationSplitViewColumnWidth(min: 200, ideal: min(sidebarWidth, 420), max: max(300, min(sidebarWidth, 420)))
             .safeAreaInset(edge: .bottom) { BusinessMenu(organization: organization).padding(12) }
         } detail: { detail }
     }
 
+    /// The system draws a count in faint grey, and an iPad's chosen row in green on grey. Both are hard to read.
+    #if os(iOS)
+    private static let rowInk = AnyShapeStyle(Color.ink)
+    #else
+    private static let rowInk = AnyShapeStyle(.primary)
+    #endif
+
     private func row(_ place: Place) -> some View {
-        Label(place.title, systemImage: place.symbol).badge(count(place)).tag(place).accessibilityIdentifier("place-\(place.rawValue)")
+        Label { Text(place.title).foregroundStyle(Self.rowInk) } icon: { Image(systemName: place.symbol) }
+            .badge(count(place) > 0 ? Text(count(place), format: .number).foregroundStyle(Self.rowInk) : nil)
+            .tag(place).accessibilityIdentifier("place-\(place.rawValue)")
     }
 
     private func count(_ place: Place) -> Int {
@@ -171,7 +182,7 @@ struct BusinessMenu: View {
             Divider()
             Button("All businesses…") { model.changeBusiness() }
             Button("Sign out") { Task { await model.signOut() } }
-        } label: { Label(organization.name, systemImage: "building.2") }
+        } label: { Label { Text(organization.name).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "building.2") } }
         .accessibilityLabel("Business: \(organization.name)")
     }
 }

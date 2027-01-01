@@ -15,7 +15,7 @@ struct SecondStepView: View {
         SignInPage {
             Text("Enter your code").font(.title.weight(.bold)).accessibilityAddTraits(.isHeader)
             Text("Open your authenticator app and enter the 6-digit code for Gluons. A recovery code works too.").foregroundStyle(Color.ink2)
-            TextField("Authenticator or recovery code", text: $code)
+            TextField("Authenticator or recovery code", text: $code).accessibilityLabel("Authenticator or recovery code")
                 .textContentType(.oneTimeCode).autocorrectionDisabled().focused($isFocused).onSubmit(verify).onAppear { isFocused = true }
                 .accessibilityIdentifier("second-code")
             Button("Continue", action: verify).buttonStyle(.primaryWide).disabled(change.isBusy || trimmed.count < 6)

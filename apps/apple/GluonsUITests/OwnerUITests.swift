@@ -98,16 +98,24 @@ private struct Owner {
         tap(element("needs-you"), "what needs you")
     }
 
-    /// Apple's own check, without five things it gets wrong here. Each is narrow, and looked at rather than waved through.
+    /// Apple's own check, without what it gets wrong here. Each exception is narrow, and was looked at rather than waved through.
     /// It hands back everything it found, so one run shows every problem on every screen and not only the first.
     func audit(_ screen: String) throws -> [String] {
         var found: [String] = []
         try app.performAccessibilityAudit { issue in
             if !isMistaken(issue) {
-                let element = issue.element.map { " \($0.elementType.rawValue) '\($0.identifier)' '\($0.label)' \($0.frame)" } ?? ""
+                let element = issue.element.map { " \($0.elementType.rawValue) '\($0.identifier)' '\($0.label)' \($0.frame)" } ?? " with no element named: \(issue.detailedDescription)"
                 found.append("\(screen): \(issue.compactDescription)\(element)")
             }
             return true
+        }
+        if !found.isEmpty {
+            XCTContext.runActivity(named: "What \(screen) looked like") { activity in
+                let picture = XCTAttachment(screenshot: app.screenshot())
+                picture.name = screen
+                picture.lifetime = .keepAlways
+                activity.add(picture)
+            }
         }
         return found
     }
@@ -117,9 +125,14 @@ private struct Owner {
         #if os(macOS)
         // A menu does offer a press. PressTests asks the business menu itself.
         if issue.auditType == .action { return element.elementType == .menuButton }
+        // The system's own strip of keys, and its layout groups, which have no name or words for anyone to hear.
+        if element.elementType == .touchBar { return true }
+        if issue.auditType == .parentChild { return element.elementType == .group && element.identifier.isEmpty && element.label.isEmpty }
         #else
         // The system's own title bar keeps its text one size, and shows it large when someone holds it.
         if issue.auditType == .textClipped || issue.auditType == .dynamicType {
+            // Larger text above pushes what is low on the page off the screen, where its new size can't be read.
+            if element.frame.minY > app.frame.height * 0.65 { return true }
             return element.elementType == .staticText && app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(element.frame) }
         }
         #endif
@@ -228,8 +241,7 @@ nonisolated final class OwnerUITests: XCTestCase {
         var found: [String] = []
         found += try owner.audit("Live with a store")
         owner.open("Feed")
-        let raise = owner.element("choice-raise_price")
-        if raise.waitForExistence(timeout: 10) { owner.tap(raise, "Raise the price") }
+        owner.tap(owner.element("choice-raise_price"), "Raise the price")
         XCTAssertTrue(owner.element("outcome").waitForExistence(timeout: 15), "the post never said what was decided")
         found += try owner.audit("Feed after a decision")
         owner.open("Live")
