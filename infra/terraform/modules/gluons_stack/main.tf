@@ -157,6 +157,7 @@ module "services" {
   deploy_services          = var.deploy_services
   api_image                = var.api_image
   web_image                = var.web_image
+  apple_app_ids            = var.apple_app_ids
   public_ingress           = local.load_balancer_on ? "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" : "INGRESS_TRAFFIC_ALL"
   network_name             = module.network.network_name
   subnetwork_name          = module.network.subnetwork_name

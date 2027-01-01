@@ -1,9 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { countries, countryName } from "@/lib/countries";
 import Icon, { GMark } from "./icon";
+import { money, Shirts, type StorePreview } from "./storefront";
 
 /*
  * A generic chat assistant with Gluons as a plugin, for demos and for owners whose assistant can't
@@ -13,7 +15,7 @@ import Icon, { GMark } from "./icon";
  */
 
 type Choice = { id: string; label: string; description?: string };
-type Question = { id: string; prompt: string; help?: string | null; input_type: string; choices: Choice[]; suggested_value?: string; min_selected?: number; max_selected?: number };
+type Question = { id: string; prompt: string; help?: string | null; input_type: string; choices: Choice[]; suggested_value?: string; min_selected?: number; max_selected?: number; format?: string | null };
 type Discovery = {
   discovery_session_id: string; status: string; version: number; archetype_id: string | null; question: Question | null;
   callouts?: { id: string; title: string; message: string; severity: string }[]; pending_acknowledgement?: string[];
@@ -24,7 +26,7 @@ type Fit = { summary: string; split: { gluons: SplitItem[]; you_decide: SplitIte
 type Match = { archetype_id: string; display_name: string; tagline: string };
 type Provider = { primary: string; why: string };
 type ArchetypeDetail = { display_name: string; recommended_providers: Record<string, Provider>; required_setup_areas: string[] };
-type Built = { launch_plan_id: string; automations: { id: string; name: string }[]; checklist: unknown[]; next_required_connections: unknown[] };
+type Built = { launch_plan_id: string; automations: { id: string; name: string }[]; checklist: unknown[]; storefront: StorePreview | null };
 
 const PROVIDER_LABELS: Record<string, [string, string, string]> = {
   printful: ["Printful", "Print-on-demand", "printer"], printify: ["Printify", "Print-on-demand", "printer"],
@@ -44,12 +46,24 @@ function ChipRow({ choices, chosen, onPick, disabled }: { choices: Choice[]; cho
     aria-pressed={picked(choice.id)} title={choice.description} onClick={() => onPick(choice.id)}>{choice.label}</button>)}</div>;
 }
 
+/** The saved country is one tap; anywhere else is a list of names, never a code to remember. */
+function CountryPicker({ suggested, disabled, onPick }: { suggested?: string; disabled: boolean; onPick: (code: string) => void }) {
+  const [listing, setListing] = useState(!suggested);
+  const [code, setCode] = useState("");
+  if (!listing && suggested) return <div className="c-chips">
+    <button type="button" className="c-chip" disabled={disabled} onClick={() => onPick(suggested.toUpperCase())}>{countryName(suggested)}</button>
+    <button type="button" className="c-chip" disabled={disabled} onClick={() => setListing(true)}>Another country</button></div>;
+  return <form className="c-inline" onSubmit={event => { event.preventDefault(); if (code) onPick(code); }}>
+    <select aria-label="Country" value={code} disabled={disabled} onChange={event => setCode(event.target.value)}>
+      <option value="" disabled>Choose a country</option>{countries().map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+    <button className="c-send-small" disabled={!code || disabled} aria-label="Answer"><Icon name="send" size={16} /></button></form>;
+}
+
 function PluginHeader() {
   return <div className="c-plugin"><GMark size={22} /><strong>Gluons</strong><span className="c-tag">plugin</span></div>;
 }
 
 export default function ChatDemo({ organizationId, organizationName, ownerName }: { organizationId: string; organizationName: string; ownerName: string }) {
-  const router = useRouter();
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [draft, setDraft] = useState(GOALS[0]);
   const [busy, setBusy] = useState(false);
@@ -76,7 +90,7 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
         push("gluons", <><PluginHeader /><p>I couldn&apos;t tell which kind of business that is yet. Try &quot;an online tshirt store&quot; or &quot;an ecom brand&quot;.</p></>);
         setBusy(false); return;
       }
-      push("gluons", <><PluginHeader /><p>Let&apos;s build it. I&apos;ll plan this as a <strong>{matched.match.display_name.toLowerCase()}</strong>. A few quick questions, then I&apos;ll set everything up.</p></>);
+      push("gluons", <><PluginHeader /><p>Let&apos;s build it. This fits <strong>{matched.match.display_name}</strong>. A few quick questions, then I&apos;ll set everything up.</p></>);
       await startDiscovery(matched.match.archetype_id);
     } catch (err) { fail(err); }
   }
@@ -110,6 +124,10 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
       const [chosen, setChosen] = useState<string | undefined>();
       const [several, setSeveral] = useState<string[]>([]);
       const [text, setText] = useState(question.suggested_value || "");
+      const [given, setGiven] = useState("");
+      const country = question.format === "country_code";
+      const named = (value: unknown) => Array.isArray(value) ? value.map(id => choices.find(item => item.id === id)?.label || id).join(", ")
+        : choices.find(item => item.id === String(value))?.label || (country ? countryName(String(value)) : String(value));
       const multiple = question.input_type === "multi_choice";
       const most = question.max_selected || choices.length;
       const toggle = (id: string) => setSeveral(now => now.includes(id) ? now.filter(item => item !== id) : now.length < most ? [...now, id] : now);
@@ -120,14 +138,18 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
         try {
           const result = await call<Discovery>(`/v1/discovery/sessions/${state.discovery_session_id}/answers`,
             { method: "POST", body: { question_id: question.id, value, expected_version: state.version } });
+          // Answered questions fold into one line, so the chat always shows the step that needs the owner.
+          setGiven(named(value));
           next(result, archetypeId);
         } catch (err) { setChosen(undefined); fail(err); }
       }
+      if (given) return <div className="c-card c-card--answered"><span>{question.prompt}</span><strong>{given}</strong></div>;
       return <div className="c-card">
         <h3>{question.prompt}</h3>
         {question.help && <p className="c-help">{question.help}</p>}
         {multiple ? <><ChipRow choices={choices} chosen={several} disabled={chosen !== undefined} onPick={toggle} />
           <button className="c-primary" disabled={several.length < (question.min_selected || 1) || chosen !== undefined} onClick={() => void answer("several")}>Continue</button></>
+          : country ? <CountryPicker suggested={question.suggested_value} disabled={chosen !== undefined} onPick={code => void answer(code)} />
           : choices.length > 0
           ? <ChipRow choices={choices} chosen={chosen} disabled={chosen !== undefined} onPick={id => void answer(id)} />
           : <form className="c-inline" onSubmit={event => { event.preventDefault(); void answer(text.trim()); }}>
@@ -182,10 +204,12 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
             if (index + 1 < pairs.length) askPair(index + 1); else void assess(state, archetypeId, answers);
             // eslint-disable-next-line react-hooks/exhaustive-deps
           }, [finished]);
+          if (finished) return <div className="c-card c-card--answered">{pairs[index].map(question => <div key={question.id}><span>{question.prompt}</span>
+            <strong>{question.choices.find(choice => choice.id === picked[question.id])?.label}</strong></div>)}</div>;
           return <div className="c-card"><h3>{titles[index]}</h3>
             {pairs[index].map(question => <div key={question.id} className="c-field">
               <span className="c-label">{question.prompt}</span>
-              <ChipRow choices={question.choices} chosen={picked[question.id]} disabled={finished}
+              <ChipRow choices={question.choices} chosen={picked[question.id]}
                 onPick={id => setPicked(existing => ({ ...existing, [question.id]: id }))} />
             </div>)}
           </div>;
@@ -243,7 +267,7 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
 
   async function build(state: Discovery) {
     setBusy(true);
-    const steps = ["Launch plan", "Store setup limited to your services", "Automations, paused until you approve", "First shadow trial"];
+    const steps = ["Launch plan", "Store setup limited to your services", "Automations, paused until you approve", "A practice run that sends nothing"];
     function Card({ built }: { built: Built | null }) {
       return <div className="c-card"><h3>{built ? "Your store is set up" : "Setting up your store"}</h3>
         <ul className="c-build">{steps.map((step, index) => <li key={step}>
@@ -257,9 +281,15 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
     try {
       const built = await call<Built>(`/v1/discovery/sessions/${state.discovery_session_id}/materialize`, { method: "POST", idempotent: true });
       setBlocks(existing => existing.map(block => block.id === id ? { ...block, node: <Card built={built} /> } : block));
+      const shop = built.storefront;
+      if (shop) push("gluons", <div className="c-card c-shop"><h3>{shop.name}</h3>
+        <p className="c-help">A preview of your store. Nothing is published yet.</p>
+        <ul>{shop.products.map(item => <li key={item.id}><Shirts designs={[item.id]} size="s" /><span>{item.name.replace(/ tee$/, "")}</span><b>{money(item.price, shop.currency)}</b></li>)}</ul>
+        <Link className="c-secondary" href={`/store/${shop.launch_plan_id}`}>See your store</Link>
+      </div>);
       push("gluons", <div className="c-card c-result"><h3>Ready when you are</h3>
         <p>Your plan has {built.checklist.length} steps over 30 days. Gluons will post updates to your feed and ask before anything goes out.</p>
-        <button className="c-primary" onClick={() => router.push("/live")}><GMark size={22} />Open Gluons</button>
+        <Link className="c-primary" href="/live">Open Gluons</Link>
       </div>);
     } catch (err) { fail(err); }
     finally { setBusy(false); }
@@ -267,7 +297,7 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
 
   return <div className="c-shell">
     <header className="c-top">
-      <span className="c-top-icon"><Icon name="menu" size={22} /></span>
+      <Link className="c-top-icon" href="/live" aria-label="Leave the demo chat"><Icon name="back" size={22} /></Link>
       <strong>New chat</strong>
       <span className="c-demo-label" title="The assistant is scripted. Every Gluons card calls the real Gluons API.">Demo assistant</span>
     </header>
@@ -280,14 +310,13 @@ export default function ChatDemo({ organizationId, organizationName, ownerName }
       </div>}
       {blocks.map(block => <div key={block.id} className={`c-msg c-msg--${block.who}`}>{block.node}</div>)}
       {error && <div className="c-error" role="alert">{error}</div>}
-      <div ref={end} />
+      <div ref={end} className="c-end" />
     </div>
     <form className="c-composer" onSubmit={send}>
       {draft.startsWith("@") && draft.length < 9 && <div className="c-mentions" role="listbox" aria-label="Plugins">
         <button type="button" role="option" aria-selected="true" onClick={() => setDraft("@gluons ")}><GMark size={30} />
           <span><strong>Gluons</strong><span>Build and run your business</span></span></button>
       </div>}
-      <span className="c-plus"><Icon name="plus" size={20} /></span>
       <input aria-label="Message" placeholder="Ask anything" value={draft} onChange={event => setDraft(event.target.value)} />
       <button className="c-send" disabled={busy || !draft.trim()} aria-label="Send"><Icon name="send" size={18} /></button>
     </form>
@@ -321,10 +350,10 @@ function ConnectSheet({ providers, business, owner, organizationId, onDone, onCl
       <span className="c-grabber" />
       <div className="c-sheet-title"><GMark size={34} /><h2>Connect once</h2>
         <button className="c-close" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></div>
-      <p className="c-help">Your assistant filled this in. Check it and continue.</p>
+      <p className="c-help">Gluons connects these for you. Check the details and continue.</p>
       <div className="c-form">
-        <label>Business<input defaultValue={business} /></label>
-        <label>Owner<input defaultValue={owner} /></label>
+        <div><span>Business</span><strong>{business}</strong></div>
+        <div><span>Owner</span><strong>{owner}</strong></div>
       </div>
       <ul className="g-rows">{providers.map(provider => {
         const [label, kind, icon] = PROVIDER_LABELS[provider] || [provider, "Service", "link"];

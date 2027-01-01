@@ -14,7 +14,7 @@ type Result = { structuredContent?: Record<string, unknown>; isError?: boolean; 
 type Plan = { discovery_session_id: string; version: number; status: string; question: { id: string; prompt: string } | null };
 
 const CARD = path.resolve("../api/src/gluons/mcp/widgets/card.html");
-const COUNTRY = /Which country are you a tax resident in/;
+const COUNTRY = "Which country do you pay tax in?";
 const MARKET = "Where will most of your customers be?";
 const PARTNER = "Which print-on-demand partner will make and ship your products?";
 
@@ -115,7 +115,7 @@ class Host {
   }
   asks(prompt: string | RegExp) { return expect(this.card.getByRole("heading", { name: prompt })).toBeVisible(); }
   tap(name: string | RegExp) { return this.card.getByRole("button", { name, exact: typeof name === "string" }).click(); }
-  async type(text: string) { await this.card.getByRole("textbox").fill(text); await this.tap("Answer"); }
+  async country(code: string) { await this.card.getByRole("combobox", { name: "Country" }).selectOption(code); await this.tap("Answer"); }
 }
 
 async function start(page: Page, bridge: Bridge, archetype = "print_on_demand_merch") {
@@ -129,7 +129,7 @@ async function start(page: Page, bridge: Bridge, archetype = "print_on_demand_me
 }
 
 async function finishQuestions(host: Host) {
-  await host.asks(COUNTRY); await host.type("us");
+  await host.asks(COUNTRY); await host.country("US");
   await host.asks(MARKET); await host.tap("In my own country");
   await host.asks(PARTNER); await host.tap(/^Printful/);
   await host.asks("Where will you sell?"); await host.tap("My own Shopify store");
@@ -167,17 +167,23 @@ for (const bridge of ["standard", "chatgpt"] as const) {
     const built = await host.tool("materialize_business_blueprint", { discovery_session_id: first.discovery_session_id });
     await host.page.evaluate(() => { (window as unknown as Record<string, unknown>).widgetState = null; });
     await host.draw(built.structuredContent);
-    await host.asks("Your plan is set up");
+    await host.asks("Your store is set up");
+    await expect(host.card.getByText("Store preview. Nothing is published.")).toBeVisible();
+    await expect(host.card.locator(".shop li")).toContainText(["Night Owl", "Slow Tide", "Day One"]);
+    await expect(host.card.locator(".shop svg")).toHaveCount(3);
+    await host.page.locator("iframe").screenshot({ path: testInfo.outputPath("built.png") });
     await expect(host.card.getByText(/paused until you approve/)).toBeVisible();
     await host.tap("Open Gluons");
     await expect.poll(() => host.read<string[]>("opened")).toHaveLength(1);
     expect(new URL((await host.read<string[]>("opened"))[0]).pathname).toBe("/live");
+    await host.tap("See your store");
+    await expect.poll(async () => new URL((await host.read<string[]>("opened")).at(-1)!).pathname).toMatch(/^\/store\/lpl_/);
     expect(problems).toEqual([]);
   });
 
   test(`the ${bridge} card never sends the owner back to a question they answered`, async ({ page }) => {
     const { host, first } = await start(page, bridge);
-    await host.type("us");
+    await host.country("US");
     await host.asks(MARKET); await host.tap("In my own country");
     await host.asks(PARTNER);
 
@@ -185,7 +191,7 @@ for (const bridge of ["standard", "chatgpt"] as const) {
     if (bridge === "chatgpt") await host.keeps({ version: first.version + 2 });
     await host.draw(first);
     if (bridge === "standard") {
-      await expect(host.card.getByText("US", { exact: true })).toBeVisible();
+      await expect(host.card.getByText("United States", { exact: true })).toBeVisible();
       await host.tap("Continue your plan");
     }
     await host.asks(PARTNER);
@@ -221,7 +227,7 @@ test("a tap on a plan that moved on elsewhere shows the latest step", async ({ p
   const { host, first } = await start(page, "standard");
   // The owner types the answer in the chat while the card still shows the question.
   await host.tool("answer_business_discovery", { discovery_session_id: first.discovery_session_id, question_id: "q_tax_country", answer: "GB", expected_version: first.version });
-  await host.type("us");
+  await host.country("US");
   await host.asks(MARKET);
   await expect(host.card.getByRole("status")).toContainText("already moved on");
   const plan = (await host.tool("get_business_discovery_state", { discovery_session_id: first.discovery_session_id })).structuredContent as { answers: { value: unknown }[] };
@@ -230,7 +236,7 @@ test("a tap on a plan that moved on elsewhere shows the latest step", async ({ p
 
 test("a risk warning can be accepted or answered differently in the card", async ({ page }) => {
   const { host } = await start(page, "standard", "clothing_streetwear_brand");
-  await host.type("us");
+  await host.country("US");
   await host.asks(MARKET); await host.tap("In my own country");
   await host.asks(/How many designs/);
   await host.card.getByRole("spinbutton").fill("4"); await host.tap("Answer");
@@ -250,7 +256,7 @@ test("a risk warning can be accepted or answered differently in the card", async
 
 test("questions with several answers send all of them, within the limits", async ({ page }) => {
   const { host } = await start(page, "standard", "digital_products_templates");
-  await host.type("us");
+  await host.country("US");
   await host.asks(MARKET); await host.tap("In my own country");
   await host.asks(/Choose all that apply/);
   await expect(host.card.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
@@ -262,10 +268,12 @@ test("questions with several answers send all of them, within the limits", async
 
 test("refusals and slow answers stay readable, and one tap sends one answer", async ({ page }) => {
   const { host } = await start(page, "chatgpt");
-  await host.type("1");
+  // The list only offers real countries, so the refusal comes from changing the answer on its way to the API.
+  host.before = async (name, args) => name === "answer_business_discovery" ? host.tool(name, { ...args, answer: "1" }) : undefined;
+  await host.country("US");
   await expect(host.card.getByRole("alert")).toHaveText("Enter a two-letter country code, such as US, GB, DE or IN.");
   host.before = async name => name === "answer_business_discovery" ? { isError: true, content: [{ type: "text", text: "upstream <html>502" }] } : undefined;
-  await host.type("us");
+  await host.country("US");
   await expect(host.card.getByRole("alert")).toHaveText("Gluons couldn't do that step. Try again.");
   host.before = async () => { await new Promise(done => setTimeout(done, 700)); };
   await host.tap("Answer");
@@ -283,10 +291,24 @@ test("refusals and slow answers stay readable, and one tap sends one answer", as
 
 test("the card grows and shrinks with its content", async ({ page }) => {
   const { host } = await start(page, "standard");
-  await host.type("us"); await host.asks(MARKET); await host.tap("In my own country");
+  await host.country("US"); await host.asks(MARKET); await host.tap("In my own country");
   await host.asks(PARTNER); await host.tap(/^Printful/); await host.asks("Where will you sell?");
   await expect.poll(async () => { const heights = await host.read<number[]>("heights"); return Math.max(...heights) > heights.at(-1)!; }).toBe(true);
   const size = await host.card.locator(".card").evaluate(node => ({ overflow: node.scrollWidth - node.clientWidth, card: node.getBoundingClientRect().height, page: innerHeight }));
   expect(size.overflow).toBeLessThanOrEqual(0);
   expect(Math.abs(size.card - size.page)).toBeLessThanOrEqual(2);
+});
+
+test("the country saved with the business is one tap, and any other is chosen by name", async ({ page }) => {
+  await signInAsNewOwner(page, "Fictional Passport Studio");
+  const host = new Host(page, await page.context().newPage(), "standard");
+  await host.open();
+  const first = (await host.tool("start_business_discovery", { archetype_id: "print_on_demand_merch" })).structuredContent as unknown as Plan;
+  await host.draw({ ...first, question: { ...first.question, suggested_value: "US" } });
+  await host.asks(COUNTRY);
+  await expect(host.card.getByRole("combobox")).toHaveCount(0);
+  await host.tap("Another country");
+  await host.country("DE");
+  await host.asks(MARKET);
+  expect(host.calls.find(call => call.name === "answer_business_discovery")!.args.answer).toBe("DE");
 });

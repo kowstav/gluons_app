@@ -1,4 +1,5 @@
 const paths: Record<string, string> = {
+  back: "m15 5-7 7 7 7", dots: "M5 12h.01M12 12h.01M19 12h.01",
   user: "M20 21a8 8 0 0 0-16 0M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z", feed: "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8 9h8M8 13h8M8 17h5",
   tag: "M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9ZM8 8h.01", truck: "M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
   printer: "M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z", store: "M4 10v10h16V10M3 4h18l-1 6H4L3 4ZM9 20v-5h6v5",

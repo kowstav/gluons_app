@@ -1,0 +1,19 @@
+#include "Base.xcconfig"
+
+// No server is assumed. A release without its own https addresses stops before it compiles.
+GLUONS_API_URL =
+GLUONS_WEB_URL =
+GLUONS_WEB_HOST =
+GLUONS_APS_ENVIRONMENT = production
+
+INFOPLIST_FILE = Config/Info.plist
+SWIFT_COMPILATION_MODE = wholemodule
+SWIFT_OPTIMIZATION_LEVEL = -O
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+VALIDATE_PRODUCT = YES
+ENABLE_NS_ASSERTIONS = NO
+// Apple silicon and Intel.
+ONLY_ACTIVE_ARCH = NO
+
+#include? "Local.xcconfig"
+#include? "Local-Release.xcconfig"

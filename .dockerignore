@@ -19,6 +19,7 @@ infra/terraform
 scripts
 apps/api/tests
 apps/web/tests
+apps/apple
 **/node_modules
 **/.next
 **/__pycache__

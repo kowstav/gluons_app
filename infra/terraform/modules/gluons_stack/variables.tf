@@ -29,6 +29,16 @@ variable "web_image" {
   default = ""
 }
 
+variable "apple_app_ids" {
+  type        = string
+  default     = ""
+  description = "TEAMID.bundle-id of each Apple app that may open this site's links and use its passkeys, separated by commas."
+  validation {
+    condition     = can(regex("^(|[A-Z0-9]{10}\\.[A-Za-z0-9.-]+(,[A-Z0-9]{10}\\.[A-Za-z0-9.-]+)*)$", var.apple_app_ids))
+    error_message = "Use the ten-character team ID, a dot and the bundle ID, such as ABCDE12345.com.example.gluons."
+  }
+}
+
 variable "api_url" {
   type        = string
   default     = ""

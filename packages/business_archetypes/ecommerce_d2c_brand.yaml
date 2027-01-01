@@ -111,5 +111,5 @@ thirty_day_roadmap:
     - {id: test_checkout, title: "Run a permitted test checkout in sandbox mode"}
   day_21_30:
     - {id: soft_launch, title: "Soft launch to a small audience"}
-    - {id: cart_recovery_shadow, title: "Review cart recovery drafts in shadow mode", skill: abandoned_cart_retention}
+    - {id: cart_recovery_shadow, title: "Review cart recovery drafts in a practice run", skill: abandoned_cart_retention}
     - {id: first_returns_review, title: "Review the first returns with exchange-first rules", skill: ecommerce_returns}

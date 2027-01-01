@@ -107,5 +107,5 @@ thirty_day_roadmap:
     - {id: ad_test_plan, title: "Plan a capped ad test", skill: paid_ad_campaign_operations}
   day_21_30:
     - {id: launch, title: "Launch and monitor margin per order"}
-    - {id: cart_recovery_shadow, title: "Review cart recovery drafts in shadow mode", skill: abandoned_cart_retention}
+    - {id: cart_recovery_shadow, title: "Review cart recovery drafts in a practice run", skill: abandoned_cart_retention}
     - {id: shipping_review, title: "Review shipping exceptions", skill: outbound_shipping_management}

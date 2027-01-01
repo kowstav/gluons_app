@@ -1,0 +1,21 @@
+Gluons runs business automations under rules you sign. This app is where you watch them, decide what they ask you, and stop them.
+
+DECIDE WITH THE FACTS IN FRONT OF YOU
+Each request shows what would be written, where, for how much, and the customer's own words beside it. Approve or deny it on your iPhone, iPad or Mac. Only the exact record you approved can be sent.
+
+KNOW WHAT REALLY HAPPENED
+An action counts as done only after Gluons reads it back from the service it wrote to. If an answer got lost, the app says so and lets you check, instead of guessing.
+
+STOP AT ANY TIME
+Pause one automation, or stop every new outside action for the business with the emergency stop. It stays on until someone allowed to release it does.
+
+HEAR ABOUT WHAT NEEDS YOU
+Turn on alerts to learn when something waits for you. An alert never shows a customer's message. If you signed out on that device, it doesn't name your business either.
+
+PRIVATE BY DESIGN
+Sign in with a code, a password or a passkey, with a second step if you use one. Lock the app with Face ID, Touch ID or your passcode. Download your data or close your account from inside the app.
+
+HONEST LABELS
+Practice runs, test accounts and live accounts are always named, so you never mistake a rehearsal for real work.
+
+You need a Gluons account. Setting up automations, connecting services and signing permissions happen in Gluons Web or in your chat assistant.

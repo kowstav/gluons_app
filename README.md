@@ -7,6 +7,10 @@ questions, works out with you which decisions are yours and which it can take on
 once and sets the business up. After that you watch it from three simple pages, and you change anything
 advanced by asking in chat.
 
+[![Watch the 44-second film](demo_video/poster.jpg)](demo_video/gluons-demo.mp4)
+
+**[Watch the film](demo_video/gluons-demo.mp4)** · [Show it to an investor](docs/DEMO.md) · [Add it to ChatGPT, Claude or Gemini](docs/ASSISTANT_SETUP.md)
+
 ## The problem
 
 Starting and running a small online business means stitching together a storefront, a print partner,
@@ -47,7 +51,7 @@ Three rules make it safe to let an assistant run a business:
 1. **The assistant never holds authority.** It relays Gluons' questions and cards. Permissions, money and
    success are decided by server-side policy, never by a model.
 2. **Connecting an account grants nothing.** Acting needs a signed owner policy with a spending limit, and
-   every automation starts in shadow mode, where it shows what it would do with zero external writes.
+   every automation starts as a trial, where it shows what it would do and sends nothing.
 3. **Only a matching readback counts as done.** A provider's "success" response isn't proof. Gluons reads
    the result back independently before it marks an action verified.
 
@@ -62,6 +66,12 @@ npm ci --prefix apps/web
 Open http://localhost:3000/login in a phone-sized window, tap **Open the Northline Tees demo**, and send
 `@gluons build me an online tshirt store`. Then try `@gluons build me an ecom brand`.
 
+To use it inside a real assistant, give the demo a temporary public address and add that address as a plugin:
+
+```bash
+.venv/bin/python scripts/public_demo.py --cloudflared /path/to/cloudflared
+```
+
 The demo is a fictional t-shirt brand built through the real code paths: real discovery questions, the real
 owner-fit split, offline provider simulators and shadow trials. The chat around the Gluons cards is a
 scripted stand-in for a host assistant, and the page says so. Nothing real is contacted. Every connection is
@@ -72,11 +82,12 @@ labelled as a simulator. On Windows, use `.venv/Scripts/python.exe`.
 | Area | Status |
 |---|---|
 | Control plane, auth, tenant isolation, audit, budgets, approvals | Built and tested against real PostgreSQL as the restricted role |
-| MCP server for assistants | Built; tool contracts tested; staging connected to ChatGPT in a supervised window |
+| Plugin for assistants (MCP) | Built; 82 tools with tested contracts; connected to ChatGPT on the web once, by the owner, on November 27, 2026. Claude and Gemini not yet tried by a person |
 | Business discovery, goal matching, owner-fit split, blueprints | Built and tested |
 | Provider connectors (about 20) | Built with offline simulators; each needs its own sandbox proof before live use |
 | ERPNext order flow | Verified against a disposable upstream ERPNext sandbox with independent readback |
 | Gmail intake | OAuth flow built; live mailbox consent still to be completed |
+| iPhone, iPad and Mac app | Built, and tested on a Mac and on simulated iPhones and iPads in GitHub; not yet signed or run on a physical iPhone |
 | Hosting | Terraform for Google Cloud; staging runs scanned images in short approved windows |
 
 Provider-double and simulator tests are labelled as such. See the [verification ledger](docs/execution/06_VERIFICATION_AND_RELEASE.md),
@@ -88,6 +99,8 @@ Provider-double and simulator tests are labelled as such. See the [verification 
 |---|---|
 | `apps/api/` | FastAPI modular monolith, durable worker and MCP server |
 | `apps/web/` | Next.js app: Live, Feed, You, the chat demo at `/try`, and advanced pages |
+| `apps/apple/` | Native iPhone, iPad and Mac app. [How to run, test and release it](docs/runbooks/apple_apps.md) |
+| `demo_video/` | The film and its source, drawn from the product's own screens |
 | `apps/sandbox_erp/` | Labelled ERP simulator with a Frappe-compatible REST subset |
 | `packages/business_archetypes/`, `packages/question_chains/` | Expert knowledge for each business type |
 | `packages/skills/` | Executable skill contracts and evaluations |
@@ -103,6 +116,7 @@ cd apps/api && PYTHONPATH=tests ../../.venv/bin/python -m pytest
 .venv/bin/python scripts/check_traceability.py
 npm run build --prefix apps/web
 cd apps/web && npx playwright test
+apps/apple/scripts/test.sh   # on a Mac with Xcode
 ```
 
 Browser tests start an isolated API and PostgreSQL. The `iphone` project walks the full investor tour and

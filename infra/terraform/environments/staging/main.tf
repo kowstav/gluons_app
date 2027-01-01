@@ -23,6 +23,10 @@ variable "api_image" {
   type    = string
   default = ""
 }
+variable "apple_app_ids" {
+  type    = string
+  default = ""
+}
 variable "web_image" {
   type    = string
   default = ""
@@ -123,6 +127,7 @@ module "gluons" {
   deploy_services   = var.deploy_services
   api_image         = var.api_image
   web_image         = var.web_image
+  apple_app_ids     = var.apple_app_ids
   api_host          = var.api_host
   web_host          = var.web_host
   plain_env         = var.plain_env

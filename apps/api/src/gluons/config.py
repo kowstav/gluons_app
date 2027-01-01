@@ -65,6 +65,15 @@ class Settings(BaseSettings):
     mail_from: str = "Gluons <no-reply@gluons.example>"
     mail_allowed_recipients: str = ""
 
+    # Alerts to the iPhone, iPad and Mac app. `file` writes them to push_dir for local work.
+    push_transport: Literal["off", "file", "apns"] = "off"
+    push_dir: str = ".gluons-data/push"
+    apple_team_id: str | None = None
+    apple_bundle_id: str | None = None
+    apns_key_id: str | None = None
+    # The text of the .p8 key from the Apple developer account. Only the worker holds it, so only the worker checks it.
+    apns_private_key: str | None = None
+
     queue_backend: Literal["postgres", "cloud_tasks"] = "postgres"
     worker_lease_seconds: int = 120
     worker_poll_seconds: float = 1.0
@@ -160,6 +169,12 @@ def validate_for_environment(s: Settings) -> None:
     if s.mail_transport != "smtp" and s.env != "demo":
         # File mail stays inside the container, so sign-in codes and alerts would never arrive.
         problems.append("GLUONS_MAIL_TRANSPORT must be smtp; file mail is never delivered")
+    if s.push_transport == "file":
+        problems.append("GLUONS_PUSH_TRANSPORT must be off or apns; file alerts never reach a device")
+    if s.push_transport == "apns":
+        problems += [f"{name} is required when GLUONS_PUSH_TRANSPORT=apns" for name, value in (
+            ("GLUONS_APPLE_TEAM_ID", s.apple_team_id), ("GLUONS_APPLE_BUNDLE_ID", s.apple_bundle_id),
+            ("GLUONS_APNS_KEY_ID", s.apns_key_id)) if not value]
     for name, url in (("GLUONS_PUBLIC_API_URL", s.public_api_url), ("GLUONS_PUBLIC_WEB_URL", s.public_web_url)):
         if not url.startswith("https://"):
             problems.append(f"{name} must be https")

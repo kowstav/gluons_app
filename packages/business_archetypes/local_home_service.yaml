@@ -95,6 +95,6 @@ thirty_day_roadmap:
     - {id: reminders, title: "Draft booking reminders and review prompts"}
     - {id: inspection_template, title: "Prepare job inspection reports", skill: field_inspection_reports}
   day_21_30:
-    - {id: dispatch_shadow, title: "Review routed dispatch plans in shadow mode", skill: home_service_dispatch}
+    - {id: dispatch_shadow, title: "Review routed dispatch plans in a practice run", skill: home_service_dispatch}
     - {id: upsell_review, title: "Review follow-up opportunities", skill: field_service_opportunity_detection}
     - {id: review_prompts, title: "Ask completed customers for reviews"}

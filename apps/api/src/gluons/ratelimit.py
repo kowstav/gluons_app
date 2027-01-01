@@ -36,6 +36,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "oauth_token": (120, 60),
     "shopify_install": (30, 60),
     "data_deletion": (30, 60),
+    "app_device": (30, 60),
 }
 
 

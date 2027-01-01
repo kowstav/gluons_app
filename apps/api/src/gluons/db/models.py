@@ -119,6 +119,25 @@ class IdentitySession(Base):
     revoked_at: Mapped[datetime | None] = _ts()
 
 
+class AppDevice(Base):
+    """An iPhone, iPad or Mac where someone is signed in to the Gluons app and wants alerts.
+
+    It belongs to one sign-in, so ending that sign-in also ends its alerts. The push token only
+    names a device: sending to it needs Gluons' own Apple key.
+    """
+
+    __tablename__ = "app_devices"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("identity_sessions.id", ondelete="CASCADE"), unique=True, nullable=False)
+    push_token: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    platform: Mapped[str] = mapped_column(String(10), nullable=False)
+    environment: Mapped[str] = mapped_column(String(12), nullable=False)
+    app_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    registered_at: Mapped[datetime] = _created()
+
+
 class OwnerPasskey(Base):
     """Account-level WebAuthn credential for sign-in and owner policy approval."""
 
@@ -1023,6 +1042,9 @@ class Notification(Base):
     acknowledged_at: Mapped[datetime | None] = _ts()
     acknowledged_by: Mapped[str | None] = mapped_column(String(40))
     emailed_user_ids: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False, server_default="{}")
+    pushed_device_ids: Mapped[list[str]] = mapped_column(ARRAY(String(40)), nullable=False, server_default="{}")
+    facts: Mapped[dict] = _json()  # Amounts and offered choices behind the words. See events.Facts.
+    chosen: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = _created()
 
 

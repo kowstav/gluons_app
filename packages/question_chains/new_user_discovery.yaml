@@ -31,8 +31,8 @@ questions:
 
   - id: q_tax_country
     field: country
-    prompt: Which country are you a tax resident in? Answer with its two-letter code, such as US, GB, DE or IN.
-    help: Gluons suggests the country saved in your Business Passport when there is one. Tax residency decides payment providers and export paperwork.
+    prompt: Which country do you pay tax in?
+    help: It decides which payment providers you can use and what export paperwork you need.
     input_type: text
     format: country_code
     max_length: 2

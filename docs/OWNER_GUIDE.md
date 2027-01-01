@@ -33,6 +33,10 @@ locks you out.
 - **Not confirmed** means the answer got lost. Open **Problems to settle** and press **Check now**. Don't enter the order
   again before that, or your customer may get it twice.
 
+**On your iPhone, iPad or Mac:** once your deployment offers the Gluons app, you can do all of this there, and get an alert
+when something waits. Turn alerts on under **You**, then **Alerts**. Set up new work, connect services and sign permissions
+in the browser. The app opens the right page for you.
+
 ## Stop
 
 | To stop | Do this |

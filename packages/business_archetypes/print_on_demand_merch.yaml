@@ -100,5 +100,5 @@ thirty_day_roadmap:
     - {id: social_plan, title: "Plan design posts for review", skill: social_media_operations}
   day_21_30:
     - {id: review_costs, title: "Re-check blank costs against margin"}
-    - {id: returns_shadow, title: "Review returns handling in shadow mode", skill: ecommerce_returns}
+    - {id: returns_shadow, title: "Review returns handling in a practice run", skill: ecommerce_returns}
     - {id: shipping_exceptions, title: "Review shipping exceptions", skill: outbound_shipping_management}

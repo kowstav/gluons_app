@@ -1,0 +1,24 @@
+{
+  "name": "gluons-demo-video",
+  "private": true,
+  "description": "The Gluons demo film, drawn from the product's own screens",
+  "scripts": {
+    "preview": "remotion studio src/index.tsx",
+    "check": "tsc --noEmit",
+    "film": "zsh tools/film.sh",
+    "sound": "zsh tools/sound.sh",
+    "capture": "node tools/capture.mjs http://localhost:3000 out/screens",
+    "pages": "node tools/css.cjs && node tools/pages.mjs",
+    "measure": "node tools/measure.mjs && node tools/places.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.553",
+    "@remotion/cli": "4.0.553",
+    "@remotion/renderer": "4.0.553",
+    "remotion": "4.0.553",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "@types/react": "19.3.4"
+  }
+}

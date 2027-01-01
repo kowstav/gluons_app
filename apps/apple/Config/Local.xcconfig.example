@@ -1,0 +1,19 @@
+// Copy to Local.xcconfig (used by every build), Local-Debug.xcconfig or Local-Release.xcconfig. Git ignores all three.
+// None of these values is secret. The APNs key and App Store Connect key are, and they never belong here.
+
+// developer.apple.com > Membership details
+GLUONS_TEAM_ID = ABCDE12345
+GLUONS_SIGNING = Team
+// The identifier you registered for the app. It can't change after the first release.
+GLUONS_BUNDLE_ID = com.example.gluons
+
+// Your hosted Gluons. Write // as /$()/ because // starts a comment here. When the web app forwards the API at its own
+// address (NEXT_PUBLIC_SAME_ORIGIN_API=true), the API address is https:/$()/app.example.com/api
+GLUONS_API_URL = https:/$()/api.example.com
+GLUONS_WEB_URL = https:/$()/app.example.com
+// The host of GLUONS_WEB_URL. Links and passkeys belong to it.
+GLUONS_WEB_HOST = app.example.com
+
+// Your published privacy policy (Apple requires one, inside the app too) and help page.
+GLUONS_PRIVACY_URL = https:/$()/example.com/privacy
+GLUONS_HELP_URL = https:/$()/example.com/help

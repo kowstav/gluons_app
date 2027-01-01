@@ -85,7 +85,7 @@ def _submit_trial_case(automation_id: str, skill_id: str, payload: dict[str, Any
         payload=payload, actor=p, trial_skill_id=skill_id))
 
 
-CARD_URI = "ui://gluons/card-v1.html"
+CARD_URI = "ui://gluons/card-v2.html"  # Apps cache a card by its address, so a new design needs a new one.
 CARD_MIME = "text/html;profile=mcp-app"  # MCP Apps (ChatGPT, Claude); window.openai is feature-detected in the card.
 
 
@@ -229,6 +229,7 @@ def create_server() -> MCPServer:
                                   expected_version: Version,
                                   acknowledge: Annotated[list[str], Field(max_length=6)] | None = None) -> dict[str, Any]:
         """Record the owner's answer to the current question only; any other question is refused with the one to ask.
+        Send a country as its two-letter code, such as US or IN, but ask the owner for its name.
 
         If the result asks for acknowledgement, show each callout to the owner and resubmit with acknowledge
         only when the owner accepts the risk.
@@ -532,6 +533,11 @@ def create_server() -> MCPServer:
     def acknowledge_alert(notification_id: Id) -> dict[str, Any]:
         """After the user explicitly acknowledges a notification, stop escalation for its ID. The incident and business records retain their own status."""
         return _call(lambda p: tasks.acknowledge_notification(p, notification_id))
+
+    @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
+    def choose_alert_option(notification_id: Id, choice: Annotated[str, Field(min_length=1, max_length=40)]) -> dict[str, Any]:
+        """Record the option the user explicitly picked for a feed post that lists choices. It can change their draft plan, never a live listing."""
+        return _call(lambda p: tasks.choose_notification_option(p, notification_id, choice))
 
     @server.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True})
     def approve_action(approval_id: Id, decision: Literal["approve", "deny"], expected_version: Version,

@@ -1,5 +1,28 @@
 # Architecture decisions
 
+## ADR-080 A store preview, posts that carry a decision, and one public address for the demo
+
+**Store preview.** `GET /v1/business-launch/plans/{id}/storefront` shows what a printed-shirt business would sell: three sample designs, a price for each and what the price is made of. Costs are labelled estimates, prices follow one margin rule in `archetypes/storefront.py`, and the preview publishes nothing. The price is saved on the launch plan, so the chat, the web and the native app show the same one.
+
+**Posts with a decision.** A notification may carry facts: product pictures by name, whether it is sample data, and a short list of choices. The server writes the choices and their effect. `POST /v1/notifications/{id}/choose` accepts only an id from that list, once, and a second different answer is refused. The only effect today is a price in the preview. A choice never sends, buys or publishes anything, so it doesn't pass through the gateway. Anything that would must stay an approval (ADR-031).
+
+**Three pages.** Gluons Web and the native app show Live, Feed and You. Approvals, problems and automations still have their own pages and links, one step further in. The figures on Live come from recorded orders. A business with none sees no sales card.
+
+**One public address.** An assistant can only use an HTTPS address, so `scripts/public_demo.py` puts the labelled demo behind one: the website, the API paths it calls, `/mcp` and its sign-in. It runs `GLUONS_ENV=demo` with new keys and an empty database each time, takes nothing from the shell that starts it, gives each visitor their own business, listens only on this computer and deletes the data when it stops. API docs, webhooks and readiness are not passed on. `demo_gateway.py` is not used by any hosted environment. A lasting address still needs `infra/demo/deploy.sh`.
+
+## ADR-079 One native app for iPhone, iPad and Mac, on the same API
+
+Owners asked to approve and stop work from an iPhone and a Mac. `apps/apple` is one SwiftUI app for all three, with no third-party code.
+
+- **Native, not the web page in a wrapper.** Apple rejects apps that only repackage a website, and a wrapper can't offer passkeys, alerts and Face ID on its own terms.
+- **It decides nothing by itself.** It reads and writes the same routes as Gluons Web, under the same permissions, and a decision names its business as ADR-075 requires. The server never trusts a claim from the app.
+- **The web keeps the serious setup.** Signing a permission, setting a budget and connecting an account open in the browser, so there is one place where authority is given.
+- **One server per build.** The address is fixed when the app is built, must be https, and a release can't be pointed elsewhere. A test server can be chosen only in a debug build.
+- **The sign-in is the browser's.** The session and its CSRF value live in the device's keychain, not in a cookie store or a backup. They end the same way, and the app adds no longer-lived token.
+- **An alert carries a title and a page, never a body.** The body can quote a customer. When the sign-in has ended by itself, the alert names no business. Signing out, or ending that sign-in from elsewhere, stops its alerts at once. Email stays the way an alert is promised.
+- **A push is an external send that isn't a business action.** Like account email, it goes from the worker directly to one fixed host, not through `gateway.execute`. It is off until configured, and the file transport is refused when hosted.
+- **Offline, it shows what it last read and says so.** It never queues a decision, because an approval sent later could be for something the owner no longer wants.
+
 ## ADR-078 Wrong passwords and wrong codes are counted apart
 
 One count for both let a stranger who only knew an email address keep a signed-in owner from using their authenticator, and let someone guessing codes block the password. Each now has its own count and its own fifteen-minute pause. A correct password never clears the count of wrong codes, and neither does a password reset, so knowing the password or reading the mailbox gives no more guesses at the second step. Passkeys and email codes work during either pause.

@@ -21,4 +21,5 @@ deploy_services = false
 #   GLUONS_MAIL_ALLOWED_RECIPIENTS = "owner@your-domain.example"
 #   GLUONS_PASSKEY_ORIGIN   = "https://app.staging.your-domain.example"
 # }
+# apple_app_ids     = "ABCDE12345.com.example.gluons"  # The iPhone, iPad and Mac app. See docs/runbooks/apple_apps.md.
 # populated_secrets = ["smtp-url", "google-client-secret"]

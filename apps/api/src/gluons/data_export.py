@@ -57,7 +57,7 @@ DATASETS: dict[str, tuple[type, str | None, tuple[str, ...]]] = {
     "orders": (m.Order, "created_at", ("id", "run_id", "channel", "customer_id", "status", "total_minor", "currency", "receipt_id", "is_test", "created_at", "updated_at")),
     "conversations": (m.ChannelThread, "created_at", ("id", "channel", "connection_id", "counterparty", "customer_id", "status", "service_window_expires_at", "last_message_at", "created_at")),
     "messages": (m.ChannelMessage, "created_at", ("id", "thread_id", "channel", "direction", "sender", "recipient", "status", "classification", "created_at")),
-    "notifications": (m.Notification, "created_at", ("id", "kind", "severity", "resource_type", "resource_id", "recipient_role", "deliver_after", "escalate_after", "escalated_at", "acknowledged_at", "acknowledged_by", "read_at", "delivered_at", "created_at")),
+    "notifications": (m.Notification, "created_at", ("id", "kind", "severity", "resource_type", "resource_id", "recipient_role", "deliver_after", "escalate_after", "escalated_at", "acknowledged_at", "acknowledged_by", "chosen", "facts", "read_at", "delivered_at", "created_at")),
     "incidents": (m.Incident, "created_at", ("id", "kind", "severity", "run_id", "automation_id", "summary", "status", "resolved_by", "resolved_at", "created_at")),
     "phone_routes": (m.PhoneRoute, "created_at", ("id", "number", "route_mode", "state", "forwarded_from_number", "transfer_number", "business_hours", "disclosure_text", "ownership_verified", "test_call_verified", "routing_instructions", "automation_id", "created_by", "created_at", "version")),
     "assisted_setup": (m.AssistSession, "created_at", ("id", "rep_user_id", "owner_consent_by", "owner_consent_at", "status", "expires_at", "created_at", "ended_at")),

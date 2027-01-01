@@ -12,4 +12,5 @@ deploy_services = false
 #   GLUONS_GOOGLE_CLIENT_ID = "..."
 #   GLUONS_MAIL_FROM        = "Gluons <no-reply@your-domain.example>"
 # }
+# apple_app_ids     = "ABCDE12345.com.example.gluons"  # The iPhone, iPad and Mac app. See docs/runbooks/apple_apps.md.
 # populated_secrets = ["smtp-url", "google-client-secret"]

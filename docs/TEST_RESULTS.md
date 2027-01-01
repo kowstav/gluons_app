@@ -2,6 +2,68 @@
 
 Results are recorded from actual runs, newest first. Provider-double tests are labelled as such and prove Gluons' handling only, not the provider integration.
 
+## Add to chat, the public demo's visitors, and the film (2026-12-31)
+
+Claude, `claude/apple-apps`, on the same Intel Mac. **Demo data and offline simulators throughout. No assistant app, tunnel, provider, simulator or physical device was used on this computer.** GitHub's iPhone and iPad runs are listed by commit.
+
+| Check | Result |
+|---|---|
+| GitHub's iPhone, iPad and Mac runs of `5d5c666` | **Failed, past sign-in this time.** One finding was the app's: the unread dot in a post was its own target, far too small for VoiceOver. It is now read with the post's title. The others were the checks: a page counted as open in a tab already left, a read not waited for, a sidebar icon tapped in place of its row, and the system's own title bar and tab bar reported as the app's text |
+| GitHub's iPhone, iPad and Mac runs of `0fc6eb8`, now listing every finding of Apple's accessibility check at once | **Failed, and most of it was the app's.** Mac: closed sections VoiceOver couldn't open, an email and a note field with no name, facts and the sales chart with no role. iPhone: green words on a tinted card at 4.30 to 1, the system's grey headings and notes, a request's summary cut at three lines, lines of a record as targets too small to hit, and a table heading hidden from VoiceOver. iPad, as well: faint counts and a green-on-grey chosen row in the sidebar, and page names cut there at the largest text. All changed. The next row has the result |
+| GitHub's runs of `51ed8a3` | **Mac: Apple's check passed.** iPhone: the price was settled from its post. Still failed on three counts. On the Mac, the outside test found the price already settled by the in-app test on the same server, so each now gets its own server. The amount on a request had a spoken name that didn't match the words on screen. The rest was the check: it enlarges the text, and reports what then slides off the screen. The recordings show those words whole, so the check now leaves out what sits below the top two fifths, and the tour takes three pictures at the largest text size for a person to look at |
+| The same recordings, looked at frame by frame | **Two more faults no test reported, both at large text.** The initials on You turned into "…", and a badge in the Feed covered the title below it. The wrapping layout added its widths in two orders, and about 1 in 400 rows broke differently the second time. Fixed. A test of 20,000 random rows fails on the old code and passes on the new |
+| GitHub's runs of `be00088` | **iPhone and Mac: everything passed**, Apple's accessibility check included. The iPhone's pictures at the largest text size were looked at: words wrap whole. iPad: the outside tests and Apple's check passed, but the tour **failed** because the test business couldn't be set up. The setup left a retry in the queue, and on a slow computer it came due after the simulated outage and settled the order. The same failure was produced here by adding pauses, in two of five places. All five pass with the retry cleared. The fault was in the test setup, not in Gluons |
+| GitHub's runs of `0fd3127` | **All three failed in the tour, and one was the app's.** Mac: a sign-in right after signing out was dropped. A check that had begun before could come back late and clear the new sign-in, without a word to the person. Fixed: a reply now counts only for the sign-in it was sent with. Looking further found a second way: a check while someone was reading their email, from Siri for example, made the emailed code stop working. Fixed too. Four new tests fail on the old code and pass on the new, one of them over 300 quick sign-ins. iPhone and iPad: the computers were too slow for the tests' limits. Setting up the business took 80 seconds, and a colour check that takes 0.02 took 15. The run before had passed with 9 seconds to spare. Tests now wait up to a minute for something to appear. The outside tests and Apple's accessibility check passed on all three |
+| GitHub's runs of `b2f6979` | **Mac and iPad: everything passed**, Apple's accessibility check included, and the iPad's pictures at the largest text size were looked at. iPhone: the outside tests passed, and the tour **crashed in the test's own code**. The new waiting helper asked what is on screen away from the main thread. The local phone-size tour had skipped the quick jumps where it happened. With them on it stopped in the same place, and it passes with the fix |
+| The public demo on a temporary Cloudflare address, this Mac | **The whole plugin conversation passed through the public address**, from registering and signing in to a saved launch plan, and so did the official MCP client. No real assistant has been tried with this version. It showed three faults, all fixed. Two people who opened a just-started server together could find half the connectors missing, and one got an error instead of the demo; this was in `connectors.load_all`, so it wasn't limited to the demo. An assistant waiting for news got no answer through Cloudflare. And the address was announced before it existed, which a network then remembers for a minute. The new tests for the first two fail on the old code. Six first visitors at once then each got their own business. All 2,697 backend tests passed |
+| The price settled from a post, in the runs of `0fc6eb8` | **Failed.** One name on the whole post replaced the name of each button in it. The test skipped the button it couldn't find and failed later. The name is gone and the test no longer skips |
+| The pictures from GitHub's iPhone and iPad, looked at one by one | **Two faults no test reported.** With two businesses, You had a large empty gap under "Business". Three pictures showed a spinner in place of the page, so the tour hadn't proved those screens. The gap's control is replaced, and the tour now fails on a page still loading |
+| New local checks for the same faults in the Mac app: names, roles, presses, and one name on several buttons. Also the contrast of every text colour on every ground, in light and dark | Failed on the old code for each fault, and passed on the new |
+| Backend suite, real embedded PostgreSQL as the restricted role, in parts, then the device and data-rights files | **2666 passed**, 0 failed |
+| The public demo's gateway with two visitors at once | **Failed before it was ever public.** The shared HTTP client kept cookies, so one visitor's session could go out with another's request. Each request now goes out on its own, and a test holds two visitors apart |
+| `test_public_demo.py` (32), `test_assistant_oauth.py`, `test_account_connections.py` and `test_mcp_tools_contract.py` | 110 passed |
+| A whole plugin conversation with the official protocol client, through the gateway behind a local stand-in HTTPS address: registration, sign-in, consent, token, 82 tools, eight questions, the decision split and the saved plan | Passed. No assistant app and no tunnel took part |
+| `apps/apple/scripts/test.sh`: 54 shared tests and 14 inside the Mac app | Passed |
+| The tour in a Mac Catalyst copy at 393×852, 31 pictures | Passed. Not an iPhone, and it doesn't draw larger text |
+| iPhone app, its tests and its outside-in tests, compiled with the iPhone SDK | Compiled |
+| Playwright, whole suite, installed Chrome 159 with `IsolateSandboxedIframes` off | 113 passed, 0 failed, in 14 minutes |
+| The film, every frame compared with the one before | 2,618 frames. Chrome left grey blocks in 13 of them at 4K, and those were drawn again. The last check finds only the film's own 8 cuts and fast moves. Sound measured at −14.1 LUFS with a −0.7 dBFS peak. It was measured, not listened to |
+| `tsc`, `ruff check apps/api`, `scripts/check_traceability.py` | Passed. 86 requirements, 0 problems |
+
+## Three pages, the store preview and the public demo launcher (2026-12-31)
+
+Claude, `claude/apple-apps` (ADR-080), on one Intel Mac with the substitutes listed in the next section. **Demo data and offline simulators throughout. No assistant app, provider, tunnel, simulator or physical device was used.**
+
+| Check | Result |
+|---|---|
+| GitHub's first iPhone and iPad run of the app (`d2fb028`) | **Failed, and found a crash on sign-in.** iOS draws colours off the main thread, and the app's own colours insisted on the main one. Fixed. A test on the Mac asks for them off the main thread. It crashes with the old code and passes with the new |
+| Backend suite, real embedded PostgreSQL as the restricted role, in parts | **2655 passed.** Two failed in the first run: a card rule that also forbade the card's own gradients, and a guide that quoted a field like a tool name. Both fixed and passed when run again |
+| `test_public_demo.py` (30, inside that total): which paths are public, whose address the limits count, new keys each time, nothing taken from the owner's shell | Passed over real sockets |
+| `apps/apple/scripts/test.sh`: 50 shared tests and 11 inside the Mac app, now with the demo store and a price settled from a post | Passed |
+| The same tour in a Mac Catalyst copy at 393×852, 28 pictures reviewed | Passed. Not an iPhone: Catalyst has no bottom tab bar |
+| iPhone app, its tests and its outside-in tests, compiled with the iPhone SDK | Compiled |
+| Playwright, whole suite, installed Chrome 159 with one Chrome feature off (`IsolateSandboxedIframes`, which crashes it) | 109 tests. 106 passed. Two still looked for the old "All updates" label, and one lost its trace file to another run. All three passed when run again |
+| `tsc`, `ruff check apps/api`, `scripts/check_traceability.py` | Passed. 86 requirements, 0 problems |
+
+## iPhone, iPad and Mac app (2026-12-31)
+
+Claude, `claude/apple-apps`: a native app on the real API, alerts on devices, and Apple's association file (ADR-079). Run on one Intel Mac with older versions of `onnxruntime`, `cbor2`, `cryptography` and `argon2-cffi-bindings` than `requirements.lock`, because the locked ones have no Intel Mac builds, and a local shim for `cbor2`. **No simulator, no physical device, no signed build and no Apple service was used.** Apple's push service is a labelled provider double.
+
+| Check | Result |
+|---|---|
+| Backend suite, real embedded PostgreSQL as the restricted role, in four parts, then the device and data-rights files | **2608 passed**, 0 failed |
+| `apps/apple/scripts/test.sh`, shared code: 46 tests, 13 of them against the live local API | Passed |
+| `apps/apple/scripts/test.sh`, inside the Mac app: every screen, 196 page jumps, and each decision pressed in the app and then checked on the server and in the ERP simulator | 9 passed, 1 skipped (store pictures, which passed on their own) |
+| The same tour in a Mac Catalyst copy at 393×852, 375×667 and 1024×768 | Passed. This is not an iPhone: Catalyst has no bottom tab bar and doesn't enlarge text |
+| iPhone app, its tests and its outside-in tests, compiled with the iPhone SDK, and an optimised release without its icons | Compiled. The outside-in tests have never run |
+| Release archive for the Mac, Apple silicon and Intel, unsigned | Built, with no test code inside |
+| Playwright, whole suite, installed Chrome 159 | 87 passed, 20 failed. All 20 are `assistant-card.spec.ts`, where Chrome itself crashes (`Check failed: has_site_`). Two of them, run on an untouched copy of `main`, crash the same way. Playwright's own browser was not installed |
+| `npm run build` and `npm run lint`. The association file was read from the production build with and without an app id | Passed. 200 and 404 |
+| Migration `0024` to `0025` against a fresh install, and back | Matches |
+| `ruff check apps/api`, `scripts/check_traceability.py` | Passed. 86 requirements, 0 problems |
+| Terraform | Files parse. `fmt` and `validate` were not run, because Terraform isn't installed here |
+| `.github/workflows/apple.yml` | Valid YAML. Never run |
+
 ## Loop Returns cash-refund approval and dispositions (2026-12-12)
 
 Claude, `claude/business-engine`: Loop Returns processing that includes a cash refund is a separate action with its own permission, verified only when Loop records the approved refund, and item dispositions are sent and read back (ADR-060). This is simulator and provider-double evidence only: no Loop shop or key was used. The web app did not change in this round, so Playwright was not rerun.

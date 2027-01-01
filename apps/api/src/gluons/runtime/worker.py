@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from gluons import approvals, events, gateway, queue, recovery
 from gluons.config import get_settings
-from gluons.core import GluonsError, new_id, utcnow
+from gluons.core import GluonsError, count, new_id, utcnow
 from gluons.db.models import Automation, Incident, Job, Organization, OutboxEvent
 from gluons.db.session import system_tx, tenant_tx
 from gluons.observability import bind, configure_logging
@@ -109,6 +109,12 @@ def _deliver_notifications(job: Job, worker_id: str) -> None:
     events.deliver_urgent()
 
 
+@handler("notifications.push")
+def _push_notifications(job: Job, worker_id: str) -> None:
+    from gluons import push
+    push.deliver()
+
+
 @handler("connections.health")
 def _connection_health(job: Job, worker_id: str) -> None:
     from gluons.connections.health import check_all
@@ -118,7 +124,7 @@ def _connection_health(job: Job, worker_id: str) -> None:
 @handler("housekeeping.purge")
 def _housekeeping(job: Job, worker_id: str) -> None:
     """Rows anyone can create without signing in, ended sign-ins and provider webhook data past their retention."""
-    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, provider_webhooks, ratelimit
+    from gluons import email_sign_in, identity, passkey_sign_in, passkeys, provider_webhooks, push, ratelimit
     from gluons.commerce.install import purge_stale as purge_installs
     from gluons.oauth.service import purge_stale as purge_oauth
     purge_oauth()
@@ -128,6 +134,7 @@ def _housekeeping(job: Job, worker_id: str) -> None:
     passkey_sign_in.purge_expired()
     ratelimit.purge()
     identity.purge_ended()
+    push.purge_replaced()
     provider_webhooks.purge_expired()
 
 
@@ -257,7 +264,7 @@ def _dead_letter(job: Job, error: str) -> None:
             kind="dead_letter",
             severity="critical",
             run_id=job.payload.get("run_id"),
-            summary=f"Background job {job.kind} stopped after {job.attempts} attempts.",
+            summary=f"Background job {job.kind} stopped after {count(job.attempts, 'attempt')}.",
             diagnosis={"job_id": job.id, "kind": job.kind, "error": error[:2000]},
         )
         session.add(incident)
@@ -312,14 +319,14 @@ def drain(worker_id: str = "drain", *, max_rounds: int = 100) -> int:
     """Runs until nothing is due. Used by tests and one-shot Cloud Run jobs."""
     total = 0
     for _ in range(max_rounds):
-        count = run_once(worker_id)
-        total += count
-        if count == 0:
+        finished = run_once(worker_id)
+        total += finished
+        if finished == 0:
             break
     return total
 
 
-PERIODIC: dict[str, int] = {"approvals.expire": 60, "reconcile.sweep": 300, "outbox.publish": 15, "gmail.maintain": 300, "notifications.deliver": 60, "housekeeping.purge": 3600, "connections.health": 21600, "organizations.purge": 3600}
+PERIODIC: dict[str, int] = {"approvals.expire": 60, "reconcile.sweep": 300, "outbox.publish": 15, "gmail.maintain": 300, "notifications.deliver": 60, "notifications.push": 15, "housekeeping.purge": 3600, "connections.health": 21600, "organizations.purge": 3600}
 
 # Register analytics periodic handlers (`trials.expire`, `reports.anomalies`) on worker startup.
 import gluons.analytics_jobs as _analytics_jobs  # noqa: E402, F401

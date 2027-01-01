@@ -18,9 +18,7 @@ async function answerUntil(page: Page, heading: string) {
     const before = await cards.count();
     const card = cards.last();
     const acknowledge = card.getByRole("button", { name: "I understand, continue" });
-    const input = card.locator("form input");
     if (await acknowledge.isVisible()) await acknowledge.click();
-    else if (await input.count()) { await input.fill("US"); await card.getByRole("button", { name: "Answer" }).click(); }
     else await card.locator(".c-chip:not([disabled])").first().click();
     await expect.poll(async () => (await cards.count()) > before || await page.getByRole("heading", { name: heading }).isVisible()).toBe(true);
   }
@@ -60,24 +58,36 @@ test("a first-time seller builds a t-shirt store from chat and runs it from thre
   await sheet.getByRole("button", { name: "Done" }).click();
 
   await expect(page.getByRole("heading", { name: "Your store is set up" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open Gluons" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Gluons" })).toBeInViewport();
   await shot(page, "06-store-ready");
 
-  await page.getByRole("button", { name: "Open Gluons" }).click();
+  // The store preview is made from this plan, and says plainly that nothing is published.
+  await page.getByRole("link", { name: "See your store" }).click();
+  await expect(page.getByRole("heading", { name: "Northline Tees" })).toBeVisible();
+  await expect(page.getByText("Preview. Nothing is published.")).toBeVisible();
+  await expect(page.getByText("$29").first()).toBeVisible();
+  await shot(page, "07-store");
+  await page.getByRole("link", { name: "Back to Live" }).click();
   await expect(page.getByRole("heading", { name: "Live", exact: true })).toBeVisible();
-  await expect(page.getByLabel("This week")).toBeVisible();
-  await shot(page, "07-live");
+  await expect(page.getByLabel("This week")).toContainText("$551");
+  await expect(page.getByLabel("This week")).toContainText("Demo data");
+  await shot(page, "08-live");
 
   const tabs = page.getByRole("navigation", { name: "Main navigation" });
   await expect(tabs.getByRole("link")).toHaveText(["Live", "Feed", "You"]);
   await tabs.getByRole("link", { name: "Feed", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Feed", exact: true })).toBeVisible();
-  await expect(page.getByText("Blank price went up 9%")).toBeVisible();
-  await shot(page, "08-feed");
+  const ask = page.getByRole("article").filter({ hasText: "Night Owl costs more to print now" });
+  await expect(ask).toContainText("under your 30% floor");
+  await shot(page, "09-feed");
+  if (await ask.getByRole("button", { name: "Raise to $32" }).isVisible()) await ask.getByRole("button", { name: "Raise to $32" }).click();
+  await expect(ask.getByRole("status")).toContainText("Night Owl is $32 in your store preview. You keep 35%.");
+  await expect(ask.getByRole("button", { name: "Keep $29" })).toBeHidden();
+  await shot(page, "10-decided");
 
   await tabs.getByRole("link", { name: "You", exact: true }).click();
   await expect(page.getByLabel("Connections")).toContainText("Printful");
-  await shot(page, "09-you");
+  await shot(page, "11-you");
   await page.getByRole("button", { name: /Advanced settings/ }).click();
   await expect(page.locator(".g-advanced-list").getByRole("link", { name: "Insights", exact: true })).toBeVisible();
 });

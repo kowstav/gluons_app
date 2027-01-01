@@ -13,12 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gluons import audit, setup_sessions
-from gluons.archetypes import recommender
+from gluons.archetypes import recommender, storefront
 from gluons.archetypes.catalog import Archetype, DomainConstraints, get_catalog
 from gluons.authz import Principal
 from gluons.config import get_settings
 from gluons.core import GluonsError, conflict, new_id, utcnow
-from gluons.db.models import Automation, Connection, DiscoverySession, LaunchPlan
+from gluons.db.models import Automation, Connection, DiscoverySession, LaunchPlan, Organization
 from gluons.db.session import tenant_tx
 from gluons.discovery_sessions import _load, _owner, discovery_profile, render
 from gluons.launch import FULFILLMENT_MODELS
@@ -185,6 +185,7 @@ def _result(session: Session, principal: Principal, row: DiscoverySession) -> di
         "archetype_id": plan.archetype_id, "stage": plan.stage, "goal": plan.goal,
         "owner_web_setup_urls": {
             "blueprint": f"{origin}/blueprint/{plan.id}",
+            "storefront": f"{origin}/store/{plan.id}",
             "setup": f"{origin}/setup?session={stored['setup_session_id']}",
             "providers": {item["area"]: item["owner_url"] for item in stored["connections"]},
         },
@@ -198,6 +199,7 @@ def _result(session: Session, principal: Principal, row: DiscoverySession) -> di
         "guardrails": plan.state.get("guardrails", {}),
         "providers": plan.state.get("providers", {}),
         "setup_areas": stored["setup_areas"],
+        "storefront": storefront.preview(plan, session.get(Organization, principal.tenant_id).name),
         "evidence": {"basis": "owner_answers_and_catalog_guidance", "measured": False, "environment": "planning_only"},
         "notice": NOTICE,
     }
