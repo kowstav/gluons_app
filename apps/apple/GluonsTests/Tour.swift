@@ -106,6 +106,17 @@ struct Tour {
         if let id = world.approvals?["action"] { show(.approvals, then: .approval(id)) }
         try await picture("51-dark-approval")
         look(dark: false)
+        #if canImport(UIKit)
+        // Apple's check can't judge what larger text pushes off the screen, so someone looks at these.
+        enlarge(true)
+        show(.live)
+        try await picture("52-large-live")
+        if let id = world.approvals?["action"] { show(.approvals, then: .approval(id)) }
+        try await picture("53-large-approval")
+        show(.you)
+        try await picture("54-large-you")
+        enlarge(false)
+        #endif
         try await model.business?.setEmergencyStop(true)
         await model.refresh()
         show(.live)
@@ -264,6 +275,11 @@ struct Tour {
     private var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow ?? ($0 as? UIWindowScene)?.windows.first }.first }
 
     private func look(dark: Bool) { window?.overrideUserInterfaceStyle = dark ? .dark : .unspecified }
+
+    /// The largest text someone can choose in their settings.
+    private func enlarge(_ isLarge: Bool) {
+        if isLarge { window?.windowScene?.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge } else { window?.windowScene?.traitOverrides.remove(UITraitPreferredContentSizeCategory.self) }
+    }
 
     private func photograph() -> Data? {
         guard let window else { return nil }

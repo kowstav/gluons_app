@@ -147,14 +147,21 @@ nonisolated struct Flow: Layout {
     /// Puts the last thing at the far edge of its line.
     var endsAtEdge = false
 
-    private struct Line { var items: [(index: Int, size: CGSize)] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+    struct Line { var items: [(index: Int, size: CGSize)] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
     private func lines(_ subviews: Subviews, within width: CGFloat) -> [Line] {
+        lines(subviews.map { subview in
+            let size = subview.sizeThatFits(.unspecified)
+            return size.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size
+        }, within: width)
+    }
+
+    /// Asked twice: for the size, and then inside exactly that size to place things. Both have to break in the same places, or the
+    /// second answer needs a line nobody left room for and lands on what is below.
+    func lines(_ sizes: [CGSize], within width: CGFloat) -> [Line] {
         var lines = [Line()]
-        for index in subviews.indices {
-            var size = subviews[index].sizeThatFits(.unspecified)
-            if size.width > width { size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)) }
-            if !lines[lines.count - 1].items.isEmpty, lines[lines.count - 1].width + spacing + size.width > width { lines.append(Line()) }
+        for (index, size) in sizes.enumerated() {
+            if !lines[lines.count - 1].items.isEmpty, lines[lines.count - 1].width + (spacing + size.width) > width + 0.01 { lines.append(Line()) }
             let last = lines.count - 1
             lines[last].width += (lines[last].items.isEmpty ? 0 : spacing) + size.width
             lines[last].height = max(lines[last].height, size.height)

@@ -93,7 +93,13 @@ struct ApprovalView: View {
             }
             Text(approval.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text(approval.summary).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
-            if let amount = approval.amount { Text(amount).font(.title.weight(.bold)).monospacedDigit().accessibilityLabel("Amount, \(amount)") }
+            if let amount = approval.amount {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Amount").font(.callout).foregroundStyle(Color.ink2)
+                    Text(amount).font(.title.weight(.bold)).monospacedDigit()
+                }
+                .accessibilityElement(children: .combine).accessibilityAddTraits(.isStaticText)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 // A question for a person has no outside action to name.
                 if approval.kind != "review" { Text("\(Words.action(approval.action)) in \(approval.externalSystem.map { Words.system($0) } ?? "Gluons")") }

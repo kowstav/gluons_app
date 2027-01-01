@@ -29,17 +29,25 @@ for taken in $port $((port + 1)) $((port + 2)); do
   # Another server here would answer in place of the one below, with older code.
   if nc -z 127.0.0.1 $taken 2>/dev/null; then echo "Port $taken is in use. Stop that program or set GLUONS_TEST_PORT." >&2; exit 1; fi
 done
-data=$(mktemp -d)
-$python $apple/scripts/test_server.py --demo --port $port --control $((port + 1)) --erp $((port + 2)) --data $data > $build/server.log 2>&1 &
-server=$!
-trap 'kill $server 2>/dev/null || true; wait $server 2>/dev/null || true; rm -rf $data' EXIT
+server= data=
+stop() { [[ -z $server ]] || { kill $server 2>/dev/null || true; wait $server 2>/dev/null || true; rm -rf $data; }; server=; }
+trap stop EXIT
 trap 'exit 130' INT TERM
-for _ in {1..120}; do
-  curl -sf http://localhost:$port/v1/demo > /dev/null && break
-  kill -0 $server 2>/dev/null || { tail -5 $build/server.log >&2; exit 1; }
-  sleep 1
-done
-curl -sf http://localhost:$port/v1/demo > /dev/null || { echo "The test server never answered:" >&2; tail -5 $build/server.log >&2; exit 1; }
+# The demo business is one business. Once a test has settled its price, the next one needs a new server to find it waiting.
+serve() {
+  stop
+  data=$(mktemp -d)
+  $python $apple/scripts/test_server.py --demo --port $port --control $((port + 1)) --erp $((port + 2)) --data $data >> $build/server.log 2>&1 &
+  server=$!
+  for _ in {1..120}; do
+    curl -sf http://localhost:$port/v1/demo > /dev/null && return
+    kill -0 $server 2>/dev/null || break
+    sleep 1
+  done
+  echo "The test server never answered:" >&2; tail -5 $build/server.log >&2; return 1
+}
+: > $build/server.log
+serve || exit 1
 export GLUONS_TEST_API=http://localhost:$port GLUONS_TEST_CONTROL=http://127.0.0.1:$((port + 1))
 # xcodebuild hands these to the tests without the prefix.
 export TEST_RUNNER_GLUONS_TEST_API=$GLUONS_TEST_API TEST_RUNNER_GLUONS_TEST_CONTROL=$GLUONS_TEST_CONTROL
@@ -71,11 +79,12 @@ failed=0
 if [[ -n $phone ]]; then
   # One at a time, so a failure in one still leaves the result of the other.
   run iphone-app -destination "platform=iOS Simulator,name=$phone" -only-testing:GluonsTests || failed=1
+  serve || exit 1
   run iphone-outside -destination "platform=iOS Simulator,name=$phone" -only-testing:GluonsUITests || failed=1
 else
   echo "== shared code"
   (cd $apple/GluonsKit && swift test --quiet) || failed=1
   run mac-app -destination $mac -only-testing:GluonsTests || failed=1
-  if [[ -n $ui ]]; then run mac-outside -destination $mac -only-testing:GluonsUITests || failed=1; fi
+  if [[ -n $ui ]]; then serve || exit 1; run mac-outside -destination $mac -only-testing:GluonsUITests || failed=1; fi
 fi
 exit $failed

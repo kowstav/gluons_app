@@ -13,7 +13,7 @@ struct YouView: View {
         Form {
             Section {
                 HStack(spacing: 14) {
-                    Text(initials).font(.title3.weight(.bold)).foregroundStyle(.white).frame(width: 54, height: 54).background(Color.brand, in: .circle).accessibilityHidden(true)
+                    Text(initials).font(.title3.weight(.bold)).dynamicTypeSize(...DynamicTypeSize.large).foregroundStyle(.white).frame(width: 54, height: 54).background(Color.brand, in: .circle).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).font(.title3.weight(.semibold))
                         Text(verbatim: [organization.name, organization.country].compactMap { $0 }.joined(separator: " · ")).font(.callout).foregroundStyle(Color.ink2)

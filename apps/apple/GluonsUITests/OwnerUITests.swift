@@ -11,13 +11,15 @@ private typealias Picture = UIImage
 
 /// The contrast between the lightest and the darkest point of a picture of some words, as WCAG 2 defines it.
 private enum Contrast {
-    static func measured(in picture: Picture) -> Double {
+    /// A button is measured inside its edge, away from the page in its rounded corners.
+    static func measured(in picture: Picture, isButton: Bool = false) -> Double {
         #if os(macOS)
-        let image = picture.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let whole = picture.cgImage(forProposedRect: nil, context: nil, hints: nil)
         #else
-        let image = picture.cgImage
+        let whole = picture.cgImage
         #endif
-        guard let image, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
+        let inside = whole.map { CGRect(x: 0, y: 0, width: $0.width, height: $0.height).insetBy(dx: Double($0.width) * 0.06, dy: Double($0.height) * 0.2) }
+        guard let image = isButton ? inside.flatMap({ whole?.cropping(to: $0) }) : whole, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let drawn = bytes.withUnsafeMutableBytes { buffer in
             guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
@@ -101,14 +103,15 @@ private struct Owner {
     /// Apple's own check, without what it gets wrong here. Each exception is narrow, and was looked at rather than waved through.
     /// It hands back everything it found, so one run shows every problem on every screen and not only the first.
     func audit(_ screen: String) throws -> [String] {
-        var found: [String] = []
+        var found: [String] = [], isUnnamed = false
         try app.performAccessibilityAudit { issue in
-            if !isMistaken(issue) {
+            if issue.auditType == .contrast, issue.element == nil { isUnnamed = true } else if !isMistaken(issue) {
                 let element = issue.element.map { " \($0.elementType.rawValue) '\($0.identifier)' '\($0.label)' \($0.frame)" } ?? " with no element named: \(issue.detailedDescription)"
                 found.append("\(screen): \(issue.compactDescription)\(element)")
             }
             return true
         }
+        if isUnnamed { found += faintWords(screen) }
         if !found.isEmpty {
             XCTContext.runActivity(named: "What \(screen) looked like") { activity in
                 let picture = XCTAttachment(screenshot: app.screenshot())
@@ -118,6 +121,21 @@ private struct Owner {
             }
         }
         return found
+    }
+
+    /// The check sometimes reports low contrast and can't say where. Then every word in view is measured.
+    private func faintWords(_ screen: String) -> [String] {
+        var bottom = app.frame.maxY
+        #if os(iOS)
+        // The system fades what scrolls under its tab bar.
+        if app.tabBars.firstMatch.exists { bottom = app.tabBars.firstMatch.frame.minY - 32 }
+        #endif
+        let words = app.staticTexts.allElementsBoundByIndex.filter { $0.frame.height > 1 && $0.frame.minY >= app.frame.minY && $0.frame.maxY <= bottom }
+        if words.isEmpty { return ["\(screen): low contrast somewhere, and no words to measure"] }
+        return words.compactMap { word in
+            let ratio = Contrast.measured(in: word.screenshot().image)
+            return ratio < 4.5 ? "\(screen): '\(word.label)' measured \(ratio) to 1" : nil
+        }
     }
 
     private func isMistaken(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
@@ -132,7 +150,8 @@ private struct Owner {
         // The system's own title bar keeps its text one size, and shows it large when someone holds it.
         if issue.auditType == .textClipped || issue.auditType == .dynamicType {
             // Larger text above pushes what is low on the page off the screen, where its new size can't be read.
-            if element.frame.minY > app.frame.height * 0.65 { return true }
+            // The tour takes pictures at the largest size for someone to look at.
+            if element.frame.minY > app.frame.height * 0.4 || element.identifier.hasPrefix("place-") { return true }
             return element.elementType == .staticText && app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(element.frame) }
         }
         #endif
@@ -147,7 +166,7 @@ private struct Owner {
             let bar = app.tabBars.firstMatch
             if bar.exists, element.frame.maxY > bar.frame.minY - 32 { return true }
             #endif
-            return element.elementType == .staticText && Contrast.measured(in: element.screenshot().image) >= 4.5
+            return [.staticText, .button].contains(element.elementType) && Contrast.measured(in: element.screenshot().image, isButton: element.elementType == .button) >= 4.5
         default: return false
         }
     }

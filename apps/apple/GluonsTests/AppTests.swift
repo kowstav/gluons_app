@@ -135,6 +135,21 @@ struct AppTests {
         #expect(seen == [1, 0], "light, then dark")
     }
 
+    /// At one text size on an iPhone, a badge that had been given no room covered the title of its post.
+    @Test func aWrappedLineBreaksInTheSamePlacesWhenItIsPlaced() {
+        var random = SystemRandomNumberGenerator(), different = 0
+        let flow = Flow(spacing: 6)
+        for _ in 0..<20_000 {
+            let room = CGFloat.random(in: 120...400, using: &random)
+            // Something wider than the room is measured again at the room's width before it gets here.
+            let sizes = (0..<4).map { _ in CGSize(width: min(room, CGFloat(Int.random(in: 30...900, using: &random)) / 3 * 1.1), height: 20) }
+            let asked = flow.lines(sizes, within: room), placed = flow.lines(sizes, within: asked.map(\.width).max() ?? 0)
+            if asked.map(\.items.count) != placed.map(\.items.count) { different += 1 }
+        }
+        #expect(different == 0, "\(different) of 20000 broke differently the second time")
+        #expect(flow.lines([CGSize(width: 50, height: 20), CGSize(width: 50, height: 20)], within: 106).count == 1 && flow.lines([CGSize(width: 50, height: 20), CGSize(width: 50, height: 20)], within: 105).count == 2, "it still wraps when there is no room")
+    }
+
     /// 4.5 to 1 is the least that stays easy to read. The thin layer behind a button or a badge takes some of it away.
     @Test(arguments: [ColorScheme.light, .dark]) func wordsStayReadableOnEveryGround(scheme: ColorScheme) {
         var environment = EnvironmentValues()
