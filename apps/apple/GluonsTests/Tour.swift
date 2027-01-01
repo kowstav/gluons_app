@@ -36,7 +36,6 @@ struct Tour {
 
     /// A phone reports the pages of one stack in no fixed order, so there the stack itself says which is on top.
     private func isShown(_ route: Route?) -> Bool {
-        guard let route else { return Seen.routes.isEmpty }
         #if os(iOS)
         if app.router.isCompact {
             func depth(_ controller: UIViewController?) -> Int? {
@@ -45,7 +44,8 @@ struct Tour {
                 return controller?.children.lazy.compactMap { depth($0) }.first
             }
             let path = app.router.paths[app.router.place] ?? []
-            return path.last == route && Seen.routes.contains(route) && depth(window?.rootViewController) == path.count + 1
+            // A page in a tab that was left before it finished opening never says it has gone, so only the open tab counts.
+            return path.last == route && (route.map { Seen.routes.contains($0) } ?? true) && depth(window?.rootViewController) == path.count + 1
         }
         #endif
         return Seen.routes.last == route
@@ -111,9 +111,9 @@ struct Tour {
         try require(visible: "stop-banner", inside: 40)
         try await model.business?.setEmergencyStop(false)
         await model.refresh()
+        let reads = Seen.reads["Listing", default: 0]
         show(.approvals)
-        try await until("the list") { Seen.routes.isEmpty }
-        try await Task.sleep(for: .milliseconds(600))
+        try await until("the list") { Seen.reads["Listing", default: 0] > reads }
         Seen.isOffline = true
         model.changed()
         try await picture("61-offline")

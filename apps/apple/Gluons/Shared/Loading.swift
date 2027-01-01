@@ -95,6 +95,9 @@ private struct LoadModifier<Value>: ViewModifier {
                 #endif
                 return try await work(business)
             }
+            #if DEBUG
+            if loader.error == nil, loader.value != nil { Seen.reads["\(Value.self)", default: 0] += 1 }
+            #endif
         } catch { await model.noticed(error) }
     }
 }
@@ -203,6 +206,8 @@ struct EmptyNote: View {
     /// Everywhere each message was drawn, other tabs included. Whether it is still there, only a picture can tell.
     static var frames: [String: [CGRect]] = [:]
     static var routes: [Route] = []
+    /// How often each kind of page finished reading. A page that never read anything can't say it is out of date.
+    static var reads: [String: Int] = [:]
     /// Lets a test see a screen whose next read fails.
     static var isOffline = false
 }

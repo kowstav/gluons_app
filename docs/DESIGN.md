@@ -77,6 +77,8 @@ chat headers, 30 to 38 pt in sheets, banners and the app header.
 | Needs you post | Feed post in amber | The decision is inline, named by its result ("Raise to $32", "Keep $29"). After the decision, the post says the outcome. |
 | Profile card | Avatar initials, name, business and city | |
 | Connection row | Service icon, provider, category, "Connected" with dot | |
+| Add Gluons to your chat | The address to copy, then three steps for ChatGPT, Claude or Gemini in that app's own words | Opened from You. Says plainly when this copy has no public address. |
+| Allow an assistant | What it may do, in plain sentences, and who is asking | What it can't do is listed too. One button to allow, one to refuse. The technical details stay closed. |
 | Advanced settings row | Single quiet row, closed | Holds approvals, problems, automations, account security and data. Hint: your assistant can change most of these. |
 
 ## Screens

@@ -95,6 +95,23 @@ def test_the_host_is_kept_and_a_visitor_cannot_choose_the_address_they_are_count
     assert ["x-forwarded-for", "203.0.113.7"] in behind["headers"]
 
 
+def test_one_visitors_sign_in_never_reaches_another(gateway):
+    assert "session=one" in httpx.post(gateway + "/api/v1/demo/sign-in").headers["set-cookie"]
+    for path in ("/api/v1/session", "/try", "/mcp"):
+        assert not [value for name, value in httpx.get(gateway + path).json()["headers"] if name == "cookie"], path
+    assert ["cookie", "session=mine"] in httpx.get(gateway + "/api/v1/session", headers={"Cookie": "session=mine"}).json()["headers"]
+
+
+def test_nothing_is_added_that_the_visitor_did_not_ask_for(gateway):
+    with socket.create_connection(("127.0.0.1", int(gateway.rsplit(":", 1)[1]))) as plain:
+        plain.sendall(b"GET /try HTTP/1.1\r\nHost: demo.example\r\nX-Note: caf\xe9\r\nConnection: close\r\n\r\n")
+        answer = b""
+        while chunk := plain.recv(65536):
+            answer += chunk
+    said = json.loads(answer[answer.index(b"{"):answer.rindex(b"}") + 1])
+    assert sorted(said["headers"]) == [["host", "demo.example"], ["x-forwarded-for", "127.0.0.1"], ["x-forwarded-proto", "https"], ["x-note", "caf\xe9"]]
+
+
 def test_both_sign_in_cookies_and_an_empty_answer_come_back_whole(gateway):
     assert httpx.get(gateway + "/api/v1/demo/sign-in").headers.get_list("set-cookie") == ["session=one; Path=/", "csrf=two; Path=/"]
     head = httpx.head(gateway + "/try")

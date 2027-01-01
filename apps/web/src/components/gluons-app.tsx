@@ -192,9 +192,13 @@ export function You({ session, org, advanced, demo }: {
       <span className="g-label">Assistants</span>
       <ul className="g-rows"><li>
         <span className="g-tile"><Icon name="chat" size={21} /></span>
-        <div><strong>Any chat assistant</strong><span>Type @gluons to start</span></div>
-        <Link className="g-link" href={demo ? "/try" : "/assistant-consent"}>{demo ? "Try it" : "Set up"}</Link>
-      </li></ul>
+        <div><strong>ChatGPT, Claude and Gemini</strong><span>Type @gluons to start</span></div>
+        <Link className="g-link" href="/add-to-chat">Set up</Link>
+      </li>
+        {demo && <li><span className="g-tile"><Icon name="spark" size={21} /></span>
+          <div><strong>Practice chat</strong><span>See it work before you add it</span></div>
+          <Link className="g-link" href="/try">Try it</Link></li>}
+      </ul>
     </section>
     <section className="g-card g-advanced">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>

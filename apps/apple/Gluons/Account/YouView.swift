@@ -28,7 +28,7 @@ struct YouView: View {
                 PageRow(route: .connections) { TitledRow(symbol: "plus", title: "Add or check a service", text: "One sign-in per service") }
             }
             Section("Assistants") {
-                WebRow(path: "/assistant-consent") { TitledRow(symbol: "bubble.left.and.text.bubble.right", title: "ChatGPT, Claude and Gemini", text: "Type @gluons to start") }
+                WebRow(path: "/add-to-chat") { TitledRow(symbol: "bubble.left.and.text.bubble.right", title: "ChatGPT, Claude and Gemini", text: "Type @gluons to start") }
             }
             Section("This device") {
                 PageRow(route: .alerts) { Label("Alerts", systemImage: "bell.badge") }

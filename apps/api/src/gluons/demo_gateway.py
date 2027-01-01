@@ -45,8 +45,10 @@ def caller(headers: Mapping[str, str], peer: str) -> str:
 
 
 def create(api: str, web: str, *, transport: httpx.AsyncBaseTransport | None = None) -> Starlette:
-    client = httpx.AsyncClient(timeout=httpx.Timeout(90, connect=5), follow_redirects=False, transport=transport,
-                               limits=httpx.Limits(max_connections=200))
+    # The bare transport, not an httpx client: a client keeps cookies, which would sign one visitor in as another, and
+    # adds headers of its own.
+    transport = transport or httpx.AsyncHTTPTransport(limits=httpx.Limits(max_connections=200))
+    timeout = httpx.Timeout(90, connect=5).as_dict()
     origins = {"api": api.rstrip("/"), "web": web.rstrip("/")}
 
     async def forward(request: Request) -> Response:
@@ -59,10 +61,10 @@ def create(api: str, web: str, *, transport: httpx.AsyncBaseTransport | None = N
                     (b"x-forwarded-proto", b"https")]
         query = f"?{request.url.query}" if request.url.query else ""
         has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
-        outgoing = client.build_request(request.method, f"{origins[service]}{path}{query}", headers=headers,
-                                        content=request.stream() if has_body else None)
+        outgoing = httpx.Request(request.method, f"{origins[service]}{path}{query}", headers=headers,
+                                 content=request.stream() if has_body else None, extensions={"timeout": timeout})
         try:
-            answer = await client.send(outgoing, stream=True)
+            answer = await transport.handle_async_request(outgoing)
         except httpx.HTTPError:
             return PlainTextResponse("The demo is starting or has stopped. Try again in a moment.", status_code=502)
 

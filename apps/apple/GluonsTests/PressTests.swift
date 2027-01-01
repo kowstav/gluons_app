@@ -39,6 +39,11 @@ struct Hands {
     /// Every word on screen, for a failure that has to explain itself.
     func words() -> [String] { Array(Set(elements.flatMap(names))).sorted() }
 
+    /// Whether an assistive tool is offered a press. A menu opened from here would hold the test until someone closed it.
+    func canPress(_ name: String) -> Bool {
+        elements.contains { names(of: $0).contains(name) && (read("accessibilityActionNames", of: $0, as: [String].self) ?? []).contains("AXPress") }
+    }
+
     func press(_ name: String) async throws {
         let selector = NSSelectorFromString("accessibilityPerformPress")
         for _ in 0..<200 {
@@ -112,6 +117,8 @@ extension AppTests {
         try await hands.until("the business") { app.inbox.hasRead }
         let business = try #require(model.business)
         #expect(model.organization?.id == world.organization)
+        try await hands.until("the business menu") { hands.sees("Business: Harbor Foods") }
+        #expect(hands.canPress("Business: Harbor Foods") && !hands.canPress("Live"), "a menu can be opened without a mouse, and a word can't be pressed")
 
         // Approve: nothing is written until the question is answered, and then exactly one order is.
         let before = try await orders()

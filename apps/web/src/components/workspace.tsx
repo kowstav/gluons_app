@@ -210,7 +210,7 @@ export function Feed({ organizationId, timeZone, canAcknowledge }: {
       <span className="feed-post-icon"><Icon name="bell" size={23} /></span>
       <h2>{unreadOnly ? "No unread updates" : "Your feed is quiet"}</h2>
       <p>{unreadOnly && cursor ? "Load older updates to check the rest of your history." : "Approvals, alerts and workflow updates appear here."}</p>
-      {!unreadOnly && <Link href="/assistant" className="button secondary">Connect an assistant<Icon name="arrow" size={15} /></Link>}
+      {!unreadOnly && <Link href="/add-to-chat" className="button secondary">Add Gluons to your chat<Icon name="arrow" size={15} /></Link>}
     </div>}
     {[...days].map(([day, groups]) => <section className="feed-day" key={day} aria-label={day}>
       <h2>{dayName(day, timeZone)}</h2>

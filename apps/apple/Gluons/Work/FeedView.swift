@@ -77,10 +77,12 @@ struct FeedView: View {
                         }
                         .font(.subheadline).foregroundStyle(Color.ink2)
                         Spacer(minLength: 0)
-                        if post.unread > 0 { Circle().fill(Color.action).frame(width: 8, height: 8).padding(.top, 6).accessibilityLabel("Unread") }
+                        if post.unread > 0 { Circle().fill(Color.action).frame(width: 8, height: 8).padding(.top, 6).accessibilityHidden(true) }
                         more(post)
                     }
+                    // VoiceOver hears it with the title. A dot this small is hard to land on.
                     Text(notice.title).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader).accessibilityValue(post.unread > 0 ? "Unread" : "")
                 }
             }
             if !notice.text.isEmpty { Text(notice.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }

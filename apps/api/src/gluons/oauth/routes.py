@@ -136,7 +136,7 @@ def consent(request_id: str, body: Consent, principal: PrincipalDep) -> dict[str
 
 @router.get("/v1/assistants")
 def list_assistants(principal: PrincipalDep) -> dict[str, Any]:
-    return {"assistants": service.list_bindings(principal)}
+    return {"address": service.resource(), "assistants": service.list_bindings(principal)}
 
 
 @router.post("/v1/assistants/{binding_id}/revoke")
