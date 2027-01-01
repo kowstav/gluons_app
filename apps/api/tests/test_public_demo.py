@@ -82,9 +82,18 @@ def test_other_api_paths_are_closed(gateway, path):
     assert httpx.get(gateway + path).status_code == 404
 
 
+def test_waiting_for_news_is_declined_and_asking_where_to_sign_in_is_not(gateway):
+    signed_in = {"Authorization": "Bearer t", "Accept": "text/event-stream"}
+    refused = httpx.get(gateway + "/mcp", headers=signed_in)
+    assert (refused.status_code, refused.headers["allow"]) == (405, "POST")
+    for answer in (httpx.get(gateway + "/mcp", headers={"Accept": "text/event-stream"}), httpx.post(gateway + "/mcp", headers=signed_in, content=b"{}"),
+                   httpx.get(gateway + "/login", headers=signed_in)):
+        assert answer.status_code == 201, "these still reach the service"
+
+
 def test_the_host_is_kept_and_a_visitor_cannot_choose_the_address_they_are_counted_by(gateway):
-    said = httpx.get(gateway + "/mcp", headers={"Host": "demo.example", "X-Forwarded-For": "9.9.9.9", "Forwarded": "for=9.9.9.9",
-                                                "X-Real-IP": "9.9.9.9", "Authorization": "Bearer t"}).json()
+    said = httpx.post(gateway + "/mcp", headers={"Host": "demo.example", "X-Forwarded-For": "9.9.9.9", "Forwarded": "for=9.9.9.9",
+                                                 "X-Real-IP": "9.9.9.9", "Authorization": "Bearer t"}).json()
     headers = {}
     for name, value in said["headers"]:
         headers.setdefault(name, []).append(value)
@@ -147,3 +156,38 @@ def test_the_tunnel_address_is_read_from_its_log(tmp_path):
     log = tmp_path / "tunnel.log"
     log.write_text("INF Requesting new quick Tunnel on trycloudflare.com...\nINF |  https://calm-blue-tree-1.trycloudflare.com  |\n")
     assert launcher.tunnel_address(log, launcher.Services(tmp_path)) == "https://calm-blue-tree-1.trycloudflare.com"
+
+
+def address_book(*replies):
+    """Stands in for Cloudflare's lookup service: one reply each time it is asked, then the last one again."""
+    waiting = list(replies)
+
+    async def answer(request: Request) -> Response:
+        return Response(waiting.pop(0) if len(waiting) > 1 else waiting[0], media_type="application/dns-json")
+    return Starlette(routes=[Route("/dns", answer)])
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    (b'{"Status":0,"Answer":[{"type":1,"data":"104.16.230.132"}]}', True), (b'{"Status":3,"Authority":[{"type":6}]}', False),
+    (b'{"Status":0}', False), (b"<html>sign in to this wifi</html>", False)])
+def test_a_name_counts_only_once_it_has_an_address(reply, expected):
+    with serving(address_book(reply)) as book:
+        assert launcher.listed("calm-blue-tree-1.trycloudflare.com", f"{book}/dns?name=") is expected
+
+
+def test_a_lookup_that_cannot_be_reached_is_not_an_answer():
+    assert launcher.listed("calm-blue-tree-1.trycloudflare.com", "http://127.0.0.1:9/dns?name=") is False
+
+
+def test_nobody_here_asks_for_the_address_before_it_exists(tmp_path, monkeypatch):
+    steps, listings, openings = [], iter([False, False, True]), iter([False, True])
+    monkeypatch.setattr(launcher, "listed", lambda host: steps.append(f"listed {host}") or next(listings))
+    monkeypatch.setattr(launcher, "answers", lambda url: steps.append(f"open {url}") or next(openings))
+    assert launcher.wait_until_open("https://calm.example", launcher.Services(tmp_path), pause=0) is True
+    assert steps == ["listed calm.example"] * 3 + ["open https://calm.example/health"] * 2
+
+
+def test_waiting_for_the_address_ends(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "listed", lambda host: False)
+    monkeypatch.setattr(launcher, "answers", lambda url: pytest.fail("asked too early"))
+    assert launcher.wait_until_open("https://calm.example", launcher.Services(tmp_path), tries=3, pause=0) is False

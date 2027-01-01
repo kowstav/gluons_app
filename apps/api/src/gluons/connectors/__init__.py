@@ -11,6 +11,7 @@ def load_all() -> None:
     global _loaded
     if _loaded:
         return
-    _loaded = True
     for module in pkgutil.iter_modules(__path__):
         importlib.import_module(f"{__name__}.{module.name}")
+    # Only now. Said any earlier, a second request on a server that has just started would use half the list.
+    _loaded = True

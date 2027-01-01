@@ -21,7 +21,7 @@ tunnel program, which needs no account for this.
 python scripts/public_demo.py --cloudflared /path/to/cloudflared
 ```
 
-It prints the address to add to an assistant and the one to open on a phone. **Anyone who has the address can open the demo
+It prints the address to add to an assistant and the one to open on a phone, once that address opens from outside. **Anyone who has the address can open the demo
 while it runs.** They can't reach anything else on the computer. Press Ctrl+C to turn it off and delete its data. The address
 is new each time, so remove the plugin from the assistant afterwards. For an address that stays, use `infra/demo/deploy.sh`.
 
@@ -37,9 +37,11 @@ already connected; new tools appear after a refresh and nothing needs reinstalli
 
 **ChatGPT.** Open **Plugins**, select **+ → Add custom MCP server**, enter a name and the
 HTTPS `/mcp` address, choose OAuth, accept the risk notice and create the plugin. In a
-conversation, type `@` and pick Gluons. Business and Enterprise/Edu workspaces get full
-read and write tools; OpenAI documents Pro as read and fetch only. An installed plugin also
-shows up in ChatGPT on iPhone. After Gluons adds or renames tools, open the plugin from
+conversation, type `@` and pick Gluons. OpenAI's guide (read December 31, 2026) offers custom
+servers with write tools to Business and Enterprise/Edu workspaces, on the web. On Business only
+an admin or owner can add one. It doesn't mention Plus or Pro, while OpenAI's developer pages
+list both, so look for the **+** in **Plugins**. A server can't be added from the phone app, and
+the guide doesn't say whether one added on the web works there. After Gluons adds or renames tools, open the plugin from
 **Plugins** and refresh it, or remove it and add the same address again.
 [ChatGPT's custom MCP guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 

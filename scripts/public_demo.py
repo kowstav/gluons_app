@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import os
 import re
 import secrets
@@ -29,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps" / "web"
 GATEWAY_PORT, API_PORT, WEB_PORT = 8790, 8791, 8792
 TUNNEL_ADDRESS = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+LOOKUP = "https://cloudflare-dns.com/dns-query?type=A&name="
 # A public demo never inherits a real account, key or database from the shell that starts it.
 PASSED_ON = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "PYTHONPATH")
 
@@ -118,6 +120,29 @@ def tunnel_address(log: Path, services: Services) -> str:
     raise SystemExit(f"Cloudflare gave no address. See {log}")
 
 
+def listed(host: str, lookup: str = LOOKUP) -> bool:
+    """Whether the internet's address book has a name yet. This asks Cloudflare and not the network here, because a
+    network that is asked too early remembers the "no" for a minute, and then nobody on it can open the demo."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(lookup + host, headers={"Accept": "application/dns-json"}), timeout=5) as answer:
+            return bool(json.load(answer).get("Answer"))
+    except (OSError, ValueError):
+        return False
+
+
+def wait_until_open(origin: str, services: Services, *, tries: int = 60, pause: float = 2) -> bool:
+    """A new Cloudflare address takes a moment to exist. It is announced only once it opens from outside."""
+    found = False
+    for _ in range(tries):
+        found = found or listed(urlsplit(origin).hostname or "")
+        if found and answers(f"{origin}/health"):
+            return True
+        if services.stopped():
+            return False
+        time.sleep(pause)
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     how = parser.add_mutually_exclusive_group(required=True)
@@ -168,6 +193,10 @@ def main() -> int:
                                                 server_header=False, date_header=False))
         thread = threading.Thread(target=gateway.run, daemon=True)
         thread.start()
+        if args.cloudflared:
+            print("Waiting for the new address to open...", flush=True)
+            if not wait_until_open(origin, services) and not services.stopped():
+                print(f"The address has not opened from here yet. It may need another minute. See {logs / 'tunnel.log'}", flush=True)
         print(f"\nGluons demo is on. Anyone with this address can open it until you stop it.\n"
               f"  Add to an assistant:  {origin}/mcp\n  On a phone:           {origin}/login\n  Chat preview:         {origin}/try\n"
               f"  How to add it:        docs/ASSISTANT_SETUP.md\n  Logs:                 {logs}\nPress Ctrl+C to turn it off.", flush=True)

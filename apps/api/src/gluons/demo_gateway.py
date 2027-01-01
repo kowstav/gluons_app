@@ -56,6 +56,11 @@ def create(api: str, web: str, *, transport: httpx.AsyncBaseTransport | None = N
         if target is None:
             return PlainTextResponse("Not found", status_code=404)
         service, path = target
+        # An assistant may ask to wait here for news, and Gluons never sends any. Cloudflare's temporary addresses hold such an
+        # answer back, so the assistant would wait for nothing. The protocol lets a server say no. Without a sign-in the
+        # plugin answers itself, because that is how an assistant finds out where to sign in.
+        if path == "/mcp" and request.method == "GET" and "authorization" in request.headers:
+            return PlainTextResponse("Gluons sends no events. Use POST.", status_code=405, headers={"Allow": "POST"})
         headers = [(k, v) for k, v in request.headers.raw if k.decode("latin-1") not in REWRITTEN]
         headers += [(b"x-forwarded-for", caller(request.headers, request.client.host if request.client else "unknown").encode("latin-1")),
                     (b"x-forwarded-proto", b"https")]
