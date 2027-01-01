@@ -3,6 +3,20 @@ import ImageIO
 import SwiftUI
 @testable import Gluons
 
+/// How long something may take to appear before a test gives up. This is no measure of the app's speed: GitHub's computers
+/// have stood still for 15 seconds at a time, and setting up one business took 80 on one of them.
+nonisolated let patience = Duration.seconds(60)
+
+/// Whether it came true in time. Asks again every moment, so a fast computer never waits.
+@MainActor func appears(within limit: Duration = patience, _ isDone: () async throws -> Bool) async throws -> Bool {
+    let end = ContinuousClock.now + limit
+    while try await !isDone() {
+        guard ContinuousClock.now < end else { return false }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    return true
+}
+
 /// Walks the running app through every screen, with businesses that came out of the real workflow, and photographs its
 /// own window. It needs no screen-recording permission and works on a Mac and in a simulator.
 @MainActor
@@ -57,7 +71,7 @@ struct Tour {
         guard let url = URL(string: control + path) else { throw Failure(description: "Bad control address") }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 90
+        request.timeoutInterval = 240
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(description: String(decoding: data, as: UTF8.self)) }
         let decoder = JSONDecoder()
@@ -205,11 +219,7 @@ struct Tour {
     }
 
     func until(_ what: @autoclosure () -> String, _ isDone: () -> Bool) async throws {
-        for _ in 0..<500 {
-            if isDone() { return }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        throw Failure(description: "Waited 10 seconds for \(what())")
+        guard try await appears(isDone) else { throw Failure(description: "Waited \(patience) for \(what())") }
     }
 
     #if os(macOS)
@@ -319,13 +329,11 @@ struct Tour {
     private mutating func picture(_ name: String) async throws {
         // A slow computer can take seconds to finish a jump, so the screen decides when it is there and not a clock.
         if let wanted {
-            for _ in 0..<500 where !isShown(wanted) { try await Task.sleep(for: .milliseconds(20)) }
-            guard isShown(wanted) else { throw Failure(description: "\(name) should show \(String(describing: wanted)), and shows \(Seen.routes)") }
+            guard try await appears({ isShown(wanted) }) else { throw Failure(description: "\(name) should show \(String(describing: wanted)), and shows \(Seen.routes)") }
         }
         // Long enough for this screen's reads from a local server and its transition.
         try await Task.sleep(for: .milliseconds(1100))
-        for _ in 0..<750 where !Seen.waiting.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        guard Seen.waiting.isEmpty else { throw Failure(description: "\(name) was still loading after 15 seconds") }
+        guard try await appears({ Seen.waiting.isEmpty }) else { throw Failure(description: "\(name) was still loading after \(patience)") }
         guard let data = photograph(), data.count > 8_000 else { throw Failure(description: "\(name) came out blank") }
         last = data
         try keep(name, data)

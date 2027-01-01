@@ -99,6 +99,41 @@ private func failure(_ code: String, _ message: String = "No.", details: String 
         #expect(sent == ["decision": "approve", "expected_version": 7])
     }
 
+    private static let newSignIn = StubServer.Reply(headers: ["Set-Cookie": "gluons_session=new; Path=/; Secure; HttpOnly"], body: #"{"csrf_token":"n"}"#)
+
+    @Test func askingWhoIsSignedInWithNobodySignedInLeavesASignInAlone() async throws {
+        let client = try StubServer.client { request, _ in
+            if request.url!.path().hasSuffix("/session") { return .init(status: 401, body: failure("AUTH_REQUIRED"), delay: 0.05) }
+            var reply = Self.newSignIn
+            reply.delay = 0.1
+            return reply
+        }
+        let asked = Task { try await client.send(.get, "/v1/auth/session") }
+        try await Task.sleep(for: .milliseconds(20))
+        try await client.send(.post, "/v1/demo/sign-in")
+        await #expect(throws: APIError.self) { try await asked.value }
+        #expect(await client.hasSession)
+    }
+
+    @Test(arguments: [[:], ["Set-Cookie": "gluons_session=\"\"; Max-Age=0; Path=/"]])
+    func aRefusalOfTheOldSignInLeavesTheNewOneAlone(headers: [String: String]) async throws {
+        let store = MemoryCredentialStore(Credentials(cookies: ["gluons_session": .init(value: "old")], csrfToken: "c"))
+        let client = try StubServer.client(store: store) { request, _ in
+            if request.url!.path().hasSuffix("/login") { return Self.newSignIn }
+            let isNew = request.value(forHTTPHeaderField: "Cookie")?.contains("=new") == true
+            return .init(status: 401, headers: headers, body: failure("AUTH_REQUIRED"), delay: isNew ? 0 : 0.3)
+        }
+        let asked = Task { try await client.send(.get, "/v1/auth/session") }
+        try await Task.sleep(for: .milliseconds(50))
+        try await client.send(.post, "/v1/auth/login")
+        await #expect(throws: CancellationError.self) { try await asked.value }
+        #expect(await client.hasSession, "the new sign-in stays")
+        #expect(store.load()?.cookies["gluons_session"]?.value == "new" && store.load()?.csrfToken == "n")
+        await #expect(throws: APIError.self) { try await client.send(.get, "/v1/auth/session") }
+        #expect(await client.hasSession == false, "and its own refusal still ends it")
+        #expect(store.load() == nil)
+    }
+
     @Test func theKeychainKeepsServersApart() throws {
         guard ProcessInfo.processInfo.environment["GLUONS_TEST_KEYCHAIN"] == "1" else { return }
         let service = "ai.gluons.tests.\(UUID().uuidString)"
@@ -166,6 +201,54 @@ private func failure(_ code: String, _ message: String = "No.", details: String 
         await model.noticed(APIError(code: "AUTH_REQUIRED", message: "", status: 401))
         #expect(model.phase == .signedOut && model.session == nil && model.signedOutNotice != nil)
         #expect(await model.client.hasSession == false)
+    }
+
+    /// Siri or a link can ask who is signed in while someone is away reading the email.
+    @Test func aCheckWhileTheCodeIsOnItsWayLeavesThatSignInAlone() async throws {
+        let log = Log()
+        let model = try model(signedIn: false) { request, _ in
+            log.add(request)
+            let path = request.url!.path()
+            if path.hasSuffix("/email-code/request") { return .init(headers: ["Set-Cookie": "gluons_email_sign_in=b; Path=/; Secure; HttpOnly"], body: #"{"challenge_id":"ch_1"}"#) }
+            if path.hasSuffix("/email-code/verify") {
+                guard request.value(forHTTPHeaderField: "Cookie")?.contains("gluons_email_sign_in=b") == true else { return .init(status: 401, body: failure("EMAIL_CODE_INVALID")) }
+                return .init(headers: ["Set-Cookie": "gluons_session=new; Path=/; Secure; HttpOnly"], body: #"{"csrf_token":"n"}"#)
+            }
+            guard request.value(forHTTPHeaderField: "Cookie")?.contains("gluons_session=new") == true else { return .init(status: 401, body: failure("AUTH_REQUIRED")) }
+            return .init(body: path.hasSuffix("/current") ? current : session())
+        }
+        let challenge = try await model.account.requestEmailCode("a@b.example")
+        await model.refresh()
+        #expect(model.phase == .signedOut && log.count("/session") == 0)
+        try await model.signIn { try await model.account.signIn(email: "a@b.example", code: "123456", challenge: challenge) }
+        #expect(model.organization?.id == "org_1")
+    }
+
+    /// On GitHub's Mac, signing in right after signing out was dropped once: a check that had begun before came back and cleared the new sign-in.
+    @Test func aLateCheckNeverClearsTheNextSignIn() async throws {
+        var dropped = 0, lost = 0
+        for round in 0..<300 {
+            let isOut = Flag()
+            let model = try model { request, _ in
+                let path = request.url!.path(), isNew = request.value(forHTTPHeaderField: "Cookie")?.contains("gluons_session=new") == true
+                if path.hasSuffix("/logout") { isOut.isOn = true; return .init() }
+                if path.hasSuffix("/sign-in") { return .init(headers: ["Set-Cookie": "gluons_session=new; Path=/; Secure; HttpOnly"], body: #"{"csrf_token":"n"}"#, delay: 0.002) }
+                if isOut.isOn, !isNew { return .init(status: 401, body: failure("AUTH_REQUIRED"), delay: 0.001) }
+                return .init(body: path.hasSuffix("/current") ? current : session())
+            }
+            await model.refresh()
+            let late = (0..<4).map { number in
+                Task {
+                    for _ in 0..<(round % 40 + number * 3) { await Task.yield() }
+                    await model.noticed(APIError(code: "AUTH_REQUIRED", message: "", status: 401))
+                }
+            }
+            await model.signOut()
+            do { try await model.signIn { try await model.account.demoSignIn() } } catch is CancellationError { dropped += 1 }
+            for task in late { await task.value }
+            if await !model.client.hasSession { lost += 1 }
+        }
+        #expect(dropped == 0 && lost == 0, "of 300 sign-ins, \(dropped) were dropped and \(lost) did not last")
     }
 
     @Test func signingOutOfflineClearsTheDeviceAndSaysWhatIsLeft() async throws {

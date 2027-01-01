@@ -31,7 +31,11 @@ final class StubServer: URLProtocol, @unchecked Sendable {
             return
         }
         let reply = script(request, Self.body(of: request))
-        if reply.delay > 0 { Thread.sleep(forTimeInterval: reply.delay) }
+        // One thread serves every request, so waiting on it would hold up the replies that are meant to overtake this one.
+        if reply.delay > 0 { DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay) { self.deliver(reply, from: url) } } else { deliver(reply, from: url) }
+    }
+
+    private func deliver(_ reply: Reply, from url: URL) {
         if let code = reply.error { client?.urlProtocol(self, didFailWithError: URLError(code)); return }
         let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: reply.headers)!
         if (300..<400).contains(reply.status), let target = reply.headers["Location"].flatMap(URL.init(string:)) {

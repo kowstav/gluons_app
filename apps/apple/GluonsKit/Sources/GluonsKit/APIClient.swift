@@ -9,7 +9,7 @@ public actor APIClient {
     private let session: URLSession
     private let userAgent: String
     private var credentials: Credentials
-    /// Goes up when someone signs out, so a late reply to the previous person can't touch the next one's sign-in.
+    /// Goes up when someone signs out. With the proof below, it keeps a late reply to one sign-in from touching the next.
     private var generation = 0
 
     public init(configuration: ServerConfiguration, store: any CredentialStore, userAgent: String, protocolClasses: [AnyClass]? = nil) {
@@ -30,7 +30,11 @@ public actor APIClient {
         session = URLSession(configuration: settings, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
-    public var hasSession: Bool { !credentials.isEmpty }
+    /// A sign-in that waits for its emailed code already has a cookie, and no proof yet.
+    public var hasSession: Bool { credentials.csrfToken != nil }
+
+    /// Only the answer to one of these ends the sign-in on this device.
+    private static let whoIsSignedIn: Set = ["/v1/auth/session", "/v1/organizations/current"]
 
     /// `organization` names the business on screen. The server refuses the request if another one is active by now.
     public func send<Reply: Decodable & Sendable>(_ method: Method, _ path: String, query: [String: String?] = [:], body: JSONValue? = nil,
@@ -45,18 +49,22 @@ public actor APIClient {
 
     public func data(_ method: Method, _ path: String, query: [String: String?] = [:], body: JSONValue? = nil,
                      organization: String? = nil) async throws -> Data {
+        let asksWhoIsSignedIn = Self.whoIsSignedIn.contains(path)
+        // Someone may have signed out just before this. The server would refuse, and by then the next person may be signing in.
+        if asksWhoIsSignedIn, !hasSession { throw APIError.signedOut }
         let request = try request(method, path, query: query, body: body, organization: organization)
-        let started = generation
+        // The server makes the proof from the sign-in, so each sign-in has its own.
+        let started = generation, proof = credentials.csrfToken
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: request) }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
         catch let error as URLError { throw APIError.transport(error) }
         guard let reply = response as? HTTPURLResponse else { throw APIError.unreadable }
-        guard started == generation else { throw CancellationError() }
+        guard started == generation, proof == nil || proof == credentials.csrfToken else { throw CancellationError() }
         remember(reply, body: data)
         guard (200..<300).contains(reply.statusCode) else {
             let error = Self.error(from: data, reply: reply)
-            if path == "/v1/auth/session", error.isSignedOut { forget() }
+            if asksWhoIsSignedIn, error.isSignedOut { forget() }
             throw error
         }
         return data

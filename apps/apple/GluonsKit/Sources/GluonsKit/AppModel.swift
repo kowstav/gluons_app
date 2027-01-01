@@ -55,7 +55,8 @@ public final class AppModel {
         } catch is CancellationError {
             return
         } catch let error as APIError where error.isSignedOut {
-            await client.forget()
+            // The client has dropped the sign-in that was refused. One it still has is newer, and its own refresh follows.
+            if await client.hasSession { return }
             if turn == refreshes, phase != .signedOut { signedOutNotice = signedOutNotice ?? "Your sign-in ended. Sign in again to continue." }
             settle(.signedOut, session: nil, turn: turn)
         } catch let error as APIError where error.code == "SECOND_FACTOR_REQUIRED" {

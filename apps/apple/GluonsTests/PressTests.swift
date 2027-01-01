@@ -71,7 +71,7 @@ struct Hands {
 
     func press(_ name: String) async throws {
         let selector = NSSelectorFromString("accessibilityPerformPress")
-        for _ in 0..<200 {
+        for _ in 0..<1200 {
             if let element = elements.last(where: { names(of: $0).contains(name) && $0.responds(to: selector) && (read("isAccessibilityEnabled", of: $0) ?? true) && read("accessibilityRole", of: $0, as: String.self) != "AXGroup" }) {
                 element.perform(selector)
                 return try await Task.sleep(for: .milliseconds(150))
@@ -87,7 +87,7 @@ struct Hands {
     }
 
     func type(_ text: String, into isField: (NSTextField) -> Bool) async throws {
-        for _ in 0..<100 {
+        for _ in 0..<1200 {
             if let field = views(NSTextField.self).first(where: { $0.isEditable && isField($0) }), let window = field.window, window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
                 editor.selectAll(nil)
                 editor.insertText(text, replacementRange: editor.selectedRange())
@@ -107,11 +107,7 @@ struct Hands {
     }
 
     func until(_ what: String, _ isDone: () async throws -> Bool) async throws {
-        for _ in 0..<150 {
-            if try await isDone() { return }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        throw Lost(description: "Waited 15 seconds for \(what). On screen: \(words())")
+        guard try await appears(isDone) else { throw Lost(description: "Waited \(patience) for \(what). On screen: \(words())") }
     }
 }
 
@@ -123,7 +119,7 @@ extension AppTests {
         return try JSONDecoder().decode(Orders.self, from: data).count
     }
 
-    @Test(.enabled(if: !control.isEmpty, "Start scripts/test_server.py and set GLUONS_TEST_API and GLUONS_TEST_CONTROL"), .timeLimit(.minutes(3)))
+    @Test(.enabled(if: !control.isEmpty, "Start scripts/test_server.py and set GLUONS_TEST_API and GLUONS_TEST_CONTROL"), .timeLimit(.minutes(10)))
     func everyDecisionPressedInTheAppReachesTheServer() async throws {
         let app = Gluons.shared, hands = Hands(), model = try #require(app.model)
         let world: Tour.World = try await Tour.seed(control, "/world")

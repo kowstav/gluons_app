@@ -24,6 +24,7 @@ public struct APIError: Error, LocalizedError, Hashable, Sendable {
     public var isOffline: Bool { code == "OFFLINE" || code == "UNREACHABLE" }
     public var isSignedOut: Bool { status == 401 && code != "MFA_REQUIRED" }
 
+    static let signedOut = APIError(code: "AUTH_REQUIRED", message: "Sign in to continue.", status: 401)
     static let unreadable = APIError(code: "UNREADABLE_REPLY", message: "Gluons sent a reply this version of the app can't read. Check for an update.", status: 0)
 
     static func transport(_ error: URLError) -> APIError {

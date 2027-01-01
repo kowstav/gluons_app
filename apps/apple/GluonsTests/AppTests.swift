@@ -15,7 +15,7 @@ nonisolated let control = ProcessInfo.processInfo.environment["GLUONS_TEST_CONTR
 /// These run inside the real app, one at a time, because there is one of it.
 @MainActor @Suite(.serialized)
 struct AppTests {
-    @Test(.enabled(if: !control.isEmpty, "Start scripts/test_server.py and set GLUONS_TEST_API and GLUONS_TEST_CONTROL"), .timeLimit(.minutes(3)))
+    @Test(.enabled(if: !control.isEmpty, "Start scripts/test_server.py and set GLUONS_TEST_API and GLUONS_TEST_CONTROL"), .timeLimit(.minutes(10)))
     func everyScreenShowsRealWork() async throws {
         var names: [String] = []
         var tour = Tour(control: control) { name, data in
@@ -27,7 +27,7 @@ struct AppTests {
         #expect(tour.unclear.isEmpty, Comment(rawValue: tour.unclear.joined(separator: "\n")))
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["GLUONS_STORE_PICTURES"] != nil, "scripts/test.sh --pictures takes these"), .timeLimit(.minutes(3)))
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["GLUONS_STORE_PICTURES"] != nil, "scripts/test.sh --pictures takes these"), .timeLimit(.minutes(10)))
     func picturesForTheStore() async throws {
         var tour = Tour(control: control) { name, data in Attachment.record(data, named: "\(name).png") }
         try await tour.store()
@@ -133,6 +133,12 @@ struct AppTests {
             return red
         }.value
         #expect(seen == [1, 0], "light, then dark")
+    }
+
+    @Test func waitingEndsWhenItComesTrueAndGivesUpWhenItNeverDoes() async throws {
+        var asked = 0
+        #expect(try await appears(within: .seconds(5)) { asked += 1; return asked == 3 } && asked == 3)
+        #expect(try await !appears(within: .milliseconds(80)) { false })
     }
 
     /// At one text size on an iPhone, a badge that had been given no room covered the title of its post.
