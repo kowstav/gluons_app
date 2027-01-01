@@ -42,7 +42,8 @@ def _seed(erp: Any, erp_url: str) -> dict[str, Any]:
     from gluons import events, identity, queue
     from gluons.actions import ProviderError
     from gluons.connectors.erpnext import ErpOrderConnector
-    from gluons.db.models import Approval, Incident, Organization, Run
+    from gluons.core import utcnow
+    from gluons.db.models import Approval, Incident, Job, Organization, Run
     from gluons.db.session import tenant_tx
     from gluons.runtime import engine, worker
     from helpers import PASSWORD, World, drain, order_event
@@ -74,6 +75,10 @@ def _seed(erp: Any, erp_url: str) -> dict[str, Any]:
         for _ in range(engine.MAX_STEP_ATTEMPTS + 1):
             if run_row(world, lost).status != "reconciliation_required":
                 engine.advance(world.tenant_id, lost, "test")
+        # Those turns were taken by hand, so the one the queue still holds is left over. On a slow computer it comes due further down,
+        # when the ERP answers again, and the order settles by itself.
+        with tenant_tx(world.tenant_id) as session:
+            session.execute(update(Job).where(Job.dedupe_key == f"run.advance:{lost}", Job.status == "queued").values(status="done", finished_at=utcnow()))
 
     def fails(job: Any, worker_id: str) -> None:
         raise RuntimeError("stopped for a test")
