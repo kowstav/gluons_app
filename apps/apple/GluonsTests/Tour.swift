@@ -7,8 +7,9 @@ import SwiftUI
 /// have stood still for 15 seconds at a time, and setting up one business took 80 on one of them.
 nonisolated let patience = Duration.seconds(60)
 
-/// Whether it came true in time. Asks again every moment, so a fast computer never waits.
-@MainActor func appears(within limit: Duration = patience, _ isDone: () async throws -> Bool) async throws -> Bool {
+/// Whether it came true in time. Asks again every moment, so a fast computer never waits. It asks on the main thread, because
+/// what it asks about is on screen.
+@MainActor func appears(within limit: Duration = patience, _ isDone: @MainActor () async throws -> Bool) async throws -> Bool {
     let end = ContinuousClock.now + limit
     while try await !isDone() {
         guard ContinuousClock.now < end else { return false }
@@ -218,7 +219,7 @@ struct Tour {
         }
     }
 
-    func until(_ what: @autoclosure () -> String, _ isDone: () -> Bool) async throws {
+    func until(_ what: @autoclosure () -> String, _ isDone: @MainActor () -> Bool) async throws {
         guard try await appears(isDone) else { throw Failure(description: "Waited \(patience) for \(what())") }
     }
 

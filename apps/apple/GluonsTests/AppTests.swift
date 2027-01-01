@@ -139,6 +139,9 @@ struct AppTests {
         var asked = 0
         #expect(try await appears(within: .seconds(5)) { asked += 1; return asked == 3 } && asked == 3)
         #expect(try await !appears(within: .milliseconds(80)) { false })
+        // A plain function handed on from somewhere else has to stay on the main thread too.
+        func hand(on isDone: @MainActor () -> Bool) async throws -> Bool { try await appears(within: .seconds(5), isDone) }
+        #expect(try await hand { Thread.isMainThread })
     }
 
     /// At one text size on an iPhone, a badge that had been given no room covered the title of its post.

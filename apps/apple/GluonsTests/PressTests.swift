@@ -106,7 +106,7 @@ struct Hands {
         try await Task.sleep(for: .milliseconds(200))
     }
 
-    func until(_ what: String, _ isDone: () async throws -> Bool) async throws {
+    func until(_ what: String, _ isDone: @MainActor () async throws -> Bool) async throws {
         guard try await appears(isDone) else { throw Lost(description: "Waited \(patience) for \(what). On screen: \(words())") }
     }
 }
